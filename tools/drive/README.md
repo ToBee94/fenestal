@@ -61,8 +61,8 @@ machine (`<dir>/fenestal-testbed`, its port over `ssh host
 <dir>/fenestal-mcp <socket>`), and `--command` names the bridge itself for a
 window nothing here can connect to. Built in every tree, the Windows one
 included, where it starts its own `.exe` (CreateProcess) and joins its
-Winsock `AF_UNIX` port -- the round `mcp_round.py` was, kept until a Windows
-round through it has passed. DESIGN *Driven from inside*.
+Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces.
+DESIGN *Driven from inside*.
 
 ## The portal, in C
 
@@ -78,16 +78,6 @@ state directory, so a desktop already granted is not asked twice. `--record`
 is a ScreenCast session whose PipeWire stream GStreamer reads into a
 Matroska file, the descriptor taken over the bus after the `NEGOTIATE_UNIX_FD`
 a client must ask for -- `screencast.py`'s job, in C.
-
-## A round through the port (Python)
-
-`python3 tools/drive/mcp_round.py [--variant asan] [x11-vulkan
-wayland-vulkan]` drives a testbed it starts itself, through the MCP port:
-the titlebar's own controls, every knob, keys, text, the pointer and its
-capture, the frame read back, a move to another GPU, the forced faults in a
-Debug tree, and a second window. No portal, no consent, no input held from
-the desk. What the window server does with the window stays in
-`stress.py`. DESIGN *Driven from inside*.
 
 ## The round
 

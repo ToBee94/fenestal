@@ -2325,10 +2325,9 @@ target_compile_options(fenestal_dev PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
 # round.c). It links nothing of the library and speaks the port's socket, so
 # it is the harness that needs no window server, no portal and no consent.
 # Built in every tree: on Windows it starts the .exe itself (CreateProcess)
-# and joins its AF_UNIX port through Winsock -- the round mcp_round.py was,
-# kept there until a Windows round through it has passed. --ssh and --command
-# are POSIX's (a remote machine is reached by ssh); a Windows round drives its
-# own.
+# and joins its AF_UNIX port through Winsock -- the round mcp_round.py was.
+# --ssh and --command are POSIX's (a remote machine is reached by ssh); a
+# Windows round drives its own.
 add_executable(round tools/drive/round.c tools/drive/mcp_client.c)
 # pace: one cell of the pacing measurement, read through the port
 # (tools/drive/pacers.c) -- where pace.py sweeps the whole matrix.

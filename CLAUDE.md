@@ -508,11 +508,10 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   pressed is released when it goes. Windows too, on Winsock's `AF_UNIX`
   (`ws2_32`), where `fenestal-mcp` (built in every tree) is the socat.
   `tools/drive/mcp_check.py <env> --socket|--command` is the check, run by
-  hand against a testbed started with `FNL_MCP=1 --text-input`, and
-  `tools/drive/mcp_round.py` a round it starts itself: the library's side of
-  the seam, in fifteen seconds, where `stress.py` is the window server's.
-  `round` (`tools/drive/round.c`) is that round in C, built in every tree the
-  Windows one included, and is where the Python is going: it takes
+  hand against a testbed started with `FNL_MCP=1 --text-input`. `round`
+  (`tools/drive/round.c`) is the round in C, built in every tree the
+  Windows one included: the library's side of the seam, in fifteen seconds,
+  where `stress.py` is the window server's. It takes
   `--ssh host --remote-dir dir` for a window on another machine, and
   `--command` for one reached through a bridge; `--env` names it in the
   ledger, `--output` pins it to a monitor, `--skip` writes a skipped line and

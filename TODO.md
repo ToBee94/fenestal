@@ -126,11 +126,12 @@ without.
   busy/off/locked and `Unavailable` skips, `--status`/`--setup`, the staging
   (vkd3d-proton beside the program, MoltenVK, a checker's runtimes) and the
   ledger line `status.py` reads. `round` is built on Windows now (its own
-  .exe started by CreateProcess, its AF_UNIX port through Winsock), so
-  `mcp_round.py` can go once a Windows round through it has passed here; the
-  rest of the matrix is still `environment.py`'s. With A and B, `stress.py`,
-  `environment.py`, the drivers, `pace.py`, `bench.py` and the two `mcp_*.py`
-  are a launcher.
+  .exe started by CreateProcess, its AF_UNIX port through Winsock) and
+  `mcp_round.py` is gone, its checks round.c's subset; `--env`, `--output`
+  and `--skip` are the launcher's, and pace and bench build on Windows too.
+  What is still `environment.py`'s: every `@machine:device`, the staging, and
+  `--status`/`--setup`. With A and B, `stress.py`, `environment.py`, the
+  drivers, `pace.py`, `bench.py` and `mcp_check.py` are a launcher.
 - **C. The checks `round.c` has not learned.** `known-layout` and
   `layout-groups`, the dead-key and group switches, `remap-key`, the desk's
   layout and the input method (only what the port can answer, the rest is
