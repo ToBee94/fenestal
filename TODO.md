@@ -128,14 +128,23 @@ without.
   Windows (its own .exe by CreateProcess, its AF_UNIX port through Winsock)
   and `mcp_round.py` is gone; `--env`, `--output` and `--skip` are the
   launcher's; `--status <machine>` prints what a bare machine has and owes
-  (facts, packages, servers, the debug-info check) and `--stage <machine>
+  (facts, packages, servers, the debug-info check), `--stage <machine>
   [--variant v]` copies the tree's program there with the checker's runtimes
-  and suppressions and proves it links -- both the bare machines',
-  bare_driver.py's account in C (tools/drive/bare.c); pace and bench build on
-  Windows too. What is still `environment.py`'s and the drivers': `--setup`,
-  the Windows laptop's and the Mac's agents, and the staging for those. With
-  A and B, `stress.py`, `environment.py`, the drivers, `pace.py`, `bench.py`
-  and `mcp_check.py` are a launcher.
+  and suppressions and proves it links, and `--setup <machine>` does what the
+  machine is owed, as root: the packages, the account's groups and uinput,
+  nouveau quieted and the kernel's messages off the VT in front,
+  `tools/gpu-driver.sh` installed behind its socket and the sudoers rule
+  beside it, the Vulkan drivers' debug info fetched by build id, and the
+  machine written into the host file -- all of them bare_driver.py's account
+  in C (tools/drive/bare.c), with schenker's and the Pi's `--setup` run
+  (2026-11-28: the config files byte for byte what Python wrote, the Pi's
+  debug info fetched). pace and bench build on Windows too. What is still
+  `environment.py`'s and the drivers': the Windows laptop's and the Mac's
+  agents, and the staging for those, and the bare machines' server
+  management (`--up`, `--down`, `--weston`, `--cage`, `--driver`), which
+  bare_driver.py keeps until C's checks need it. With A and B, `stress.py`,
+  `environment.py`, the drivers, `pace.py`, `bench.py` and `mcp_check.py`
+  are a launcher.
 
   A Windows round through `round.exe` on schenker's Windows (2026-11-28)
   runs and passes all 33 checks, the second window's own port included --
@@ -146,12 +155,20 @@ without.
   numbers it correctly (traced: `n=1` live, `continue`, `n=2` bound and
   served), and that run had staged an older `fenestal-testbed.exe`; a
   current tree's build has nothing owed here.
-- **C. The checks `round.c` has not learned.** `known-layout` and
-  `layout-groups`, the dead-key and group switches, `remap-key`, the desk's
-  layout and the input method (only what the port can answer, the rest is
-  A's); `forced-hotplug` and `display-modes` whole; `server-rect`'s other
-  half; the composited picture and `read-pixels`; minimize and unminimize; a
-  paste from another program; and `complaints()`/`log is clean` off the log.
+- **C. The checks `round.c` has not learned.** Done: what the port can
+  answer of them -- the log's cleanliness by the level the sink was handed
+  (the new `log` tool: a warning is one the library called a warning, which
+  no whitelist of a good round's text could say), a resize through the
+  `size` knob, and maximize and restore with the window's height growing
+  and coming back. Owed, all of it the window server's side and not the
+  port's: `known-layout` and `layout-groups`, the dead-key and group
+  switches and `remap-key` (each changes the desk's layout), the desk's
+  layout and the input method; `forced-hotplug` and `display-modes` whole;
+  `server-rect`'s other half; the composited picture and `read-pixels`;
+  minimize and unminimize (a Wayland client cannot ask to be unminimized,
+  so the manager must); and a paste from another program. Each needs A's
+  portal, X11's own side, uinput or KMS, as `environment.py`'s drivers have
+  them, not a tool of the port's.
 - **D. What stays whatever A to C say.** `selftest.py`, `signals.py`,
   `soak.py`, `status.py`, `ledger.py`; `kms_grab.py` and `uinput_hands.py` for
   the bare machines, where there is no portal and uinput is the way in;

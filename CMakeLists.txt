@@ -2341,6 +2341,23 @@ if(WIN32)
     target_link_libraries(round PRIVATE ws2_32)
     target_link_libraries(pace PRIVATE ws2_32)
     target_link_libraries(bench PRIVATE ws2_32)
+    if(MSVC AND FNL_MSVC_CRT AND FNL_MSVC_SDK)
+        # The CRT's and the SDK's own headers and libraries, which
+        # fenestal_usage hands the library's targets: a drive tool is this
+        # tree's program too, and in a cross tree nothing else has them --
+        # INCLUDE and LIB live only in the configure's environment, which a
+        # later `cmake --build` does not inherit.
+        foreach(_t ${_drive_tools})
+            foreach(_d ${FNL_MSVC_CRT}/include ${FNL_MSVC_SDK}/include/ucrt
+                    ${FNL_MSVC_SDK}/include/shared ${FNL_MSVC_SDK}/include/um)
+                target_include_directories(${_t} SYSTEM PRIVATE ${_d})
+            endforeach()
+            foreach(_d ${FNL_MSVC_CRT}/lib/x64 ${FNL_MSVC_SDK}/lib/ucrt/x64
+                    ${FNL_MSVC_SDK}/lib/um/x64)
+                target_link_options(${_t} PRIVATE /libpath:${_d})
+            endforeach()
+        endforeach()
+    endif()
 else()
     # portal: the compositor's own account of a window, over the session bus
     # (tools/drive/portal.c, dbus.c) -- what the port cannot ask, since the

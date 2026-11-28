@@ -49,9 +49,11 @@ is run in, with no `/proc` of another program.
 [--env <name>] [--output <monitor>] [--skip <reason>]
 [--ssh host --remote-dir dir] [--command "<cmd>"]` starts a
 testbed with `FNL_MCP=1` and drives it through the port: keys, the
-titlebar's own controls, the window's knobs, the pointer and its capture,
-the frame read back, a move to another GPU, the forced faults in a Debug
-tree, a move to another output, a second window through its own port, and
+titlebar's own controls, the window's knobs (a resize, maximize and
+restore), the pointer and its capture, the frame read back, a move to
+another GPU, the log's cleanliness by the level the sink was handed, the
+forced faults in a Debug tree, a move to another output, a second window
+through its own port, and
 the way out -- 29 to 44 checks in under a minute, no window server, no portal, no consent and no
 input taken from the desk. `--env` names the environment in the ledger (an
 `@machine:device` name `status.py` reads), `--output` pins the round to a
@@ -61,14 +63,21 @@ machine (`<dir>/fenestal-testbed`, its port over `ssh host
 <dir>/fenestal-mcp <socket>`), and `--command` names the bridge itself for a
 window nothing here can connect to. Built in every tree, the Windows one
 included, where it starts its own `.exe` (CreateProcess) and joins its
-Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces.
+Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces;
+on Windows itself, since wine's `ws2_32` has no `AF_UNIX` (error 10047) and
+`round.exe` under wine finds no port.
 
-`round --status <machine>` and `round --stage <machine> [--variant v]` are
-the bare machines' matrix (tools/drive/bare.c): the first prints what one has
-and still owes a round -- the facts, the missing packages, which of Xorg,
-weston and cage is up, the group and device a round needs, the debug info a
-checker would name frames from -- as `bare_driver.py --status` does; the
-second copies this tree's program to `<machine>~/fenestal-drive/<tree>-<variant>/`,
+`round --status <machine>`, `round --setup <machine>` and `round --stage
+<machine> [--variant v]` are the bare machines' matrix (tools/drive/bare.c):
+the first prints what one has and still owes a round -- the facts, the missing
+packages, which of Xorg, weston and cage is up, the group and device a round
+needs, the debug info a checker would name frames from -- as
+`bare_driver.py --status` does; the second does what it is owed, as root over
+ssh (the packages, the account's groups and uinput, nouveau quieted and the
+kernel's messages off the VT in front, `tools/gpu-driver.sh` installed behind
+its socket, the drivers' debug info fetched by build id, the machine written
+into the host file), as `bare_driver.py --setup` does; the third copies this
+tree's program to `<machine>~/fenestal-drive/<tree>-<variant>/`,
 with the checker's sanitizer runtime and suppressions when the variant is one,
 and proves it links there with the machine's own `ldd`. A bare machine is
 named by `FNL_DRIVE_BARE` or the `bare-hosts` file (`name user@address`).

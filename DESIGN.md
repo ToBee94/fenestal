@@ -12074,6 +12074,7 @@ has the `.mcp.json` line. A request before
 | `pointer` | move, press, release, click (`count` 2 or 3), scroll, `drag` (to_x, to_y, in steps), `relative` (a captured pointer's only motion), with `modifiers` |
 | `capture` | the next frame presented, read back from the GPU, as a PNG shrunk to `max_width` after a `region` crop; a move to another GPU is waited out |
 | `controls` | the library's titlebar controls and window buttons as rectangles in points, and the rows of an open drop-down: what to click |
+| `log` | the warnings and errors the library has logged, newest first, with the level the sink was handed: `count` of every one written and the last eight's `{level, text}`. A round reads this to know its log was clean, which the text on stderr cannot say -- a level is not in it, so a harness has had to whitelist every line a good round prints by its text and call the rest a complaint |
 | `window` | the knobs the titlebar and a caller have: fullscreen, maximized, minimize, antialias, title, vsync, metrics panel, text entry, GPU, output, mode, size, release the pointer, close |
 | `fault` | `FNL_FAULT`'s grammar, armed while the program runs, the whole list or none of it; Debug trees (the tool is not listed in the others) |
 
@@ -12111,7 +12112,10 @@ A display that is off or locked -- KDE's idle blank -- sends a window no
 frame callbacks, so nothing is drawn, `capture` and a waiting `events` time out
 with a line that says so, and `state.shown` is still true: the library has no
 way to ask a compositor whether it is drawing, and the port reports what the
-library knows. `stress.py` stays the check on
+library knows. Under wine the port opens no socket: wine's `ws2_32` answers
+`AF_UNIX` with 10047, `WSAEAFNOSUPPORT`, so `round.exe` under wine finds no
+port and a wine program is driven from outside as it always was -- the
+Windows round is the one on Windows itself. `stress.py` stays the check on
 all of that; the port is the check on what the library does with what it is
 handed, and the oracle beside a round that drives from outside.
 

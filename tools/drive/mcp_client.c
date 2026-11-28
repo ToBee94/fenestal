@@ -335,6 +335,11 @@ const char *mcp_call(Port *p, const char *tool, const char *args_json)
 	const bool ok = rpc(p, "tools/call", params.p, &reply);
 	str_free(&params);
 	p->text.n = 0;
+	/* Emptied and not only counted out: a reply that carries no text item --
+	 * a refusal is one -- otherwise reads as the text of the call before it,
+	 * which is a check passing or failing on the wrong line. */
+	if (p->text.p && p->text.cap)
+		p->text.p[0] = '\0';
 	p->image.n = 0;
 	p->err = true;
 	if (!ok) {

@@ -508,7 +508,7 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 	if (g_output && *g_output) {
 		char args[64];
 		snprintf(args, sizeof args, "{\"output\":\"%s\"}", g_output);
-		ask(p, "window", NULL, args);
+		ask(p, "window", "%s", args);
 		const double pin_end = now_s() + 20.0 * patience();
 		bool         pinned  = false;
 		while (now_s() < pin_end && !pinned) {
@@ -597,6 +597,24 @@ static void section_titlebar(Port *p)
 	}
 }
 
+/* What the state says of the two knobs a section_window check asks of the
+ * window manager, and of the width a resize asked for: the window server's
+ * answer, waited for rather than assumed. */
+static bool maximized_is(void *ud)
+{
+	State st;
+	state_read(&st, state_json());
+	return st.maximized == *(const bool *)ud;
+}
+
+static bool width_is(void *ud)
+{
+	State st;
+	state_read(&st, state_json());
+	const double w = *(const double *)ud;
+	return st.window_w > w - 1.5 && st.window_w < w + 1.5;
+}
+
 static void section_window(Port *p)
 {
 	section("window");
@@ -614,6 +632,37 @@ static void section_window(Port *p)
 	sleep_s(0.6);
 	state_read(&st, state_json());
 	check("and off", !st.fullscreen, "");
+
+	/* The window is the output on KMS, where a maximize would be a mode set
+	 * and a size is nobody's to grant. */
+	if (!strcmp(st.backend, "KMS"))
+		return;
+	/* Maximized and back: what the manager did, which the state reports and
+	 * the window's own height grows with. */
+	const double tall = st.window_h;
+	bool         on   = true;
+	ask(p, "window", "{\"maximized\":true}");
+	check("maximized", until(maximized_is, &on, 15.0), "");
+	state_read(&st, state_json());
+	check("and taller than it was", st.window_h > tall, "height");
+	on = false;
+	ask(p, "window", "{\"maximized\":false}");
+	check("and restored", until(maximized_is, &on, 15.0), "");
+
+	/* A size asked of the window manager, in points, and the size it gives
+	 * back; then the one it had. The width the request named is what the
+	 * state is waited for, which is what the manager granted. */
+	state_read(&st, state_json());
+	double w0 = st.window_w, h0 = st.window_h;
+	double w1 = w0 > 480 ? w0 - 120 : w0 + 120;
+	char   args[96];
+	snprintf(args, sizeof args, "{\"size\":{\"w\":%.0f,\"h\":%.0f}}", w1, h0);
+	ask(p, "window", "%s", args);
+	check("a size asked is the size it takes",
+		  until(width_is, &w1, 15.0), "");
+	snprintf(args, sizeof args, "{\"size\":{\"w\":%.0f,\"h\":%.0f}}", w0, h0);
+	ask(p, "window", "%s", args);
+	check("and back to the one it had", until(width_is, &w0, 15.0), "");
 }
 
 static void section_pointer(Port *p)
@@ -697,6 +746,71 @@ static void section_capture(Port *p)
 		  "image");
 	(void)h;
 }
+
+/* ---- the log, by the level the sink was handed --------------------------- */
+
+/* A warning one of the round's environments prints when the round goes right:
+ * each is that environment's EXPECTED_LOG in tools/drive/environment.py, and a
+ * round here must not call it a defect. */
+static bool warn_expected(const char *t)
+{
+	static const char *const OK[] = {
+		/* size_await()'s bound on a resize, which NVIDIA's driver and
+		 * wine's Direct3D 12 both run past. */
+		"no frame at the new size in ",
+		/* The debug layer's absence, missing on the wine rounds that ask
+		 * for it: the validation layer beside it is Vulkan's. */
+		"the Direct3D 12 debug layer is not installed",
+		/* X11 with no window manager, which is the bare machine's. */
+		"no EWMH window manager is running",
+		/* Every swapchain stale at once, which the library nudges the
+		 * size for (the bare machine's Intel). */
+		"every swapchain at the window's own size is out of date",
+	};
+	for (size_t i = 0; i < sizeof OK / sizeof OK[0]; i++)
+		if (!strncmp(t, OK[i], strlen(OK[i])))
+			return true;
+	/* A fault the program's own environment armed (FNL_FAULT in a launcher's
+	 * environment, before the round began): the library saying it did as it
+	 * was asked, which is no warning of the round's. The section that forces
+	 * one runs after this check, so its own noise is never read. */
+	return !strncmp(t, "FNL_FAULT: '", 12);
+}
+
+static void section_log(Port *p)
+{
+	section("log");
+	g_port = p;
+	const char *t = ask(p, "log", "{}");
+	if (!check("the port says what it logged", t &&
+			   json_num_at(t, "count", -1) >= 0, t ? t : "no reply"))
+		return;
+	int         unexpected = 0;
+	Str         first      = { 0 };
+	const char *at         = t;
+	/* Each `{"level":...,"text":...}` of the lines; the parse is the shape
+	 * the tool answers, as the rest of this program's JSON reading is. */
+	while ((at = strstr(at, "\"text\":")) != NULL) {
+		Str s = { 0 };
+		const char *after = json_unescape(at + strlen("\"text\":"), &s);
+		if (!after) {
+			str_free(&s);
+			break;
+		}
+		if (!warn_expected(s.p ? s.p : "")) {
+			if (!unexpected)
+				str_adds(&first, s.p ? s.p : "");
+			unexpected++;
+		}
+		str_free(&s);
+		at = after;
+	}
+	check("and no warning in it was unexpected", unexpected == 0,
+		  unexpected ? first.p : "clean");
+	str_free(&first);
+}
+
+/* ---- the leaving --------------------------------------------------------- */
 
 static void section_leaving(Prog *pr, Port *p)
 {
@@ -914,7 +1028,7 @@ static void section_output(Port *p, const char *backend)
 	check("another output to move to", other != NULL, cur);
 	if (!other)
 		return;
-	char args[64];
+	char args[320];
 	snprintf(args, sizeof args, "{\"output\":\"%s\"}", other);
 	ask(p, "window", "%s", args);
 	const double end = now_s() + 20.0 * patience();
@@ -1310,6 +1424,7 @@ static int round_one(const char *variant, const char *backend,
 		section_pointer(&p);
 		section_capture(&p);
 		section_gpus(&p, variant);
+		section_log(&p);
 		section_faults(&p, &pr, variant);
 		tap(&p, "Escape");
 		const double end = now_s() + 20.0 * patience();
@@ -1366,8 +1481,12 @@ static int round_one(const char *variant, const char *backend,
 	if (g_command) {
 		/* The command is cut in place: the words point into this copy,
 		 * which outlives the fork the child is made by. */
-		char *copy = strdup(g_command);
-		char *argv_cmd[32];
+		const size_t cn   = strlen(g_command) + 1;
+		char        *copy = malloc(cn);
+		char        *argv_cmd[32];
+		if (!copy)
+			DIE("out of memory");
+		memcpy(copy, g_command, cn);
 		words(copy, argv_cmd, 31);
 		port_spawn(&p, argv_cmd);
 		free(copy);
@@ -1388,6 +1507,7 @@ static int round_one(const char *variant, const char *backend,
 		section_pointer(&p);
 		section_capture(&p);
 		section_gpus(&p, variant);
+		section_log(&p);
 		section_faults(&p, &pr, variant);
 		section_leaving(&pr, &p);
 		if (!pr.ended) {
@@ -1438,6 +1558,7 @@ static int round_one(const char *variant, const char *backend,
 	section_capture(&p);
 	section_gpus(&p, variant);
 	section_output(&p, backend);
+	section_log(&p);
 	section_faults(&p, &pr, variant);
 	section_leaving(&pr, &p);
 	if (!pr.ended) {
@@ -1475,7 +1596,7 @@ int main(int argc, char **argv)
 	/* `--status <machine>` and `--stage <machine>` are the bare machines'
 	 * matrix: what one has and still owes a round, and the tree's program
 	 * copied to it, and both end the program there. */
-	const char *status_host = NULL, *stage_host = NULL;
+	const char *status_host = NULL, *stage_host = NULL, *setup_host = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1516,6 +1637,8 @@ int main(int argc, char **argv)
 			status_host = argv[++i];
 		else if (!strcmp(a, "--stage") && i + 1 < argc)
 			stage_host = argv[++i];
+		else if (!strcmp(a, "--setup") && i + 1 < argc)
+			setup_host = argv[++i];
 		else if (!strncmp(a, "--", 2))
 			DIE("unknown option %s", a);
 		else {
@@ -1606,6 +1729,8 @@ int main(int argc, char **argv)
 		char there[1200];
 		return bare_stage(stage_host, variant, there, sizeof there) ? 0 : 1;
 	}
+	if (setup_host)
+		return bare_setup(setup_host) ? 0 : 1;
 
 	/* A launcher that found the machine off, busy or without this tree
 	 * gives the reason and the round does not start: exit 3, a skipped

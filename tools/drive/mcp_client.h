@@ -46,6 +46,17 @@ extern char **environ;
 /* The longest path a port or a program's log can take here. */
 #define SOCK_MAX 512
 
+/* A printf-shaped parameter, said so: clang's -Wformat-nonliteral takes a
+ * wrapper's own vsnprintf for a format string's use unless the parameter is
+ * declared one, which is what -Wformat=2's checking of the callers reads
+ * too. Nothing of MSVC's cl takes the attribute; the cross tree's clang-cl
+ * does. */
+#if defined(__GNUC__) || defined(__clang__)
+#define MCP_PRINTF(f, a) __attribute__((format(printf, f, a)))
+#else
+#define MCP_PRINTF(f, a)
+#endif
+
 /* A growable string. */
 typedef struct {
 	char  *p;

@@ -94,6 +94,9 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	snprintf(env_backend, sizeof env_backend, "FNL_BACKEND=%s", backend);
 	snprintf(env_renderer, sizeof env_renderer, "FNL_RENDERER=vulkan");
 	static char *envp[512];
+	/* execve() and environ take writable pointers: each word this program
+	 * adds is its own array, not a literal. */
+	static char rank_off[] = "FNL_GPU_RANK=off";
 	int          ne = 0;
 	for (char **e = environ; *e && ne < 400; e++) {
 		if (!strncmp(*e, "FNL_MCP=", 8) || !strncmp(*e, "FNL_BACKEND=", 12) ||
@@ -105,7 +108,7 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	envp[ne++] = env_mcp;
 	envp[ne++] = env_backend;
 	envp[ne++] = env_renderer;
-	envp[ne++] = "FNL_GPU_RANK=off";
+	envp[ne++] = rank_off;
 	envp[ne]   = NULL;
 
 	char *argv[12];

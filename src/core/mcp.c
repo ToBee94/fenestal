@@ -1814,8 +1814,42 @@ static bool tool_process(Mcp *m, const char *args, Sb *c)
 	return bad ? say(c, "out of memory") : false;
 }
 
-/* ---- the library's own controls ------------------------------------------ */
+/* The warnings and errors the library has logged, with the level the sink
+ * was handed: a round asks this instead of whitelisting every line a good
+ * round prints by its text, which cannot tell a warning from a notice. */
+static bool tool_log(Mcp *m, const char *args, Sb *c)
+{
+	(void)m;
+	(void)args;
+	const unsigned long n = fnl_log_warn_count();
+	const unsigned long keep = n < 8u ? n : 8u;
+	Sb s = { 0 };
+	sb_s(&s, "{");
+	sb_key(&s, "count");
+	sb_f(&s, "%lu", n);
+	sb_key(&s, "lines");
+	sb_s(&s, "[");
+	for (unsigned long i = 0; i < keep; i++) {
+		FnlLogLevel lvl = FNL_LOG_WARN;
+		char        text[192];
+		if (!fnl_log_warn_line((unsigned)i, &lvl, text, sizeof text))
+			break;
+		sb_s(&s, i ? ",{" : "{");
+		sb_key(&s, "level");
+		sb_jstr(&s, lvl == FNL_LOG_ERROR ? "error" : "warn");
+		sb_key(&s, "text");
+		sb_jstr(&s, text);
+		sb_s(&s, "}");
+	}
+	sb_s(&s, "]}");
+	const bool bad = s.bad;
+	if (!bad)
+		text_item(c, s.p ? s.p : "{}");
+	free(s.p);
+	return bad ? say(c, "out of memory") : false;
+}
 
+/* ---- the library's own controls ------------------------------------------ */
 static bool tool_controls(Mcp *m, const char *args, Sb *c)
 {
 	(void)args;
@@ -2052,6 +2086,12 @@ static const struct {
 	  "resident memory, and frames is what it has presented. Sampled at "
 	  "most once a METRICS_WINDOW, so a caller asking faster reads the "
 	  "sample before.",
+	  "{\"type\":\"object\",\"properties\":{}}" },
+	{ "log", tool_log,
+	  "The warnings and errors the library has logged since the process "
+	  "started, newest first with the level the sink was handed: a round "
+	  "reads this to know its log was clean, which the text on stderr "
+	  "cannot say. count is every one ever written; lines is the last 8.",
 	  "{\"type\":\"object\",\"properties\":{}}" },
 	{ "events", tool_events,
 	  "The events the program has polled since the last call, oldest "

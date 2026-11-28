@@ -502,7 +502,8 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   Model Context Protocol server in the program on
   `$XDG_RUNTIME_DIR/fenestal-<pid>.sock` (`socat - UNIX-CONNECT:<path>`
   bridges a stdio client) with `state`, `events`, `key`, `text`,
-  `pointer`, `capture`, `controls`, `window` and, Debug, `fault`. Input goes
+  `pointer`, `capture`, `controls`, `window`, `log` and, Debug, `fault`.
+  Input goes
   in where the backend's would -- KMS's cursor follows it -- so it is no
   check on the window server's side. One client at a time; what it left
   pressed is released when it goes. Windows too, on Winsock's `AF_UNIX`

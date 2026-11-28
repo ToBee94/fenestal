@@ -42,6 +42,12 @@ bool bare_stage(const char *name, const char *variant, char *there, size_t n)
 	return false;
 }
 
+bool bare_setup(const char *name)
+{
+	(void)name;
+	return false;
+}
+
 #else
 
 #include <sys/stat.h>
@@ -52,14 +58,15 @@ bool bare_stage(const char *name, const char *variant, char *there, size_t n)
 
 /* What differs between the two distributions a machine may run: the
  * package names, how one asks whether a package is there and its version,
- * the paths, and where --setup fetches debug info (bare_driver.py's
- * DISTROS, the part a status and a stage ask). */
+ * how one installs what is missing, the paths, and where --setup fetches
+ * debug info (bare_driver.py's DISTROS, the part a status and a stage ask). */
 typedef struct {
 	const char *key;
 	const char *has;
 	const char *version;
 	const char *versions[3]; /* xorg, weston, mesa */
 	const char *packages;
+	const char *install; /* the packages follow */
 	const char *debuginfod;
 } Distro;
 
@@ -71,6 +78,8 @@ static const Distro DISTROS[] = {
 	  "xserver-xorg-core xauth x11-xserver-utils libvulkan1 "
 	  "mesa-vulkan-drivers vulkan-tools vulkan-validationlayers xclip weston "
 	  "xkb-data python3 wine wine64 libxcomposite1 cage grim",
+	  "DEBIAN_FRONTEND=noninteractive apt-get install -y "
+	  "--no-install-recommends",
 	  "https://debuginfod.debian.net" },
 	{ "arch",
 	  "pacman -Q \"$1\" >/dev/null 2>&1",
@@ -79,6 +88,7 @@ static const Distro DISTROS[] = {
 	  "xorg-server xorg-xauth xorg-xrandr xorg-setxkbmap xorg-xkbcomp "
 	  "vulkan-icd-loader vulkan-swrast vulkan-tools vulkan-validation-layers "
 	  "xclip weston xkeyboard-config python wine libxcomposite cage grim",
+	  "pacman -Sy --needed --noconfirm",
 	  "https://debuginfod.archlinux.org" },
 };
 
@@ -130,6 +140,28 @@ static bool ssh_capture(const char *dest, const char *script, Str *out,
 	return sh_run(cmd, out, rc);
 }
 
+/* The same, a script read from a local file on standard input -- the GPU
+ * driver's installer is one -- and a bound on the whole of it: an install is
+ * minutes of the machine's own network, not its patience. */
+static bool ssh_stream(const char *dest, const char *script, int timeout_s,
+					   const char *stdin_path, Str *out, int *rc)
+{
+	char quoted[8192], tmo[32] = "", in[1100] = "";
+	shq(quoted, sizeof quoted, script);
+	if (timeout_s > 0)
+		snprintf(tmo, sizeof tmo, "timeout %d ", timeout_s);
+	if (stdin_path) {
+		char q[1024];
+		shq(q, sizeof q, stdin_path);
+		snprintf(in, sizeof in, " < %s", q);
+	}
+	char cmd[9900];
+	snprintf(cmd, sizeof cmd,
+			 "%sssh -o BatchMode=yes -o ConnectTimeout=5 %.500s %s%s", tmo,
+			 dest, quoted, in);
+	return sh_run(cmd, out, rc);
+}
+
 /* DISTROS' entry for a machine: Arch and what is built on it, and Debian for
  * everything else, as distro_of() reads /etc/os-release. */
 static const Distro *distro_of(const char *os_release)
@@ -141,10 +173,12 @@ static const Distro *distro_of(const char *os_release)
 		if (id_like || !strncmp(p, "ID=", 3)) {
 			const char *v = p + (id_like ? 8 : 3);
 			size_t      len = 0;
-			if (*v == '"')
-				v++, len = strcspn(v, "\"");
-			else
+			if (*v == '"') {
+				v++;
+				len = strcspn(v, "\"");
+			} else {
 				len = strcspn(v, "\n");
+			}
 			if (strlen(ids) + len + 2 < sizeof ids) {
 				strncat(ids, v, len);
 				strcat(ids, " ");
@@ -330,7 +364,7 @@ bool bare_listed(const char *name)
 	"fi\n" \
 	"t=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail" \
 	" -1)\n" \
-	"echo \"${t:+$((t / 1000)) C, }up since $(uptime -s)\"\n"
+	"echo \"${t:+$((t / 1000)) C, }up since $(uptime -s)\"\n" \
 
 /* bare_driver.py's STATUS, every check it makes of what a round needs. */
 #define STATUS \
@@ -386,7 +420,7 @@ bool bare_listed(const char *name)
 	"        >/dev/null; then\n" \
 	"    echo \"a window manager is running, which this machine is for having" \
 	" none\"\n" \
-	"fi\n"
+	"fi\n" \
 
 /* bare_driver.py's DEBUGINFO: a build id from each Vulkan driver, layer and
  * glvnd EGL vendor, and whether its debug info is where a checker looks. */
@@ -433,7 +467,22 @@ static const char *DEBUGINFO =
 	"    if mode == \"check\":\n"
 	"        print(\"no debug info for %s, so a checker names no frame in it --"
 	" --setup\" % os.path.basename(lib))\n"
-	"        continue\n";
+	"        continue\n"
+	"    try:\n"
+	"        os.makedirs(os.path.dirname(dst), exist_ok=True)\n"
+	"        url = \"%s/buildid/%s/debuginfo\" % (server, bid)\n"
+	"        with urllib.request.urlopen(url, timeout=600) as r, \\\n"
+	"                open(dst + \".part\", \"wb\") as f:\n"
+	"            while True:\n"
+	"                b = r.read(1 << 20)\n"
+	"                if not b:\n"
+	"                    break\n"
+	"                f.write(b)\n"
+	"        os.rename(dst + \".part\", dst)\n"
+	"        print(\"debug info for %s\" % os.path.basename(lib))\n"
+	"    except OSError as e:\n"
+	"        print(\"no debug info for %s: %s\" % "
+	"(os.path.basename(lib), e))\n";
 
 /* Print `text` one indented line a line, skipping blank ones, as
  * bare_driver.py prints a script's answer. */
@@ -461,8 +510,11 @@ static const char *trimmed(const char *text, char *out, size_t n)
 	return out;
 }
 
-/* The debug-info check: the script above piped to python3 on the machine. */
-static void print_debuginfo(const char *dest, const char *server)
+/* The debug-info script above, piped to python3 on the machine: mode "check"
+ * prints what a checker would lack, "fetch" downloads it by build id, as root
+ * by --setup and as the account by --status. */
+static void run_debuginfo(const char *dest, const char *server,
+						  const char *mode, int timeout_s, bool indent)
 {
 	char tmp[] = "/tmp/fnl-debuginfo-XXXXXX";
 	const int fd = mkstemp(tmp);
@@ -476,16 +528,23 @@ static void print_debuginfo(const char *dest, const char *server)
 	}
 	fputs(DEBUGINFO, f);
 	fclose(f);
-	char cmd[1200];
+	char tmo[32] = "";
+	if (timeout_s > 0)
+		snprintf(tmo, sizeof tmo, "timeout %d ", timeout_s);
+	char cmd[1400];
 	snprintf(cmd, sizeof cmd,
-			 "ssh -o BatchMode=yes -o ConnectTimeout=5 %.500s "
-			 "'python3 - check %.200s' < %s 2>/dev/null",
-			 dest, server, tmp);
+			 "%sssh -o BatchMode=yes -o ConnectTimeout=5 %.500s "
+			 "'python3 - %s %.200s' < %s 2>/dev/null",
+			 tmo, dest, mode, server, tmp);
 	FILE *pr = popen(cmd, "r");
 	if (pr) {
-		char  line[1024];
-		while (fgets(line, sizeof line, pr))
-			print_indented(line);
+		char line[1024];
+		while (fgets(line, sizeof line, pr)) {
+			if (indent)
+				print_indented(line);
+			else
+				fputs(line, stdout);
+		}
 		pclose(pr);
 	}
 	remove(tmp);
@@ -550,11 +609,290 @@ bool bare_status(const char *name)
 			print_indented(out.p ? out.p : "");
 		str_free(&out);
 	}
-	print_debuginfo(dest, d->debuginfod);
+	run_debuginfo(dest, d->debuginfod, "check", 0, true);
 	printf("  a round drives it without being told: %s\n",
 		   (listed || bare_listed(name))
 			   ? "yes"
 			   : "no -- --setup writes it into the host file");
+	return true;
+}
+
+/* ---- setup -------------------------------------------------------------- */
+
+/* bare_driver.py's INSTALL: only what the machine has not got is asked for,
+ * which on a live key is nothing. */
+#define INSTALL \
+	"has() { %s; }\n" \
+	"missing=\n" \
+	"for p in %s; do\n" \
+	"    has \"$p\" || missing=\"$missing $p\"\n" \
+	"done\n" \
+	"if [ -z \"$missing\" ]; then\n" \
+	"    echo \"every package is there\"\n" \
+	"else\n" \
+	"    %s \"$missing\"\n" \
+	"fi\n"
+
+/* As root, after the packages: the account into group input, which the KMS
+ * backend reads the devices as; into video and render where the distribution
+ * has them, so that the DRM nodes stay reachable when Xorg's VT makes the
+ * seat's session inactive and logind takes their ACLs away (a desktop that
+ * keeps the user out of them has not got the group); uinput loaded and
+ * loaded at boot, which is the Wayland and KMS rounds' hands; nouveau's bus
+ * subdev quieted on a machine with an NVIDIA GPU (debug=bus=fatal, read when
+ * the module is loaded from the root filesystem -- the helper's loads -- and
+ * not from an initramfs): those faults are the graphics engine's init running
+ * a VBIOS script that reads 0x619444 three times at every resume
+ * (gm107_gr_init_bios_2; freedesktop bug 111392, harmless, no fix), and one
+ * more at every bind. nouveau's config=disp=0 was tried first and stops none
+ * of them: the reader is not the display's. And the kernel's messages on VT
+ * 12: an i915 error over a drawn frame read as the round's own on schenker
+ * (2026-11-24). The three the rounds depend on end the script where they
+ * fail: its status is otherwise the last thing it ran, and --setup would
+ * report success with the account still out of `input`. */
+#define SETUP_ROOT \
+	"usermod -aG input %s || exit 1\n" \
+	"for g in video render; do\n" \
+	"    getent group \"$g\" >/dev/null || continue\n" \
+	"    usermod -aG \"$g\" %s || exit 1\n" \
+	"done\n" \
+	"modprobe uinput || exit 1\n" \
+	"echo uinput > /etc/modules-load.d/fenestal-uinput.conf || exit 1\n" \
+	"if grep -qs 0x10de /sys/bus/pci/devices/*/vendor; then\n" \
+	"    cat > /etc/modprobe.d/fenestal-nouveau.conf <<EOF\n" \
+	"# nouveau's bus subdev reports MMIO faults; on a GM107 the graphics\n" \
+	"# engine's init runs a VBIOS script that reads 0x619444 three times at\n" \
+	"# every resume (gm107_gr_init_bios_2; freedesktop bug 111392, harmless,\n" \
+	"# no fix). fenestal: tools/drive/bare_driver.py --setup.\n" \
+	"options nouveau debug=bus=fatal\n" \
+	"EOF\n" \
+	"fi\n" \
+	"logcons=$(command -v setlogcons)\n" \
+	"if [ -n \"$logcons\" ]; then\n" \
+	"    cat > /etc/systemd/system/fenestal-logcons.service <<EOF\n" \
+	"[Unit]\n" \
+	"Description=fenestal: kernel messages on VT 12, not the VT in front\n" \
+	"\n" \
+	"[Service]\n" \
+	"Type=oneshot\n" \
+	"RemainAfterExit=yes\n" \
+	"# The redirect is honoured only where VT 12 is allocated, and a machine\n" \
+	"# that sets up ttys 1-6 has no VT 12 at all: setlogcons succeeds and " \
+	"every\n" \
+	"# message still lands on the VT in front. Opening it allocates it, " \
+	"and the\n" \
+	"# allocation outlives this shell (bare_driver.py, 2026-11-24).\n" \
+	"ExecStartPre=/bin/sh -c 'exec 3<>/dev/tty12'\n" \
+	"ExecStart=$logcons 12\n" \
+	"\n" \
+	"[Install]\n" \
+	"WantedBy=multi-user.target\n" \
+	"EOF\n" \
+	"    systemctl daemon-reload &&\n" \
+	"        systemctl enable --now -q fenestal-logcons.service || exit 1\n" \
+	"else\n" \
+	"    echo \"no setlogcons (kbd): the kernel's messages stay on the VT in " \
+	"front\"\n" \
+	"fi\n"
+
+/* As root: tools/gpu-driver.sh, on stdin, installed for the library's switch
+ * (FNL_GPU_DRIVER), and two ways for the account to run it. systemd's socket
+ * first: its group's members may connect, the account is put in it, and each
+ * connection is a service of its own, in which a move outlives its caller,
+ * and whose OnFailure binds a driver again where a move was killed halfway
+ * (DESIGN *Another kernel driver, with the window open*). Then a sudoers rule
+ * that lets the account run it and nothing else, for a library that asks
+ * through sudo, checked by visudo before it is put in place. The harness
+ * reaches the helper as root either way. */
+#define SETUP_GPU_DRIVER \
+	"there=%s\n" \
+	"cat > \"$there.new\" && chmod 755 \"$there.new\" && mv \"$there.new\" " \
+	"\"$there\"\n" \
+	"groupadd -f -r %s && usermod -a -G %s %s || exit 1\n" \
+	"units=/etc/systemd/system\n" \
+	"cat > \"$units/fenestal-gpu-driver.socket\" <<EOF\n" \
+	"[Unit]\n" \
+	"Description=fenestal: an NVIDIA GPU moved between its kernel drivers\n" \
+	"\n" \
+	"[Socket]\n" \
+	"ListenStream=%s\n" \
+	"SocketUser=root\n" \
+	"SocketGroup=%s\n" \
+	"SocketMode=0660\n" \
+	"Accept=yes\n" \
+	"MaxConnections=8\n" \
+	"\n" \
+	"[Install]\n" \
+	"WantedBy=sockets.target\n" \
+	"EOF\n" \
+	"cat > \"$units/fenestal-gpu-driver@.service\" <<EOF\n" \
+	"[Unit]\n" \
+	"Description=fenestal: a move asked for on the GPU driver socket\n" \
+	"OnFailure=fenestal-gpu-driver-rescue.service\n" \
+	"\n" \
+	"[Service]\n" \
+	"ExecStart=$there serve\n" \
+	"StandardInput=socket\n" \
+	"StandardOutput=socket\n" \
+	"StandardError=journal\n" \
+	"TimeoutStopSec=60\n" \
+	"EOF\n" \
+	"cat > \"$units/fenestal-gpu-driver-rescue.service\" <<EOF\n" \
+	"[Unit]\n" \
+	"Description=fenestal: an NVIDIA GPU a killed move left with no driver\n" \
+	"\n" \
+	"[Service]\n" \
+	"Type=oneshot\n" \
+	"ExecStart=$there rescue\n" \
+	"EOF\n" \
+	"systemctl daemon-reload &&\n" \
+	"    systemctl enable --now -q fenestal-gpu-driver.socket || exit 1\n" \
+	"echo \"$there installed behind %s, for group %s,\" \\\n" \
+	"     \"which %s is in from the next login\"\n" \
+	"command -v sudo >/dev/null || exit 0\n" \
+	"rule=/etc/sudoers.d/fenestal-gpu-driver\n" \
+	"echo \"%s ALL=(root) NOPASSWD: $there\" > \"$rule.new\"\n" \
+	"chmod 440 \"$rule.new\"\n" \
+	"if visudo -cqf \"$rule.new\"; then\n" \
+	"    mv \"$rule.new\" \"$rule\"\n" \
+	"    echo \"and %s may run it through sudo\"\n" \
+	"else\n" \
+	"    rm -f \"$rule.new\"\n" \
+	"    echo \"visudo refused the rule for $there\" >&2\n" \
+	"    exit 1\n" \
+	"fi\n"
+
+bool bare_setup(const char *name)
+{
+	char dest[256];
+	const bool listed = bare_dest(name, dest, sizeof dest);
+	printf("%s, as %s\n", name, dest);
+
+	Str os = { 0 }, arch = { 0 };
+	int rc = -1;
+	if (!ssh_capture(dest, "cat /etc/os-release", &os, &rc) || rc != 0) {
+		fprintf(stderr, "setup: %s: cannot reach it\n", name);
+		return false;
+	}
+	if (!ssh_capture(dest, "uname -m", &arch, &rc) || rc != 0) {
+		fprintf(stderr, "setup: %s: no uname -m\n", name);
+		str_free(&os);
+		return false;
+	}
+	const Distro *d = distro_of(os.p ? os.p : "");
+	str_free(&os);
+	char a[64];
+	trimmed(arch.p ? arch.p : "", a, sizeof a);
+	str_free(&arch);
+
+	/* The same machine as root, and the account a round runs as: the
+	 * destination's own, or the one it is logged in as. */
+	char root[512];
+	const char *at = strrchr(dest, '@');
+	snprintf(root, sizeof root, "root@%s", at ? at + 1 : dest);
+	char user[64] = "";
+	if (at) {
+		snprintf(user, sizeof user, "%.*s", (int)(at - dest), dest);
+	} else {
+		Str u = { 0 };
+		if (!ssh_capture(dest, "id -un", &u, &rc) || rc != 0) {
+			fprintf(stderr, "setup: %s: no id -un\n", name);
+			return false;
+		}
+		trimmed(u.p ? u.p : "", user, sizeof user);
+		str_free(&u);
+	}
+
+	/* The packages, as root: minutes of the machine's own network. */
+	char pkgs[1024], script[8192];
+	packages_of(d, a, pkgs, sizeof pkgs);
+	snprintf(script, sizeof script, INSTALL, d->has, pkgs, d->install);
+	Str  out = { 0 };
+	bool ok  = ssh_stream(root, script, 900, NULL, &out, &rc) && rc == 0;
+	if (!ok) {
+		fprintf(stderr, "setup: installing there: %s\n",
+				out.p ? out.p : "no answer");
+		str_free(&out);
+		return false;
+	}
+	/* The last line, as Python prints it: "every package is there", or the
+	 * package manager's own ending. */
+	{
+		const char *last = "", *p = out.p ? out.p : "";
+		while (*p) {
+			const char *e = strchr(p, '\n');
+			if (e > p)
+				last = p;
+			p = e ? e + 1 : p + strlen(p);
+		}
+		char line[512];
+		const char *e = strchr(last, '\n');
+		snprintf(line, sizeof line, "%.*s", (int)(e ? e - last : 0), last);
+		if (*line)
+			printf("%s\n", line);
+	}
+	str_free(&out);
+
+	/* The account's groups, uinput and the log console. */
+	snprintf(script, sizeof script, SETUP_ROOT, user, user);
+	out = (Str){ 0 };
+	if (!ssh_stream(root, script, 0, NULL, &out, &rc) || rc != 0) {
+		fprintf(stderr, "setup: setting up input there: %s\n",
+				out.p ? out.p : "no answer");
+		str_free(&out);
+		return false;
+	}
+	str_free(&out);
+
+	/* tools/gpu-driver.sh, sent on standard input to the script above. */
+	char self[1024], root_dir[1024], gpu[1100];
+	if (!pf_self_dir(self, sizeof self)) {
+		fprintf(stderr, "setup: cannot find this program's directory\n");
+		return false;
+	}
+	snprintf(root_dir, sizeof root_dir, "%.1000s/../../..", self);
+	snprintf(gpu, sizeof gpu, "%s/tools/gpu-driver.sh", root_dir);
+	FILE *probe = fopen(gpu, "rb");
+	if (!probe) {
+		fprintf(stderr, "setup: no %s\n", gpu);
+		return false;
+	}
+	fclose(probe);
+	snprintf(script, sizeof script, SETUP_GPU_DRIVER, GPU_DRIVER_THERE,
+			 GPU_DRIVER_GROUP, GPU_DRIVER_GROUP, user, GPU_DRIVER_SOCKET,
+			 GPU_DRIVER_GROUP, GPU_DRIVER_SOCKET, GPU_DRIVER_GROUP, user,
+			 user, user);
+	out = (Str){ 0 };
+	if (!ssh_stream(root, script, 0, gpu, &out, &rc) || rc != 0) {
+		fprintf(stderr, "setup: installing %s there failed: %s\n",
+				GPU_DRIVER_THERE, out.p ? out.p : "no answer");
+		str_free(&out);
+		return false;
+	}
+	printf("%s", out.p ? out.p : "");
+	str_free(&out);
+
+	/* The Vulkan drivers' and layers' debug info, by build id, as root: a
+	 * driver updated since is a driver whose info --status says is missing. */
+	run_debuginfo(root, d->debuginfod, "fetch", 1800, false);
+
+	/* And the machine written down, so a bare round finds it by its name. */
+	if (!listed) {
+		char path[512], dir[512];
+		hosts_path(path, sizeof path);
+		snprintf(dir, sizeof dir, "%s", path);
+		char *slash = strrchr(dir, '/');
+		if (slash) {
+			*slash = '\0';
+			pf_mkdir_p(dir);
+		}
+		FILE *f = fopen(path, "a");
+		if (f) {
+			fprintf(f, "%s %s\n", name, dest);
+			fclose(f);
+			printf("wrote %s into %s\n", name, path);
+		}
+	}
 	return true;
 }
 

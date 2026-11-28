@@ -41,4 +41,12 @@ bool bare_status(const char *name);
 bool bare_stage(const char *name, const char *variant, char *there,
 				size_t n);
 
+/* What the machine is owed before a round can drive it, done there as root
+ * and as bare_driver.py --setup does it: the packages, the account's groups
+ * and uinput, nouveau quieted and the kernel's messages off the VT in front,
+ * tools/gpu-driver.sh installed behind its socket, the Vulkan drivers' debug
+ * info fetched by build id, and the machine written into the host file. False
+ * where one of those failed; each prints what it did. */
+bool bare_setup(const char *name);
+
 #endif /* FNL_DRIVE_BARE_H */

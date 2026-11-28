@@ -70,6 +70,13 @@ FNL_MUST_USE FnlResult fnl_fail_quiet(FnlResult code, const char *fmt, ...)
  * when none is set. Nothing in the tree writes to stderr directly. */
 void fnl_log(FnlLogLevel lvl, const char *fmt, ...) FNL_PRINTF(2, 3);
 void fnl_set_log_fn(FnlLogFn fn, void *ud);
+/* The warnings and errors logged so far, kept for a driver inside the
+ * program: text alone cannot tell a warning from a notice, and the port
+ * answers with the level the sink was handed. `i` counts back from the newest
+ * and returns false past what is kept -- fewer than the count, which is every
+ * one ever written. */
+unsigned long fnl_log_warn_count(void);
+bool fnl_log_warn_line(unsigned i, FnlLogLevel *lvl, char *dst, size_t cap);
 
 /* An invariant the code relies on and no caller input can break. Off under
  * NDEBUG, so in every optimised tree; in a Debug tree a failure is one line

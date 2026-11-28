@@ -317,8 +317,9 @@ when it is given no path (`"command": "fenestal-mcp"`).
 (`FNL_MCP=/some/fixed.sock` names the path, which suits a `.mcp.json`.) Its
 tools are `state`, `events`, `key`, `text`, `pointer`, `capture` (a PNG of
 the frame as drawn, not as composited), `controls` (where the library's
-titlebar controls are), `window` (the knobs the titlebar drives) and, in a
-Debug tree, `fault`; `tools/list` says what each takes. One client at a
+titlebar controls are), `window` (the knobs the titlebar drives), `log` (the
+warnings and errors it has logged) and, in a Debug tree, `fault`;
+`tools/list` says what each takes. One client at a
 time, the socket is the user's alone, and nothing is open unless asked
 for. DESIGN *Driven from inside* has what it is and is not for.
 

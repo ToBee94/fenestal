@@ -43,6 +43,63 @@ static FnlAtomicPtr log_ud;
  * logged while it is set must not tear. */
 static FnlAtomicU32 log_level = { FNL_LOG_DEBUG };
 
+/* The warnings and errors kept for a driver inside the program, which asks
+ * whether the log is clean: the sink is handed every line's level, and the
+ * text a harness reads off stderr is not, so it has had to whitelist every
+ * line a good round prints by its text and cannot tell a warning from a
+ * notice. The newest LOG_KEEP are kept; the count is every one written.
+ *
+ * Behind a mutex of its own, never App's: fnl_log() is called from both
+ * threads, and from a path that already holds App::lock. */
+#define LOG_KEEP 8
+#define LOG_KEEP_LINE 192
+
+typedef struct {
+	FnlLogLevel lvl;
+	char        text[LOG_KEEP_LINE];
+} LogKept;
+
+static FnlMutex     log_keep_lock = FNL_MUTEX_STATIC;
+static LogKept      log_kept[LOG_KEEP];
+static unsigned     log_kept_next; /* where the newest is put */
+static unsigned long log_kept_count;
+
+static void log_keep(FnlLogLevel lvl, const char *msg)
+{
+	fnl_mutex_lock(&log_keep_lock);
+	LogKept *k = &log_kept[log_kept_next];
+	k->lvl = lvl;
+	snprintf(k->text, sizeof k->text, "%s", msg);
+	log_kept_next = (log_kept_next + 1u) % LOG_KEEP;
+	log_kept_count++;
+	fnl_mutex_unlock(&log_keep_lock);
+}
+
+unsigned long fnl_log_warn_count(void)
+{
+	fnl_mutex_lock(&log_keep_lock);
+	const unsigned long n = log_kept_count;
+	fnl_mutex_unlock(&log_keep_lock);
+	return n;
+}
+
+bool fnl_log_warn_line(unsigned i, FnlLogLevel *lvl, char *dst, size_t cap)
+{
+	bool got = false;
+	fnl_mutex_lock(&log_keep_lock);
+	if (i < log_kept_count && i < LOG_KEEP) {
+		const LogKept *k =
+			&log_kept[(log_kept_next + LOG_KEEP - 1u - i) % LOG_KEEP];
+		if (lvl)
+			*lvl = k->lvl;
+		if (dst && cap)
+			snprintf(dst, cap, "%s", k->text);
+		got = true;
+	}
+	fnl_mutex_unlock(&log_keep_lock);
+	return got;
+}
+
 /* The sink is a function pointer kept in an object-pointer slot, which C does
  * not guarantee round-trips -- and every system this targets does, because
  * dlsym and GetProcAddress both require it. Wrapped in one pair of casts here
@@ -115,6 +172,10 @@ static void emit(FnlLogLevel lvl, const char *msg)
 {
 	if ((uint32_t)lvl > fnl_atomic_load_u32(&log_level))
 		return;
+	/* Kept before the sink is called: a line the sink is given is a line the
+	 * program was told, whatever the sink then does with it. */
+	if (lvl <= FNL_LOG_WARN)
+		log_keep(lvl, msg);
 	FnlLogFn fn = log_fn_load();
 	if (fn) {
 		fn(fnl_atomic_load_ptr(&log_ud), lvl, msg);
