@@ -251,6 +251,7 @@ typedef struct {
 	double      window_w, window_h;
 	double      content_x, content_y, content_w, content_h;
 	double      scale120, margin;
+	double      out_w, out_h;    /* the output's, in points */
 	double      fps;
 	int         windows;
 	double      width, height; /* content, px */
@@ -291,6 +292,10 @@ static void state_read(State *st, const char *json)
 					&st->content_x, &st->content_y, &st->content_w,
 					&st->content_h) != 4)
 		st->content_x = st->content_y = st->content_w = st->content_h = 0;
+	const char *o = strstr(st->raw, "\"output_pt\":[");
+	if (o && sscanf(o + strlen("\"output_pt\":["), "%lf,%lf", &st->out_w,
+					&st->out_h) != 2)
+		st->out_w = st->out_h = 0;
 	const char *p = strstr(st->raw, "\"content_px\":[");
 	if (p && sscanf(p + strlen("\"content_px\":["), "%lf,%lf", &st->width,
 					&st->height) != 2)
@@ -655,14 +660,24 @@ static void section_window(Port *p)
 	 * and a size is nobody's to grant. */
 	if (!strcmp(st.backend, "KMS"))
 		return;
-	/* Maximized and back: what the manager did, which the state reports and
-	 * the window's own height grows with. */
-	const double tall = st.window_h;
-	bool         on   = true;
+	/* Maximized and back: what the manager did, which the state reports, and
+	 * the size it gives -- the output's own width, which is larger than the
+	 * window's or, for a window that opened wider than its monitor, smaller
+	 * (schenker's eDP, 1600 points on a 1536-point panel). */
+	bool on = true;
 	ask(p, "window", "{\"maximized\":true}");
 	check("maximized", until(maximized_is, &on, 15.0), "");
 	state_read(&st, state_json());
-	check("and taller than it was", st.window_h > tall, "height");
+	char sizes[64];
+	snprintf(sizes, sizeof sizes, "%.0f of %.0f pt", st.window_w, st.out_w);
+	/* Within a twentieth of the output's width: the work area of a desktop
+	 * with a bar down a side, and the inset XWayland's own frame leaves
+	 * (67 points of the desk's 3840), are the manager's to give. A window a
+	 * maximize only flagged is its old size, far from it either way. */
+	check("and as wide as the output",
+		  st.out_w > 0 && st.window_w > st.out_w * 0.95 &&
+			  st.window_w < st.out_w * 1.05,
+		  sizes);
 	on = false;
 	ask(p, "window", "{\"maximized\":false}");
 	check("and restored", until(maximized_is, &on, 15.0), "");
