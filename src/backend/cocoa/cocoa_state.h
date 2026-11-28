@@ -102,6 +102,10 @@ struct BackendState {
 	 * there: kept, the last one asked, and asked of AppKit as it ends
 	 * (fs_settle()). 0 none, else 1 on or 2 off. Main thread. */
 	int fs_owed;
+	/* How many run-loop turns an owed toggle has been kept: AppKit drops
+	 * one asked from inside the animation's own notification, so it is
+	 * asked a turn later, a few times at most. */
+	int fs_settle_tries;
 	/* And a maximize asked for there, where AppKit ignores a zoom as it
 	 * ignores a toggle: kept and asked as the animation ends, once the
 	 * window is out of fullscreen. 0 none, else 1 on or 2 off. Main

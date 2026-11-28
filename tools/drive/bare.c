@@ -1771,10 +1771,117 @@ static const char *tree_for(const char *arch, unsigned *machine)
 	return "linux";
 }
 
+/* What system a machine runs, as the stage names the tree it takes: the
+ * three the matrix drives over ssh -- Linux (the bare machines), macOS and
+ * Windows. */
+typedef enum { SYS_UNKNOWN, SYS_LINUX, SYS_MAC, SYS_WINDOWS } System;
+
+static System system_of(const char *dest)
+{
+	Str  o  = { 0 };
+	int  rc = -1;
+	System s = SYS_UNKNOWN;
+	if (ssh_capture(dest, "uname -s", &o, &rc) && rc == 0 && o.p) {
+		if (strstr(o.p, "Darwin"))
+			s = SYS_MAC;
+		else if (strstr(o.p, "Linux"))
+			s = SYS_LINUX;
+	}
+	str_free(&o);
+	if (s != SYS_UNKNOWN)
+		return s;
+	o = (Str){ 0 };
+	if (ssh_capture(dest, "cmd /c ver", &o, &rc) && rc == 0 && o.p &&
+		strstr(o.p, "Windows"))
+		s = SYS_WINDOWS;
+	str_free(&o);
+	return s;
+}
+
+/* A program and the bridge staged on a machine whose system is not Linux's:
+ * the macOS tree's universal binary, or the win64 tree's .exe. No runtime
+ * and no suppressions: those are the checkers' and the bare machines'.
+ * `there` is the path the program took, as the round's --remote-dir and the
+ * agent's own start want it. */
+static bool stage_other(const char *dest, System sys, const char *variant,
+						char *there, size_t n)
+{
+	const bool mac = sys == SYS_MAC;
+	const char *tree = mac ? "macos" : "win64";
+	char self[1024], root[1024], dir[1200], exe[1400], mcp[1400];
+	if (!pf_self_dir(self, sizeof self)) {
+		fprintf(stderr, "stage: cannot find this program's directory\n");
+		return false;
+	}
+	snprintf(root, sizeof root, "%.1000s/../../..", self);
+	snprintf(dir, sizeof dir, "%s/build/%s/%s", root, tree, variant);
+	snprintf(exe, sizeof exe, "%s/fenestal-testbed%s", dir, mac ? "" : ".exe");
+	snprintf(mcp, sizeof mcp, "%s/fenestal-mcp%s", dir, mac ? "" : ".exe");
+	/* MoltenVK beside the program, where the library opens it directly: a
+	 * Metal round still lists Vulkan's GPUs for the titlebar's box, and
+	 * without it the listing is an error. */
+	char molten[1400];
+	snprintf(molten, sizeof molten, "%s/libMoltenVK.dylib", dir);
+	for (int i = 0; i < (mac ? 3 : 2); i++) {
+		const char *f_name = i == 0 ? exe : i == 1 ? mcp : molten;
+		FILE *f = fopen(f_name, "rb");
+		if (!f) {
+			fprintf(stderr, "stage: no %s -- ./build.sh %s %s\n", f_name, tree,
+					variant);
+			return false;
+		}
+		fclose(f);
+	}
+	char dst[1200];
+	if (mac)
+		snprintf(dst, sizeof dst, "fenestal/drive/%s", variant);
+	else
+		snprintf(dst, sizeof dst, "C:/fenestal/drive");
+	char mk[1600], o_s[6200];
+	Str  o  = { 0 };
+	int  rc = -1;
+	if (mac)
+		snprintf(mk, sizeof mk, "mkdir -p %s", dst);
+	else
+		snprintf(mk, sizeof mk,
+				 "cmd /c if not exist \"C:\\\\fenestal\\\\drive\" mkdir "
+				 "\"C:\\\\fenestal\\\\drive\"");
+	ssh_capture(dest, mk, &o, &rc);
+	str_free(&o);
+	if (mac)
+		snprintf(o_s, sizeof o_s,
+				 "scp -q -o BatchMode=yes -o ConnectTimeout=5 '%.1200s' "
+				 "'%.1200s' '%.1200s' '%.500s:%.1000s/'",
+				 exe, mcp, molten, dest, dst);
+	else
+		snprintf(o_s, sizeof o_s,
+				 "scp -q -o BatchMode=yes -o ConnectTimeout=5 '%.1200s' "
+				 "'%.1200s' '%.500s:%.1100s/'",
+				 exe, mcp, dest, dst);
+	const bool sent = sh_run(o_s, &o, &rc) && rc == 0;
+	if (!sent) {
+		fprintf(stderr, "stage: %s: copying %s failed\n", dest, exe);
+		str_free(&o);
+		return false;
+	}
+	str_free(&o);
+	if (mac)
+		snprintf(there, n, "%s/fenestal-testbed", dst);
+	else
+		snprintf(there, n, "C:\\fenestal\\drive\\fenestal-testbed.exe");
+	printf("stage: %s -> %s:%s\n", exe, dest, there);
+	return true;
+}
+
 bool bare_stage(const char *name, const char *variant, char *there, size_t n)
 {
 	char dest[256];
 	bare_dest(name, dest, sizeof dest);
+	{
+		const System sys = system_of(dest);
+		if (sys == SYS_MAC || sys == SYS_WINDOWS)
+			return stage_other(dest, sys, variant, there, n);
+	}
 
 	Str arch = { 0 }, home = { 0 };
 	int rc = -1;

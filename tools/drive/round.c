@@ -503,14 +503,23 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 	const char *want = "Win32";
 	(void)backend;
 #else
-	const char *want = !strcmp(backend, "wayland") ? "Wayland" : "X11";
+	/* `none`: a tree with one backend of its own, whose state names it. */
+	const char *want = !strcmp(backend, "none")
+						 ? NULL
+						 : !strcmp(backend, "wayland") ? "Wayland" : "X11";
 #endif
-	check("the backend named is the one opened",
-		  has_line(pr, want) || has_line(pr, "backend: "), want);
+	/* A program on another machine keeps its log there, fetched at the
+	 * round's end: the state names the backend meanwhile. */
+	if (!g_ssh)
+		check("the backend named is the one opened",
+			  want ? has_line(pr, want) || has_line(pr, "backend: ")
+				   : has_line(pr, "backend: "),
+			  want ? want : "its own");
 	State st;
 	state_read(&st, state_json());
 	check("state names the backend and the renderer",
-		  !strcmp(st.backend, want) && *st.renderer,
+		  (want ? !strcmp(st.backend, want) : st.backend[0] != '\0') &&
+			  *st.renderer,
 		  st.raw ? st.backend : "no state");
 	double end = now_s() + 10.0 * patience();
 	while (now_s() < end &&
@@ -630,6 +639,13 @@ static bool maximized_is(void *ud)
 	return st.maximized == *(const bool *)ud;
 }
 
+static bool fullscreen_is(void *ud)
+{
+	State st;
+	state_read(&st, state_json());
+	return st.fullscreen == *(const bool *)ud;
+}
+
 static bool width_is(void *ud)
 {
 	State st;
@@ -647,14 +663,14 @@ static void section_window(Port *p)
 	State st;
 	state_read(&st, state_json());
 	check("the title is set", !strcmp(st.title, "round"), st.title);
+	/* Waited for, the manager's own transition being an animated one on
+	 * macOS (a second or more) and a round's sleep never enough there. */
+	bool on = true;
 	ask(p, "window", "{\"fullscreen\":true}");
-	sleep_s(0.6);
-	state_read(&st, state_json());
-	check("fullscreen on", st.fullscreen, "");
+	check("fullscreen on", until(fullscreen_is, &on, 15.0), "");
+	on = false;
 	ask(p, "window", "{\"fullscreen\":false}");
-	sleep_s(0.6);
-	state_read(&st, state_json());
-	check("and off", !st.fullscreen, "");
+	check("and off", until(fullscreen_is, &on, 15.0), "");
 
 	/* The window is the output on KMS, where a maximize would be a mode set
 	 * and a size is nobody's to grant. */
@@ -664,7 +680,7 @@ static void section_window(Port *p)
 	 * the size it gives -- the output's own width, which is larger than the
 	 * window's or, for a window that opened wider than its monitor, smaller
 	 * (schenker's eDP, 1600 points on a 1536-point panel). */
-	bool on = true;
+	on = true;
 	ask(p, "window", "{\"maximized\":true}");
 	check("maximized", until(maximized_is, &on, 15.0), "");
 	/* The size comes with the manager's configure, which may land after the
@@ -1439,8 +1455,12 @@ static int round_one(const char *variant, const char *backend,
 			char q[512];
 			Str  o = { 0 };
 			int  st = -1;
+			/* The directory the program puts its socket in, as mcp.c
+			 * chooses it: XDG_RUNTIME_DIR, else TMPDIR (macOS's), else
+			 * /tmp. */
 			snprintf(q, sizeof q,
-					 "ssh -o BatchMode=yes %.120s 'echo $XDG_RUNTIME_DIR'",
+					 "ssh -o BatchMode=yes %.120s 'echo "
+					 "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}'",
 					 g_ssh);
 			if (sh_run(q, &o, &st) == 0 || o.p) {
 				size_t n = o.n;
@@ -1809,8 +1829,12 @@ int main(int argc, char **argv)
 #if !defined(_WIN32)
 	/* A Windows tree has one backend (win32) and refuses a name it has not
 	 * got, so the variable is kept from it; the Linux tree is told which of
-	 * its three to open. */
-	envp[ne++] = env_backend;
+	 * its three to open. `none` is the round's word for a tree that has one
+	 * of its own -- macOS, Windows, run from here. */
+	if (strcmp(backend, "none") != 0)
+		envp[ne++] = env_backend;
+	else
+		(void)env_backend;
 #else
 	(void)env_backend;
 #endif

@@ -824,9 +824,13 @@ long remote_start(const char *host, const char *dir,
 		str_addf(&cmd, "XDG_RUNTIME_DIR=%.300s ", rt);
 	if (xa)
 		str_addf(&cmd, "XAUTHORITY=%.300s ", xa);
-	str_addf(&cmd, "FNL_MCP=1 FNL_BACKEND=%s FNL_RENDERER=%s "
-				   "FNL_ECHO_EVENTS=1 FNL_GPU_RANK=off ",
-			 backend, renderer);
+	/* A tree with one backend of its own -- macOS, Windows -- is not told
+	 * one: `none` is the round's word for that. */
+	str_adds(&cmd, "FNL_MCP=1 ");
+	if (strcmp(backend, "none") != 0)
+		str_addf(&cmd, "FNL_BACKEND=%s ", backend);
+	str_addf(&cmd, "FNL_RENDERER=%s FNL_ECHO_EVENTS=1 FNL_GPU_RANK=off ",
+			 renderer);
 	if (strcmp(variant, "release") != 0)
 		str_adds(&cmd, "FNL_VK_VALIDATION=1 ");
 	/* The launcher's own words for the program: an LD_PRELOAD or an option a

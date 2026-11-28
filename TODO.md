@@ -155,8 +155,15 @@ without.
   a transient unit on the VT, every output arranged, weston and cage as
   login sessions on the same VT with their own configuration, the GPU moved
   between kernel drivers by the installed helper, the VT given back). What
-  is still `environment.py`'s and the drivers': the Windows laptop's and the
-  Mac's agents, and the staging for those. With A and B, `stress.py`,
+  is still `environment.py`'s and the drivers': the Windows laptop's program
+  -- one started from a service session has no window there, so the agent
+  that runs it on the desktop (its `run` verb) is the way in, and C has no
+  client of it yet. The Mac needs no agent for a round: ssh starts the
+  program and the port drives it (`macos-metal-native`, 28 checks, none
+  failed, 2026-11-29), and `--stage` sends the macOS tree's testbed,
+  fenestal-mcp and MoltenVK. The agents stay for what the port cannot be
+  from outside -- input and the composited picture where a harness has no
+  portal. With A and B, `stress.py`,
   `environment.py`, the drivers, `pace.py`, `bench.py` and `mcp_check.py`
   are a launcher.
 

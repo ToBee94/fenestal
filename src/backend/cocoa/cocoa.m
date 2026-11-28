@@ -1028,6 +1028,10 @@ static void compose_discard(App *a)
 @end
 
 /* What AppKit tells the window, each turned into the publish it moves. */
+/* fs_settle(), defined below the delegate class the owed toggle is asked
+ * through. */
+static void fs_settle(App *a);
+
 @interface FnlCocoaWindowDelegate : NSObject <NSWindowDelegate>
 {
 @public
@@ -1036,6 +1040,38 @@ static void compose_discard(App *a)
 @end
 
 @implementation FnlCocoaWindowDelegate
+
+/* fs_settle()'s owed toggle, asked outside the notification that could not
+ * make it: AppKit drops a toggle requested from inside its own animation.
+ * Asked, and asked again while the window is not yet as wanted -- the
+ * animation's end is a moment nothing announces -- a few times at most, and
+ * cleared once the window is. */
+- (void)fsSettleLater:(id)x
+{
+	(void)x;
+	if (!app)
+		return;
+	struct BackendState *p = app->backend_state;
+	if (!p->fs_owed || !p->window)
+		return;
+	NSWindow *w = WIN(p);
+	const bool now = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
+	if ((p->fs_owed == 1) == now) {
+		p->fs_owed         = 0;
+		p->fs_settle_tries = 0;
+		return;
+	}
+	if (p->fs_settle_tries >= 24) {
+		p->fs_owed         = 0;
+		p->fs_settle_tries = 0;
+		return;
+	}
+	p->fs_settle_tries++;
+	[w toggleFullScreen:nil];
+	[self performSelector:@selector(fsSettleLater:)
+			   withObject:nil
+			   afterDelay:0.5];
+}
 
 - (BOOL)windowShouldClose:(NSWindow *)w
 {
@@ -1199,8 +1235,22 @@ static void fs_settle(App *a)
 		NSWindow *w = WIN(p);
 		const bool now = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
 		if ((owed == 1) != now) {
-			[w toggleFullScreen:nil];
+			/* AppKit drops a toggle asked inside its own animation, and
+			 * the notification that brings us here (the did, or a
+			 * failure) is still inside it: the owed one is asked one
+			 * run-loop turn later. fs_settle() would clear it here, so it
+			 * is kept for that turn, and tried a few turns at most. */
+			p->fs_owed = owed;
+			if (p->fs_settle_tries == 0) {
+				p->fs_settle_tries = 1;
+				[(__bridge FnlCocoaWindowDelegate *)p->window_delegate
+					performSelector:@selector(fsSettleLater:)
+					withObject:nil
+					afterDelay:0.25];
+			}
 			toggling = true;
+		} else {
+			p->fs_settle_tries = 0;
 		}
 	}
 	/* A maximize asked for in the same animation: out of fullscreen, and
@@ -1233,7 +1283,8 @@ static void fs_settle(App *a)
 		return;
 	layer_hold(app->backend_state, true);
 	app->is_fullscreen = true;
-	app->backend_state->fs_transition = true;
+	app->backend_state->fs_transition  = true;
+	app->backend_state->fs_settle_tries = 0;
 	app_mark_urgent(app);
 }
 
@@ -2040,8 +2091,13 @@ static void cocoa_set_fullscreen(App *a, bool on)
 	@autoreleasepool {
 		NSWindow *w = WIN(p);
 		const bool now = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
-		if (on != now)
+		if (on != now) {
+			/* A direct ask is the last word: an owed one from a
+			 * transition it crossed is let go. */
+			p->fs_owed          = 0;
+			p->fs_settle_tries  = 0;
 			[w toggleFullScreen:nil];
+		}
 	}
 }
 
