@@ -75,8 +75,9 @@ compositor, and Screenshot takes the frame as the compositor drew it. It is
 what `wayland_driver.py`'s injection and the `composited` check want, with no
 python3-dbus and no GObject; the grants are the same restore tokens in the
 state directory, so a desktop already granted is not asked twice. `--record`
-(ScreenCast and a PipeWire stream) stalls at `OpenPipeWireRemote` here and is
-owed; `screencast.py` stays for recordings.
+is a ScreenCast session whose PipeWire stream GStreamer reads into a
+Matroska file, the descriptor taken over the bus after the `NEGOTIATE_UNIX_FD`
+a client must ask for -- `screencast.py`'s job, in C.
 
 ## A round through the port (Python)
 

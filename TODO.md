@@ -112,15 +112,14 @@ without.
   speaks the xdg desktop portal's `org.freedesktop.portal.RemoteDesktop`
   (CreateSession, SelectDevices, Start, Notify*) and Screenshot, on a bus
   client of this tree's own (`dbus.c`: the Request/Response pair, `a{sv}`
-  read and written, SCM_RIGHTS). `portal --move/--key/--button` inject
-  through the compositor and `--screenshot` takes the composited picture --
-  what `wayland_driver.py`'s injection and the `composited` check want, in C.
-  Owed: `--record` stalls at `OpenPipeWireRemote` -- a ScreenCast Start's
-  Response arrives but the bus half-closes the socket before it is read, so
-  the descriptor is never taken and `screencast.py` stays for recordings; and
-  X11 keeps `x11_driver.py`'s XTEST for its own side, or the unmanaged Xorg
-  round gets a portal client of its own. wine (no KMS driver), cage and macOS
-  keep the server's side: `native_driver.py` and `mac_driver.py` stay.
+  read and written, SCM_RIGHTS after the `NEGOTIATE_UNIX_FD` a peer must ask
+  for). `portal --move/--key/--button` inject through the compositor,
+  `--screenshot` takes the composited picture and `--record` a ScreenCast
+  video through GStreamer -- what `wayland_driver.py`'s injection, the
+  `composited` check and `screencast.py` want, in C. Owed: X11 keeps
+  `x11_driver.py`'s XTEST for its own side, or the unmanaged Xorg round gets
+  a portal client of its own; wine (no KMS driver), cage and macOS keep the
+  server's side, so `native_driver.py` and `mac_driver.py` stay.
 - **B. `round.c` learns the matrix.** `--ssh`/`--command` reach one window on
   one machine; what `environment.py` and its drivers add is every
   `@machine:device`, the output a round runs on, the target monitor, the

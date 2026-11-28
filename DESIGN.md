@@ -12156,16 +12156,19 @@ SelectDevices, Start -- and injects through it, so a key and a motion go
 through the compositor, and takes the frame the compositor drew from
 Screenshot. That is what `wayland_driver.py`'s injection and the
 `composited` check get, in C, with the restore tokens Python kept so a
-desktop already granted is not asked twice. ScreenCast -- a recording, not a
-still -- stalls at `OpenPipeWireRemote` here (a Start response half-closes
-the socket before its signal is read), so `screencast.py` stays for it.
+desktop already granted is not asked twice. ScreenCast is `--record`: its
+PipeWire stream, whose descriptor `OpenPipeWireRemote` hands back over the
+bus, read by GStreamer into a Matroska file -- `screencast.py`'s job, in C.
 
 The wire format cost the most: an array's byte length is measured from its
-first element and not from the length word, a dictionary built in a buffer of
-its own and pasted after an object path is aligned to the wrong origin, and
-the SIGNATURE header field carries `g` whose value is the body's signature --
-so every body is built in one buffer, and each of those was a bug before it
-was a rule.
+first element and not from the length word; an empty `a{sv}` still carries
+the eight-alignment pad after its length, which a body ending in one (a
+session's OpenPipeWireRemote options) is short without; a dictionary built in
+a buffer of its own and pasted after an object path is aligned to the wrong
+origin; the SIGNATURE header field carries `g` whose value is the body's
+signature; and a descriptor reaches a client only after it has answered
+`NEGOTIATE_UNIX_FD` in its authentication -- so every body is built in one
+buffer, and each of those was a bug before it was a rule.
 
 `bench` (`tools/drive/benchc.c`) brings one environment's benchmark record
 home the same way: the testbed emits it on stderr between two markers, and

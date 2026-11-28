@@ -162,6 +162,11 @@ size_t dbuf_dict_open(DBuf *b)
 	align_to(b, 4);
 	const size_t at = b->n;
 	put_u32(b, 0);
+	/* The pad to the first element's eight follows the length even when
+	 * there are no elements: it is the array's own alignment, and a body
+	 * that ends with an empty `a{sv}` (OpenPipeWireRemote's) is short
+	 * without it, which the bus refuses. */
+	align_to(b, 8);
 	return at;
 }
 
@@ -305,6 +310,26 @@ static bool bus_auth(int fd)
 	reply[got] = '\0';
 	if (strncmp(reply, "OK ", 3) != 0)
 		return false;
+	/* Unix descriptors are only delivered to a client that negotiated them:
+	 * NEGOTIATE_UNIX_FD after the grant, and the bus's AGREE_UNIX_FD. Without
+	 * it a portal's OpenPipeWireRemote returns NotSupported -- the bus cannot
+	 * hand the descriptor on -- which is not the portal refusing. */
+	const char negotiate[] = "NEGOTIATE_UNIX_FD\r\n";
+	if (!write_all(fd, negotiate, sizeof negotiate - 1))
+		return false;
+	char agreed[64];
+	size_t ag = 0;
+	while (ag < sizeof agreed - 1) {
+		const ssize_t r = read(fd, agreed + ag, 1);
+		if (r <= 0)
+			return false;
+		ag += (size_t)r;
+		if (ag >= 2 && agreed[ag - 2] == '\r' && agreed[ag - 1] == '\n')
+			break;
+	}
+	agreed[ag] = '\0';
+	/* A bus that does not take the negotiation (ERROR) is still usable for
+	 * every call but a descriptor's; the round's input needs none. */
 	const char begin[] = "BEGIN\r\n";
 	return write_all(fd, begin, sizeof begin - 1);
 }
@@ -356,6 +381,8 @@ bool dbus_read_message(Dbus *b, DBuf *out, DMsg *m)
 								(uint32_t)head[14] << 16 |
 								(uint32_t)head[15] << 24;
 	const size_t pad  = (8 - (16 + fields_len) % 8) % 8;
+	/* The bus reads exactly the header, the pad to the body, and the body;
+	 * nothing follows. */
 	const size_t rest = fields_len + pad + body_len;
 	/* A message longer than this program is willing to hold is a bus or a
 	 * handset saying something that is not one of these calls. */
@@ -630,12 +657,11 @@ static bool call_bytes(DBuf *h, unsigned char flags, uint32_t serial,
 	 * into a null buffer is caught here and not sent. */
 	if (!h->p)
 		return false;
-	/* The body begins at its own eight, whatever its length -- a message
-	 * with none is still padded to it. */
+	/* The body begins at its own eight, whatever its length. Its byte
+	 * length is the body's own; the bus reads exactly the header, the pad to
+	 * the body, and the body -- nothing after it. */
 	align_to(h, 8);
 	if (body && body->n) {
-		if (!h->p)
-			return false;
 		const uint32_t len = (uint32_t)body->n;
 		memcpy(h->p + 4, &len, sizeof len);
 		dbuf_put(h, body->p, body->n);
