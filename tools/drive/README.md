@@ -71,7 +71,8 @@ on Windows itself, since wine's `ws2_32` has no `AF_UNIX` (error 10047) and
 `round.exe` under wine finds no port.
 
 `round --status <machine>`, `round --setup <machine>`, `round --up
-<machine>`, `round --weston <machine>`, `round --down <machine>` and
+<machine>`, `round --weston <machine>`, `round --cage <machine>`,
+`round --driver <machine> <driver>`, `round --down <machine>` and
 `round --stage <machine> [--variant v]` are the bare machines' matrix
 (tools/drive/bare.c):
 the first prints what one has and still owes a round -- the facts, the missing
@@ -87,8 +88,12 @@ transient unit on VT 7, every output arranged left to right) and says the
 `DISPLAY` and `XAUTHORITY` a program there wants, `--weston` starts weston
 instead (its ini in `fenestal-drive/weston.ini`, a login session unit on the
 same VT, the socket `wayland-fenestal`) and says the `WAYLAND_DISPLAY` and
-`XDG_RUNTIME_DIR` a client wants, and `--down` stops the servers and gives
-the VT back; the staging copies this
+`XDG_RUNTIME_DIR` a client wants, `--cage` starts cage the same way (its
+`cage.env`, the socket it makes in `fenestal-drive/cage-socket`) -- the
+kiosk a wine round on that machine runs in, which takes the whole output and
+grants no size -- `--driver` runs `tools/gpu-driver.sh` there as root, the
+NVIDIA GPU moved to another kernel driver with its userspace put back, and
+`--down` stops the servers and gives the VT back; the staging copies this
 tree's program to `<machine>~/fenestal-drive/<tree>-<variant>/`,
 with the checker's sanitizer runtime and suppressions when the variant is one,
 and proves it links there with the machine's own `ldd`. A bare machine is

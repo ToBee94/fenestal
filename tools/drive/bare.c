@@ -66,6 +66,19 @@ bool bare_weston(const char *name)
 	return false;
 }
 
+bool bare_cage(const char *name)
+{
+	(void)name;
+	return false;
+}
+
+bool bare_driver_move(const char *name, const char *driver)
+{
+	(void)name;
+	(void)driver;
+	return false;
+}
+
 #else
 
 #include <sys/stat.h>
@@ -1151,6 +1164,303 @@ bool bare_weston(const char *name)
 	printf("  weston on VT %d, socket %s; a client there wants "
 		   "WAYLAND_DISPLAY=%s\n  and XDG_RUNTIME_DIR=/run/user/%s\n",
 		   VT, wsock, WAYLAND_SOCKET, u);
+	return true;
+}
+
+/* ---- cage --------------------------------------------------------------- */
+
+/* cage running on the round's VT with nothing of its own in front: a login
+ * session of the account's, as weston is, and the environment cage reads its
+ * keyboard layout from (it has no other), in `there`/cage.env. cage fits its
+ * window to every output it has; no output is forced here, so every one the
+ * kernel reports stays lit. */
+bool bare_cage(const char *name)
+{
+	char dest[256];
+	bare_dest(name, dest, sizeof dest);
+	printf("%s, as %s\n", name, dest);
+	Str uid = { 0 };
+	int rc  = -1;
+	if (!ssh_capture(dest, "id -u", &uid, &rc) || rc != 0) {
+		fprintf(stderr, "cage: %s: no id -u\n", name);
+		return false;
+	}
+	char u[32], there[600], root[520];
+	trimmed(uid.p ? uid.p : "", u, sizeof u);
+	str_free(&uid);
+	if (!there_of(dest, there, sizeof there)) {
+		fprintf(stderr, "cage: %s: no $HOME\n", name);
+		return false;
+	}
+	root_of(dest, root, sizeof root);
+
+	Keyboard kb;
+	keyboard_read(dest, &kb);
+	Str env = { 0 };
+	if (kb.model[0])
+		str_addf(&env, "XKB_DEFAULT_MODEL=%s\n", kb.model);
+	if (kb.layout[0])
+		str_addf(&env, "XKB_DEFAULT_LAYOUT=%s\n", kb.layout);
+	if (kb.variant[0])
+		str_addf(&env, "XKB_DEFAULT_VARIANT=%s\n", kb.variant);
+	if (kb.options[0])
+		str_addf(&env, "XKB_DEFAULT_OPTIONS=%s\n", kb.options);
+	str_adds(&env, "FNL_CAGE_OUTPUT=\n");
+
+	char conf[700], sockf[700], qconf[720], qsockf[720], qthere[620];
+	snprintf(conf, sizeof conf, "%s/cage.env", there);
+	snprintf(sockf, sizeof sockf, "%s/cage-socket", there);
+	shq(qconf, sizeof qconf, conf);
+	shq(qsockf, sizeof qsockf, sockf);
+	shq(qthere, sizeof qthere, there);
+	Str was = { 0 };
+	char cat[800];
+	snprintf(cat, sizeof cat, "cat %s 2>/dev/null", qconf);
+	ssh_capture(dest, cat, &was, &rc);
+	const bool same = rc == 0 && was.p && !strcmp(was.p, env.p ? env.p : "");
+	str_free(&was);
+
+	/* The socket cage made, when it is up: the unit active, and the name in
+	 * the file the program inside it wrote. */
+	char sock[512] = "";
+	{
+		char probe[1400];
+		snprintf(probe, sizeof probe,
+				 "systemctl is-active -q %s && s=$(cat %s) && "
+				 "test -S /run/user/%s/\"$s\" && echo \"$s\"",
+				 CAGE_UNIT, qsockf, u);
+		Str  o = { 0 };
+		int  r = -1;
+		if (ssh_capture(dest, probe, &o, &r) && r == 0 && o.p)
+			snprintf(sock, sizeof sock, "%.400s", o.p);
+		char *nl = strchr(sock, '\n');
+		if (nl)
+			*nl = '\0';
+		str_free(&o);
+	}
+
+	if (!same || !sock[0]) {
+		if (!same) {
+			char tmp[] = "/tmp/fnl-cage-XXXXXX";
+			const int fd = mkstemp(tmp);
+			if (fd < 0)
+				return false;
+			FILE *f = fdopen(fd, "w");
+			if (!f) {
+				close(fd);
+				remove(tmp);
+				return false;
+			}
+			fputs(env.p ? env.p : "", f);
+			fclose(f);
+			char w[1400];
+			snprintf(w, sizeof w, "mkdir -p %s && cat > %s", qthere, qconf);
+			Str o = { 0 };
+			int r = -1;
+			const bool wrote = ssh_stream(dest, w, 0, tmp, &o, &r) && r == 0;
+			str_free(&o);
+			remove(tmp);
+			if (!wrote) {
+				fprintf(stderr, "cage: %s: writing %s failed\n", name, conf);
+				return false;
+			}
+		}
+		if (sock[0]) {
+			char k[300];
+			snprintf(k, sizeof k,
+					 "systemctl kill -s KILL --kill-who=all %s 2>/dev/null; "
+					 "systemctl stop %s",
+					 CAGE_UNIT, CAGE_UNIT);
+			Str o = { 0 };
+			int r = -1;
+			ssh_capture(root, k, &o, &r);
+			str_free(&o);
+		}
+		/* The other servers give the display up first. */
+		char stop[400];
+		snprintf(stop, sizeof stop,
+				 "for u in %s %s; do systemctl stop $u 2>/dev/null; done; "
+				 "true",
+				 XORG_UNIT, WESTON_UNIT);
+		Str o = { 0 };
+		int r = -1;
+		ssh_capture(root, stop, &o, &r);
+		str_free(&o);
+
+		Str start = { 0 };
+		str_addf(&start,
+				 "rm -f %s; exec systemd-run --unit=%s --collect --quiet "
+				 "-p PAMName=login -p User=%s -p TTYPath=/dev/tty%d "
+				 "-p TTYReset=yes -p TTYVHangup=yes -p StandardInput=tty-fail "
+				 "-p StandardOutput=journal -p StandardError=journal "
+				 "-p WorkingDirectory=%s -E XDG_SESSION_TYPE=wayland",
+				 qsockf, CAGE_UNIT, u, VT, qthere);
+		static const char *const K[] = { "XKB_DEFAULT_MODEL",
+										 "XKB_DEFAULT_LAYOUT",
+										 "XKB_DEFAULT_VARIANT",
+										 "XKB_DEFAULT_OPTIONS" };
+		const char *kv[4] = { kb.model, kb.layout, kb.variant, kb.options };
+		for (int i = 0; i < 4; i++)
+			if (kv[i][0])
+				str_addf(&start, " -E %s=%s", K[i], kv[i]);
+		/* The shell inside cage says which socket cage made and then holds
+		 * the session open, as a kiosk is started. */
+		str_addf(&start,
+				 " /usr/bin/cage -- /bin/sh -c 'echo \"$WAYLAND_DISPLAY\" > "
+				 "%s; exec sleep infinity'",
+				 qsockf);
+		o = (Str){ 0 };
+		const bool started =
+			ssh_stream(root, start.p ? start.p : "", 20, NULL, &o, &r) && r == 0;
+		str_free(&start);
+		if (!started) {
+			fprintf(stderr, "cage: cage would not start: %s\n",
+					o.p ? o.p : "no answer");
+			str_free(&o);
+			return false;
+		}
+		str_free(&o);
+		/* The VT taken and saved, as bare_driver.py's _vt_take(). */
+		char vt[1000], qvt[1100], vtc[2400];
+		snprintf(vt, sizeof vt, "%s/%s", there, VT_SAVED);
+		shq(qvt, sizeof qvt, vt);
+		snprintf(vtc, sizeof vtc,
+				 "{ [ -e %s ] || cat /sys/class/tty/tty0/active > %s; } "
+				 "2>/dev/null; chvt %d",
+				 qvt, qvt, VT);
+		Str so = { 0 };
+		ssh_capture(root, vtc, &so, &r);
+		str_free(&so);
+		bool live = false;
+		for (int i = 0; i < 150 && !live; i++) {
+			char probe[1400];
+			snprintf(probe, sizeof probe,
+					 "systemctl is-active -q %s && s=$(cat %s) && "
+					 "test -S /run/user/%s/\"$s\" && echo \"$s\"",
+					 CAGE_UNIT, qsockf, u);
+			Str w = { 0 };
+			live = ssh_capture(dest, probe, &w, &r) && r == 0 && w.p &&
+				   w.p[0];
+			if (live)
+				snprintf(sock, sizeof sock, "%.400s", w.p);
+			str_free(&w);
+			if (live) {
+				char *nl = strchr(sock, '\n');
+				if (nl)
+					*nl = '\0';
+			}
+			if (!live)
+				sleep_s(0.2);
+		}
+		if (!live) {
+			Str log = { 0 };
+			char j[256];
+			snprintf(j, sizeof j, "journalctl -u %s -n 8 -o cat", CAGE_UNIT);
+			ssh_capture(root, j, &log, &r);
+			fprintf(stderr, "cage: cage opened no socket: %s\n",
+					log.p ? log.p : "no journal");
+			str_free(&log);
+			return false;
+		}
+	}
+	str_free(&env);
+	printf("  cage on VT %d, socket %s; a client there wants "
+		   "WAYLAND_DISPLAY=%s\n  and XDG_RUNTIME_DIR=/run/user/%s\n",
+		   VT, sock, sock, u);
+	return true;
+}
+
+/* ---- the GPU's kernel driver -------------------------------------------- */
+
+/* tools/gpu-driver.sh on the machine as root (`--driver <machine>
+ * <driver>`), sent as it is in this tree, so nothing has to be installed for
+ * it; and NVIDIA's userspace files put back where the boot has them, since
+ * the keys' nouveau boot sets them aside and a move onto NVIDIA's module
+ * would otherwise land on no Vulkan driver. --driver's status 2 or 255 is a
+ * machine a move cannot be made on (something holds the GPU, or no
+ * connection): said, and not this command's failure. */
+bool bare_driver_move(const char *name, const char *driver)
+{
+	if (!driver[0] || strchr(driver, ' ') || strchr(driver, ';') ||
+		strchr(driver, '\'') || strchr(driver, '"')) {
+		fprintf(stderr, "driver: '%s' is no driver's name\n", driver);
+		return false;
+	}
+	char dest[256];
+	bare_dest(name, dest, sizeof dest);
+	char root[520];
+	root_of(dest, root, sizeof root);
+	char self[1024], gpu[1100];
+	if (!pf_self_dir(self, sizeof self)) {
+		fprintf(stderr, "driver: cannot find this program's directory\n");
+		return false;
+	}
+	snprintf(gpu, sizeof gpu, "%s/../../../tools/gpu-driver.sh", self);
+	FILE *probe = fopen(gpu, "rb");
+	if (!probe) {
+		fprintf(stderr, "driver: no %s\n", gpu);
+		return false;
+	}
+	fclose(probe);
+	char script[128];
+	snprintf(script, sizeof script, "sh -s %s", driver);
+	Str  out = { 0 };
+	int  rc  = -1;
+	const bool ran = ssh_stream(root, script, 90, gpu, &out, &rc);
+	if (!ran) {
+		fprintf(stderr, "driver: %s: the helper could not be run\n", name);
+		str_free(&out);
+		return false;
+	}
+	/* The last line, with the helper's own prefix turned into what the
+	 * round says. */
+	char said[512] = "";
+	if (out.p) {
+		const char *last = out.p, *p = out.p;
+		while (*p) {
+			const char *e = strchr(p, '\n');
+			if (e > p)
+				last = p;
+			p = e ? e + 1 : p + strlen(p);
+		}
+		snprintf(said, sizeof said, "%.500s", last);
+		char *nl = strchr(said, '\n');
+		if (nl)
+			*nl = '\0';
+	}
+	str_free(&out);
+	if (rc != 0) {
+		if (rc == 2 || rc == 255) {
+			fprintf(stderr, "driver: skipped -- %s\n", said[0] ? said : name);
+			return false;
+		}
+		fprintf(stderr, "driver: the GPU on %s did not move to %s: %s\n", name,
+				driver, said[0] ? said : "the helper exited non-zero");
+		return false;
+	}
+	const char *at = strstr(said, "fenestal-gpu-driver: ");
+	printf("%s\n", at ? at + strlen("fenestal-gpu-driver: kernel driver: ")
+					  : said);
+	/* NVIDIA's userspace back, as nvidia_userspace(True) does: the stash
+	 * emptied into place, whether the boot's unit is there or not. */
+	{
+		char body[1200];
+		snprintf(body, sizeof body,
+				 "for f in %s %s %s; do case \"$f\" in /usr/*) : ;; *) exit 1 "
+				 ";; esac; if [ -e %s$f ] && [ ! -e $f ]; then mv %s$f $f || "
+				 "exit 1; fi; done",
+				 "/usr/share/vulkan/icd.d/nvidia_icd.json",
+				 "/usr/share/vulkan/implicit_layer.d/nvidia_layers.json",
+				 "/usr/share/glvnd/egl_vendor.d/10_nvidia.json",
+				 "/var/lib/fenestal/nvidia-off", "/var/lib/fenestal/nvidia-off");
+		Str u = { 0 };
+		int r = -1;
+		if (!(ssh_capture(root, body, &u, &r) && r == 0))
+			fprintf(stderr,
+					"driver: NVIDIA's userspace was not put back: %s\n",
+					u.p ? u.p : "no answer");
+		str_free(&u);
+	}
 	return true;
 }
 

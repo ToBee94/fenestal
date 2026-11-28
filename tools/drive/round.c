@@ -1678,6 +1678,7 @@ int main(int argc, char **argv)
 	 * copied to it, and both end the program there. */
 	const char *status_host = NULL, *stage_host = NULL, *setup_host = NULL;
 	const char *up_host = NULL, *down_host = NULL, *weston_host = NULL;
+	const char *cage_host = NULL, *driver_host = NULL, *driver_name = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1726,6 +1727,12 @@ int main(int argc, char **argv)
 			down_host = argv[++i];
 		else if (!strcmp(a, "--weston") && i + 1 < argc)
 			weston_host = argv[++i];
+		else if (!strcmp(a, "--cage") && i + 1 < argc)
+			cage_host = argv[++i];
+		else if (!strcmp(a, "--driver") && i + 2 < argc) {
+			driver_host = argv[++i];
+			driver_name = argv[++i];
+		}
 		else if (!strcmp(a, "--pass") && i + 1 < argc) {
 			char *word = argv[++i];
 			const char *eq = strchr(word, '=');
@@ -1847,6 +1854,10 @@ int main(int argc, char **argv)
 		return bare_down(down_host) ? 0 : 1;
 	if (weston_host)
 		return bare_weston(weston_host) ? 0 : 1;
+	if (cage_host)
+		return bare_cage(cage_host) ? 0 : 1;
+	if (driver_host)
+		return bare_driver_move(driver_host, driver_name) ? 0 : 1;
 
 	/* A launcher that found the machine off, busy or without this tree
 	 * gives the reason and the round does not start: exit 3, a skipped

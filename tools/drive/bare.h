@@ -52,6 +52,18 @@ bool bare_up(const char *name);
  * start, with what the unit said. */
 bool bare_weston(const char *name);
 
+/* cage started on the round's VT with nothing of its own in front
+ * (`--cage`), its environment in the machine's DRIVE_DIR and the VT taken
+ * and saved, as bare_driver.py's cage_up() with no output named. False where
+ * it would not start, with what the unit said. */
+bool bare_cage(const char *name);
+
+/* tools/gpu-driver.sh on the machine as root (`--driver <machine>
+ * <driver>`): the NVIDIA GPU moved to another kernel driver, and NVIDIA's
+ * userspace put back where the boot has it. False where the move could not be
+ * made, the reason said. */
+bool bare_driver_move(const char *name, const char *driver);
+
 /* The servers stopped and the VT the first bring-up found given back
  * (`--down`), as bare_driver.py's --down. */
 bool bare_down(const char *name);
