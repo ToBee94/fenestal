@@ -25,19 +25,6 @@ FAIL for nineteen things; it is not part of `stress.py`, whose environments
 it does not start. What it found and where it has passed is DESIGN *Driven
 from inside*; TODO *The MCP port* has what is owed.
 
-## The compositor's own account
-
-`build/linux/<variant>/portal --probe | --move <dx> <dy> | --key <evdev> <0|1>`
-says whether this session can be asked: it opens the session bus (`tools/drive/dbus.c`, the client this tree
-carries rather than linking one) and makes an `org.gnome.Mutter.RemoteDesktop`
-session. `--move` and `--key` notify Mutter's own session of input, which it refuses:
-the xdg portal's `org.freedesktop.portal.RemoteDesktop` is what takes input,
-with an `a{sv}` of options and a Request object's Response signal for an
-answer. That and ScreenCast -- the frame as the compositor drew it -- are the
-next step. That side of a
-round -- the window server's and not the library's -- is what `stress.py`
-gets from the Python portal today.
-
 ## A benchmark run, brought home
 
 `build/linux/<variant>/bench [--seconds 20] [--label name] [--out dir]
@@ -59,17 +46,37 @@ is run in, with no `/proc` of another program.
 ## A round through the port, in C
 
 `build/linux/<variant>/round [--variant v] [--backend x11|wayland]
+[--env <name>] [--output <monitor>] [--skip <reason>]
 [--ssh host --remote-dir dir] [--command "<cmd>"]` starts a
 testbed with `FNL_MCP=1` and drives it through the port: keys, the
 titlebar's own controls, the window's knobs, the pointer and its capture,
 the frame read back, a move to another GPU, the forced faults in a Debug
 tree, a move to another output, a second window through its own port, and
 the way out -- 29 to 44 checks in under a minute, no window server, no portal, no consent and no
-input taken from the desk. `--ssh host --remote-dir dir` runs it on that
+input taken from the desk. `--env` names the environment in the ledger (an
+`@machine:device` name `status.py` reads), `--output` pins the round to a
+monitor, and `--skip` writes a skipped line and exits 3 for a machine off or
+busy. `--ssh host --remote-dir dir` runs it on that
 machine (`<dir>/fenestal-testbed`, its port over `ssh host
 <dir>/fenestal-mcp <socket>`), and `--command` names the bridge itself for a
-window nothing here can connect to. Built in every tree but the Windows ones, whose round is still
-`mcp_round.py`'s. DESIGN *Driven from inside*.
+window nothing here can connect to. Built in every tree, the Windows one
+included, where it starts its own `.exe` (CreateProcess) and joins its
+Winsock `AF_UNIX` port -- the round `mcp_round.py` was, kept until a Windows
+round through it has passed. DESIGN *Driven from inside*.
+
+## The portal, in C
+
+`build/linux/<variant>/portal [--probe | --status | --consent |
+--move <dx> <dy> | --key <evdev> <0|1> | --button <code> <0|1> |
+--screenshot <file> | --record <s> <file>]` is the compositor's own account
+of a window (tools/drive/portal.c over dbus.c, a bus client of this tree's
+own): the xdg desktop portal's RemoteDesktop session takes input through the
+compositor, and Screenshot takes the frame as the compositor drew it. It is
+what `wayland_driver.py`'s injection and the `composited` check want, with no
+python3-dbus and no GObject; the grants are the same restore tokens in the
+state directory, so a desktop already granted is not asked twice. `--record`
+(ScreenCast and a PipeWire stream) stalls at `OpenPipeWireRemote` here and is
+owed; `screencast.py` stays for recordings.
 
 ## A round through the port (Python)
 

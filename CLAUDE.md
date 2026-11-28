@@ -511,10 +511,12 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   hand against a testbed started with `FNL_MCP=1 --text-input`, and
   `tools/drive/mcp_round.py` a round it starts itself: the library's side of
   the seam, in fifteen seconds, where `stress.py` is the window server's.
-  `round` (`tools/drive/round.c`) is that round in C, built in every tree
-  but the Windows ones, and is where the Python is going: it takes
+  `round` (`tools/drive/round.c`) is that round in C, built in every tree the
+  Windows one included, and is where the Python is going: it takes
   `--ssh host --remote-dir dir` for a window on another machine, and
-  `--command` for one reached through a bridge. DESIGN *Driven from
+  `--command` for one reached through a bridge; `--env` names it in the
+  ledger, `--output` pins it to a monitor, `--skip` writes a skipped line and
+  exits 3. DESIGN *Driven from
   inside*.
 - **The event echo is the library's** (`src/core/echo.c`, inside
   `fnl_poll_event()`): `FnlInitDesc::echo_events`, or `FNL_ECHO_EVENTS=1` in
