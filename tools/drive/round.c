@@ -667,17 +667,26 @@ static void section_window(Port *p)
 	bool on = true;
 	ask(p, "window", "{\"maximized\":true}");
 	check("maximized", until(maximized_is, &on, 15.0), "");
-	state_read(&st, state_json());
+	/* The size comes with the manager's configure, which may land after the
+	 * state that says maximized: waited for, as any size is here. */
 	char sizes[64];
-	snprintf(sizes, sizeof sizes, "%.0f of %.0f pt", st.window_w, st.out_w);
-	/* Within a twentieth of the output's width: the work area of a desktop
-	 * with a bar down a side, and the inset XWayland's own frame leaves
-	 * (67 points of the desk's 3840), are the manager's to give. A window a
-	 * maximize only flagged is its old size, far from it either way. */
-	check("and as wide as the output",
-		  st.out_w > 0 && st.window_w > st.out_w * 0.95 &&
-			  st.window_w < st.out_w * 1.05,
-		  sizes);
+	bool wide = false;
+	const double wend = now_s() + 15.0 * patience();
+	while (now_s() < wend && !wide) {
+		state_read(&st, state_json());
+		snprintf(sizes, sizeof sizes, "%.0f of %.0f pt", st.window_w,
+				 st.out_w);
+		/* Within a twentieth of the output's width: the work area of a
+		 * desktop with a bar down a side, and the inset XWayland's own
+		 * frame leaves (67 points of the desk's 3840), are the manager's
+		 * to give. A window a maximize only flagged is its old size, far
+		 * from it either way. */
+		wide = st.out_w > 0 && st.window_w > st.out_w * 0.95 &&
+			   st.window_w < st.out_w * 1.05;
+		if (!wide)
+			sleep_s(0.05);
+	}
+	check("and as wide as the output", wide, sizes);
 	on = false;
 	ask(p, "window", "{\"maximized\":false}");
 	check("and restored", until(maximized_is, &on, 15.0), "");
