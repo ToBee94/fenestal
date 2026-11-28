@@ -209,6 +209,10 @@ static bool check(const char *what, bool ok, const char *info)
 static double patience(void);
 
 static Port *g_port; /* the window every section drives */
+/* The output a launcher pinned this round to, by the name the window server
+ * gives it: the window is moved there before any check, so a round runs on
+ * the monitor it was asked for and not whichever the library opened on. */
+static const char *g_output;
 
 static bool until(bool (*cond)(void *), void *ud, double base)
 {
@@ -462,6 +466,8 @@ static const char *events_text(Port *p, int wait_ms, const char *until)
 
 /* ---- the sections -------------------------------------------------------- */
 
+static bool output_is(const char *name);
+
 static void section_opening(Prog *pr, Port *p, const char *backend,
 							const char *variant)
 {
@@ -488,6 +494,22 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 	if (!strcmp(variant, "asan") || !strcmp(variant, "tsan") ||
 		!strcmp(variant, "gc"))
 		check("the validation layer is in the program", st.validation, "");
+
+	/* The output a launcher pinned this round to, before any check reads a
+	 * place or a size: the window is moved there and waited for. */
+	if (g_output && *g_output) {
+		char args[64];
+		snprintf(args, sizeof args, "{\"output\":\"%s\"}", g_output);
+		ask(p, "window", NULL, args);
+		const double pin_end = now_s() + 20.0 * patience();
+		bool         pinned  = false;
+		while (now_s() < pin_end && !pinned) {
+			pinned = output_is(g_output);
+			if (!pinned)
+				sleep_s(0.05);
+		}
+		check("the window is on the pinned output", pinned, g_output);
+	}
 }
 
 static void section_keys(Port *p)
@@ -1089,8 +1111,13 @@ static int round_second(char *const envp[], const char *log_path)
 /* One line like tools/drive/ledger.py's, which status.py reads back: what was
  * run where, by which instrument, against which commit. Written by this
  * program because the round it records is this program's -- the ledger is a
- * file of lines, and a second writer is a second formatter of them. */
-static void ledger_record(const char *env, const char *variant, double secs)
+ * file of lines, and a second writer is a second formatter of them.
+ *
+ * `skip`, where it is not NULL, is the reason a round did not start: the line
+ * then carries `skipped` and no checks, which is how status.py reports a
+ * machine that was off or busy rather than one that failed. */
+static void ledger_record(const char *env, const char *variant, double secs,
+						  const char *skip)
 {
 	const char *off = getenv("FNL_DRIVE_LEDGER");
 	if (off && !*off)
@@ -1156,14 +1183,24 @@ static void ledger_record(const char *env, const char *variant, double secs)
 	FILE *f = fopen(path, "a");
 	if (!f)
 		return;
-	fprintf(f,
-			"{\"checks\": %d, \"commit\": \"%s\", \"dirty\": %s, "
-			"\"env\": \"%s\", \"failed\": %d, \"instrument\": "
-			"\"round\", \"layer\": %s, \"seconds\": %.1f, "
-			"\"variant\": \"%s\", \"when\": \"%s\"}\n",
-			g_checks, commit, dirty ? "true" : "false", env, g_failed,
-			strcmp(variant, "release") ? "true" : "false", secs, variant,
-			when);
+	if (skip) {
+		fprintf(f,
+				"{\"commit\": \"%s\", \"dirty\": %s, \"env\": \"%s\", "
+				"\"instrument\": \"round\", \"layer\": %s, \"skipped\": "
+				"\"%s\", \"variant\": \"%s\", \"when\": \"%s\"}\n",
+				commit, dirty ? "true" : "false", env,
+				strcmp(variant, "release") ? "true" : "false", skip,
+				variant, when);
+	} else {
+		fprintf(f,
+				"{\"checks\": %d, \"commit\": \"%s\", \"dirty\": %s, "
+				"\"env\": \"%s\", \"failed\": %d, \"instrument\": "
+				"\"round\", \"layer\": %s, \"seconds\": %.1f, "
+				"\"variant\": \"%s\", \"when\": \"%s\"}\n",
+				g_checks, commit, dirty ? "true" : "false", env, g_failed,
+				strcmp(variant, "release") ? "true" : "false", secs,
+				variant, when);
+	}
 	fclose(f);
 }
 
@@ -1420,6 +1457,13 @@ int main(int argc, char **argv)
 	const char *backend  = "x11";
 	const char *renderer = "vulkan";
 	const char *program  = NULL;
+	/* The environment's name in the ledger: the round's own by default, and
+	 * a launcher (environment.py) hands the one that names a machine and a
+	 * GPU, `win64-vulkan-native@schenker:intel`, so status.py reads it. */
+	const char *env_name = NULL;
+	/* A round that cannot start -- a machine off or busy -- writes a
+	 * skipped line and exits 3, as environment.py's does. */
+	const char *skip = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1450,6 +1494,12 @@ int main(int argc, char **argv)
 			g_command = argv[++i];
 		else if (!strcmp(a, "--quiet"))
 			g_quiet = true;
+		else if (!strcmp(a, "--env") && i + 1 < argc)
+			env_name = argv[++i];
+		else if (!strcmp(a, "--output") && i + 1 < argc)
+			g_output = argv[++i];
+		else if (!strcmp(a, "--skip") && i + 1 < argc)
+			skip = argv[++i];
 		else if (!strncmp(a, "--", 2))
 			DIE("unknown option %s", a);
 		else {
@@ -1525,6 +1575,15 @@ int main(int argc, char **argv)
 	}
 	envp[ne] = NULL;
 
+	/* A launcher that found the machine off, busy or without this tree
+	 * gives the reason and the round does not start: exit 3, a skipped
+	 * line, no checks. */
+	if (skip) {
+		ledger_record(env_name ? env_name : backend, variant, 0.0, skip);
+		fprintf(stderr, "round: skipped -- %s\n", skip);
+		return 3;
+	}
+
 	char log_path[1024];
 	snprintf(log_path, sizeof log_path, "build/drive/round-%s-%s.log", backend,
 			 variant);
@@ -1533,7 +1592,8 @@ int main(int argc, char **argv)
 							 log_path);
 
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);
-	ledger_record(backend, variant, now_s() - t_start);
+	ledger_record(env_name ? env_name : backend, variant, now_s() - t_start,
+				  NULL);
 	if (g_failed)
 		printf("%s", g_fails.p ? g_fails.p : "");
 	return rc;
