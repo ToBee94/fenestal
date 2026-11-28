@@ -17,16 +17,12 @@
  * Where bench.py drives every environment in turn, this is the one it is run
  * in: the cell, as pace and round are their own.
  */
-#include <errno.h>
+#include "platform.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
-#include <unistd.h>
-
-#include "mcp_client.h"
 
 #define BEGIN "==== fenestal-bench/1 begin "
 #define END   "==== fenestal-bench/1 end "
@@ -62,7 +58,11 @@ static int write_record(const char *dir, const char *label, const char *json,
 	char stamp[32];
 	time_t t = time(NULL);
 	struct tm tmv;
+#if defined(_WIN32)
+	gmtime_s(&tmv, &t);
+#else
 	gmtime_r(&t, &tmv);
+#endif
 	strftime(stamp, sizeof stamp, "%Y%m%dT%H%M%SZ", &tmv);
 	char path[1024];
 	snprintf(path, sizeof path, "%.800s/bench-%s-%s.json", dir, stamp,
@@ -154,20 +154,12 @@ int main(int argc, char **argv)
 	}
 
 	char exe[1024];
-	char self[1024];
-	const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (n <= 0) {
-		fprintf(stderr, "bench: cannot find this program's own path\n");
-		return 2;
-	}
-	self[n] = '\0';
-	char *slash = strrchr(self, '/');
-	if (!slash) {
+	if (!pf_self_dir(exe, sizeof exe)) {
 		fprintf(stderr, "bench: cannot find this program's directory\n");
 		return 2;
 	}
-	*slash = '\0';
-	snprintf(exe, sizeof exe, "%.900s/fenestal-testbed", self);
+	snprintf(exe + strlen(exe), sizeof exe - strlen(exe),
+			 "%cfenestal-testbed" PF_SUFFIX, PF_SEP);
 
 	static char run_w[] = "--bench-run";
 	static char quit_w[] = "--bench-quit";
@@ -205,32 +197,19 @@ int main(int argc, char **argv)
 
 	char dir[512];
 	out_dir(dir, sizeof dir, out);
-	char mk[600];
-	snprintf(mk, sizeof mk, "mkdir -p %.500s 2>/dev/null", dir);
-	Str  o  = { 0 };
-	int  st = -1;
-	sh_run(mk, &o, &st);
-	str_free(&o);
+	pf_mkdir_p(dir);
 
 	char log_path[512];
 	snprintf(log_path, sizeof log_path, "build/drive/bench-%s-%s.log", backend,
 			 variant);
-	char logdir[512];
-	snprintf(logdir, sizeof logdir, "%s", log_path);
-	char *d = strrchr(logdir, '/');
-	if (d) {
-		*d = '\0';
-		mkdir(logdir, S_IRWXU);
-	}
+	pf_mkdir_of(log_path);
 
 	Prog pr;
 	memset(&pr, 0, sizeof pr);
 	prog_start(&pr, argv_prog, envp, log_path);
-	int status = 0;
-	while (waitpid(pr.pid, &status, 0) < 0 && errno == EINTR)
-		;
+	/* The program ends itself; this waits for it and takes its code. */
+	pr.rc    = pf_proc_wait(pr.pid);
 	pr.ended = true;
-	pr.rc    = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 
 	lines_read(&pr);
 	const int wrote = records_from(log_path, dir, label);

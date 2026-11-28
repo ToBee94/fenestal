@@ -22,19 +22,11 @@
  * desk's and the laptops' -- this measures the one it is run in, which is
  * the cell. tools/drive/round.c is the round beside it.
  */
-#include <errno.h>
-#include <poll.h>
-#include <signal.h>
+#include "platform.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-#include "mcp_client.h"
 
 #define RATES_MAX 16
 
@@ -54,20 +46,20 @@ static double seconds_of(const char *word, double dflt)
 static bool connect_port(Port *p, const char *path)
 {
 	memset(p, 0, sizeof *p);
-	const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (fd < 0)
+	const Sock fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (pf_sock_bad(fd))
 		return false;
 	struct sockaddr_un addr;
 	memset(&addr, 0, sizeof addr);
 	addr.sun_family = AF_UNIX;
 	const size_t n = strlen(path);
 	if (n >= sizeof addr.sun_path) {
-		close(fd);
+		pf_close(fd);
 		return false;
 	}
 	memcpy(addr.sun_path, path, n + 1);
 	if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0) {
-		close(fd);
+		pf_close(fd);
 		return false;
 	}
 	p->rfd = p->wfd = fd;
@@ -89,16 +81,10 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 				 bool draw, bool no_vsync)
 {
 	char exe[1024];
-	char self[1024];
-	const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (n <= 0)
+	if (!pf_self_dir(exe, sizeof exe))
 		return false;
-	self[n] = '\0';
-	char *slash = strrchr(self, '/');
-	if (!slash)
-		return false;
-	*slash = '\0';
-	snprintf(exe, sizeof exe, "%.900s/fenestal-dev", self);
+	snprintf(exe + strlen(exe), sizeof exe - strlen(exe),
+			 "%cfenestal-dev" PF_SUFFIX, PF_SEP);
 
 	/* The environment: the port on (the program opens its own), the backend
 	 * and renderer named, the echo off -- nothing here reads the events --
@@ -150,13 +136,7 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	char log_path[512];
 	snprintf(log_path, sizeof log_path, "build/drive/pace-%s-%s-%s.log",
 			 backend, variant, rate);
-	char dir[512];
-	snprintf(dir, sizeof dir, "%s", log_path);
-	char *d = strrchr(dir, '/');
-	if (d) {
-		*d = '\0';
-		mkdir(dir, S_IRWXU);
-	}
+	pf_mkdir_of(log_path);
 
 	Prog pr;
 	memset(&pr, 0, sizeof pr);
@@ -167,8 +147,7 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	while (now_s() < wait_end && !up) {
 		up = prog_wait_socket(&pr, 1, 0.2);
 		if (!up) {
-			int status = 0;
-			if (waitpid(pr.pid, &status, WNOHANG) == pr.pid) {
+			if (pf_proc_ended(pr.pid, NULL)) {
 				pr.ended = true;
 				break;
 			}
@@ -176,8 +155,8 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	}
 	if (!up) {
 		if (!pr.ended)
-			kill(pr.pid, SIGTERM);
-		waitpid(pr.pid, NULL, 0);
+			pf_proc_end(pr.pid);
+		pf_proc_wait(pr.pid);
 		printf("%-8s %s\n", rate, "no port: the program did not open one");
 		return false;
 	}
@@ -191,8 +170,8 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 			sleep_s(0.05);
 	}
 	if (!connected) {
-		kill(pr.pid, SIGTERM);
-		waitpid(pr.pid, NULL, 0);
+		pf_proc_end(pr.pid);
+		pf_proc_wait(pr.pid);
 		printf("%-8s %s\n", rate, "no port: nothing answered");
 		return false;
 	}
@@ -223,15 +202,14 @@ static bool cell(const char *variant, const char *backend, const char *rate,
 	/* The program ends itself when its seconds are up; give it that. */
 	const double end = now_s() + 10.0;
 	while (now_s() < end && !pr.ended) {
-		int status = 0;
-		if (waitpid(pr.pid, &status, WNOHANG) == pr.pid)
+		if (pf_proc_ended(pr.pid, NULL))
 			pr.ended = true;
 		else
 			sleep_s(0.05);
 	}
 	if (!pr.ended) {
-		kill(pr.pid, SIGTERM);
-		waitpid(pr.pid, NULL, 0);
+		pf_proc_end(pr.pid);
+		pf_proc_wait(pr.pid);
 	}
 	return true;
 }

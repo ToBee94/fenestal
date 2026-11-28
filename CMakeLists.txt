@@ -2330,22 +2330,28 @@ target_compile_options(fenestal_dev PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
 # are POSIX's (a remote machine is reached by ssh); a Windows round drives its
 # own.
 add_executable(round tools/drive/round.c tools/drive/mcp_client.c)
+# pace: one cell of the pacing measurement, read through the port
+# (tools/drive/pacers.c) -- where pace.py sweeps the whole matrix.
+add_executable(pace tools/drive/pacers.c tools/drive/mcp_client.c)
+# bench: one environment's benchmark run, its records brought home
+# (tools/drive/benchc.c) -- where bench.py drives every environment.
+add_executable(bench tools/drive/benchc.c tools/drive/mcp_client.c)
+set(_drive_tools round pace bench)
 if(WIN32)
     target_link_libraries(round PRIVATE ws2_32)
+    target_link_libraries(pace PRIVATE ws2_32)
+    target_link_libraries(bench PRIVATE ws2_32)
 else()
-    set(_drive_tools round pace bench portal)
-    # pace: one cell of the pacing measurement, read through the port
-    # (tools/drive/pace.c) -- where pace.py sweeps the whole matrix.
-    add_executable(pace tools/drive/pacers.c tools/drive/mcp_client.c)
-    # bench: one environment's benchmark run, its records brought home
-    # (tools/drive/benchc.c) -- where bench.py drives every environment.
-    add_executable(bench tools/drive/benchc.c tools/drive/mcp_client.c)
     # portal: the compositor's own account of a window, over the session bus
     # (tools/drive/portal.c, dbus.c) -- what the port cannot ask, since the
-    # port is inside the window and this is outside it.
+    # port is inside the window and this is outside it. The session bus is
+    # POSIX's, so it is not built on Windows.
     add_executable(portal tools/drive/portal.c tools/drive/dbus.c)
+    list(APPEND _drive_tools portal)
 endif()
 target_compile_options(round PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
+target_compile_options(pace PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
+target_compile_options(bench PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
 if(FNL_HAS_NO_SANITIZE)
     # They run during a round, not inside the program under test.
     foreach(_t ${_drive_tools})
