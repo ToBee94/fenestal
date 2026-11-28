@@ -3,53 +3,56 @@
  *
  * Copyright (c) 2026 Janos Sonntag
  *
- * The session bus, as much of it as a window server's portal needs: the
- * connection, the authentication a peer connection makes, and one method
- * call at a time.
+ * The session bus: dbus.h says what this is and how much of the protocol it
+ * is. The wire format is D-Bus's own and documented -- a message is a header
+ * of typed fields and a body of typed arguments -- and what is here is the
+ * part a portal needs: a call answered, a signal waited for, and the `a{sv}`
+ * of results read back.
  *
- * The wire format is D-Bus's own and documented: a message is a header of
- * typed fields and a body of typed arguments, little-endian here as every
- * bus on a machine of this tree's is. What is here is only what the calls
- * this tree makes need -- `s`, `o`, `g`, `u`, `b`, `a{sv}` and `h` -- and a
- * reply read back far enough to say whether the call was answered.
- *
- * It is a tool's client, not the library's: the library opens no bus and
- * links nothing for one.
+ * Little-endian only: the network order is the one no bus on a machine of
+ * this tree's speaks, and a peer that did is refused rather than misread.
  */
 #include "dbus.h"
 
 #include <errno.h>
-#include <inttypes.h>
-#include <stdarg.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
-#define HEADER_LITTLE_ENDIAN 'l'
+#define ENDIAN_LITTLE 'l'
 #define MSG_METHOD_CALL 1
 #define MSG_METHOD_RETURN 2
 #define MSG_ERROR 3
+#define MSG_SIGNAL 4
 
-/* The header's field codes: what a method call names. */
+#define FLAG_NO_REPLY 0x1
+
+/* The header's field codes. */
 #define FIELD_PATH 1
 #define FIELD_INTERFACE 2
 #define FIELD_MEMBER 3
 #define FIELD_ERROR_NAME 4
 #define FIELD_REPLY_SERIAL 5
 #define FIELD_DESTINATION 6
+#define FIELD_SENDER 7
 #define FIELD_SIGNATURE 8
 
+/* The signals a call is answered through, kept while its reply is read: a
+ * portal can post its Response before the bus delivers the call's own answer,
+ * and one dropped is a call that waits for a signal already come. */
 /* ---- a buffer ------------------------------------------------------------ */
 
 void dbuf_put(DBuf *b, const void *p, size_t n)
 {
-	if (b->n + n > b->cap) {
+	if (b->n + n + 1 > b->cap) {
 		size_t cap = b->cap ? b->cap : 256;
-		while (cap < b->n + n)
+		while (cap < b->n + n + 1)
 			cap *= 2;
 		char *q = realloc(b->p, cap);
 		if (!q)
@@ -98,15 +101,15 @@ static void put_string(DBuf *b, const char *s)
 	put_u8(b, 0);
 }
 
-static void put_signature(DBuf *b, const char *s)
+static void put_signature_raw(DBuf *b, const char *s)
 {
-	const unsigned char n = (unsigned char)strlen(s);
-	put_u8(b, n);
+	const size_t n = strlen(s);
+	put_u8(b, (unsigned char)n);
 	dbuf_put(b, s, n);
 	put_u8(b, 0);
 }
 
-/* ---- a body's arguments --------------------------------------------------- */
+/* ---- the body's arguments, written --------------------------------------- */
 
 void dbuf_align(DBuf *b, size_t n)
 {
@@ -148,15 +151,74 @@ void dbuf_double(DBuf *b, double v)
 	dbuf_put(b, c, 8);
 }
 
+/* The `a{sv}` the portal's options and results are: an array's byte length,
+ * then its entries. D-Bus measures that length from the *first element*,
+ * not from the length word: the pad between them is the array's own
+ * alignment, outside its length. Returns where the length word landed, four
+ * bytes, which dbuf_dict_close() fills in -- the caller must not assume the
+ * offset it saw before the call, since the open aligns first. */
+size_t dbuf_dict_open(DBuf *b)
+{
+	align_to(b, 4);
+	const size_t at = b->n;
+	put_u32(b, 0);
+	return at;
+}
+
+void dbuf_dict_entry(DBuf *b, const char *key, char type, const void *v)
+{
+	align_to(b, 8);
+	put_string(b, key);
+	const char sig[2] = { type, 0 };
+	put_signature_raw(b, sig);
+	switch (type) {
+	case 's':
+	case 'o':
+		align_to(b, 4);
+		put_string(b, (const char *)v);
+		break;
+	case 'u':
+		align_to(b, 4);
+		put_u32(b, *(const uint32_t *)v);
+		break;
+	case 'i':
+		align_to(b, 4);
+		put_u32(b, (uint32_t)*(const int32_t *)v);
+		break;
+	case 'b':
+		align_to(b, 4);
+		put_u32(b, *(const int *)v ? 1u : 0u);
+		break;
+	default:
+		break;
+	}
+}
+
+/* The length goes at the first four bytes of the array: the caller opened the
+ * dictionary at `dict_at`, four-byte aligned, and the entries began at the
+ * next eight. */
+/* The length goes at the length word the caller opened at `dict_at`, and is
+ * the distance to the end from the *first element's* eight-alignment: the
+ * pad between the word and that alignment is not the array's bytes. The
+ * dictionary writer keeps the first element eight-aligned, so the length is
+ * from `elems_at`, which the open's alignment put just past the word. */
+void dbuf_dict_close(DBuf *b, size_t dict_at)
+{
+	const size_t elems_at = (dict_at + 4 + 7u) & ~(size_t)7u;
+	const uint32_t len = b->n > elems_at ? (uint32_t)(b->n - elems_at) : 0u;
+	memcpy(b->p + dict_at, &len, sizeof len);
+}
+
 /* ---- the connection ------------------------------------------------------ */
 
-static uint32_t g_serial;
-
-/* One open message: the body is written after the header's fields are known,
- * so the header is built last, as it carries the body's length. */
-typedef struct {
-	DBuf body;
-} Msg;
+/* A monotonic now: a reply's deadline is measured in seconds, and a bus's
+ * clock is not this program's if the desktop's is set. */
+double dbus_now(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
 
 static bool write_all(int fd, const char *p, size_t n)
 {
@@ -247,6 +309,177 @@ static bool bus_auth(int fd)
 	return write_all(fd, begin, sizeof begin - 1);
 }
 
+bool dbus_read_message(Dbus *b, DBuf *out, DMsg *m)
+{
+	unsigned char head[16];
+	size_t        got = 0;
+	b->nfds = 0;
+	while (got < sizeof head) {
+		/* The bus attaches a message's descriptors (SCM_RIGHTS) to the
+		 * first bytes of it, so the header's own read is where they come;
+		 * a portal's OpenPipeWireRemote answers with one. */
+		struct msghdr mh;
+		struct iovec  iov;
+		char          cbuf[CMSG_SPACE(sizeof(int) * 8)];
+		memset(&mh, 0, sizeof mh);
+		iov.iov_base     = head + got;
+		iov.iov_len      = sizeof head - got;
+		mh.msg_iov       = &iov;
+		mh.msg_iovlen    = 1;
+		mh.msg_control   = cbuf;
+		mh.msg_controllen = sizeof cbuf;
+		const ssize_t r = recvmsg(b->fd, &mh, 0);
+		if (r <= 0) {
+			if (r < 0 && errno == EINTR)
+				continue;
+			return false;
+		}
+		for (struct cmsghdr *c = CMSG_FIRSTHDR(&mh); c;
+			 c = CMSG_NXTHDR(&mh, c))
+			if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+				const size_t n = (c->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+				for (size_t k = 0; k < n && b->nfds < 8; k++) {
+					int one;
+					memcpy(&one, CMSG_DATA(c) + k * sizeof(int),
+						   sizeof one);
+					b->got_fds[b->nfds++] = one;
+				}
+			}
+		got += (size_t)r;
+	}
+	if (head[0] != ENDIAN_LITTLE)
+		return false; /* the other order is not on any bus here */
+	const uint32_t body_len = (uint32_t)head[4] | (uint32_t)head[5] << 8 |
+							  (uint32_t)head[6] << 16 |
+							  (uint32_t)head[7] << 24;
+	const uint32_t fields_len = (uint32_t)head[12] | (uint32_t)head[13] << 8 |
+								(uint32_t)head[14] << 16 |
+								(uint32_t)head[15] << 24;
+	const size_t pad  = (8 - (16 + fields_len) % 8) % 8;
+	const size_t rest = fields_len + pad + body_len;
+	/* A message longer than this program is willing to hold is a bus or a
+	 * handset saying something that is not one of these calls. */
+	if (rest > 16u * 1024u * 1024u)
+		return false;
+	out->n = 0;
+	dbuf_put(out, head, sizeof head);
+	char *tail = malloc(rest ? rest : 1);
+	if (!tail)
+		return false;
+	size_t have = 0;
+	while (have < rest) {
+		/* recvmsg, not read: the descriptors a message carries can be
+		 * attached to a later byte than the header's, and a plain read
+		 * would leave them in the socket's control queue. */
+		struct msghdr mh;
+		struct iovec  iov;
+		char          cbuf[CMSG_SPACE(sizeof(int) * 8)];
+		memset(&mh, 0, sizeof mh);
+		iov.iov_base      = tail + have;
+		iov.iov_len       = rest - have;
+		mh.msg_iov        = &iov;
+		mh.msg_iovlen     = 1;
+		mh.msg_control    = cbuf;
+		mh.msg_controllen = sizeof cbuf;
+		const ssize_t r   = recvmsg(b->fd, &mh, 0);
+		if (r <= 0) {
+			if (r < 0 && errno == EINTR)
+				continue;
+			free(tail);
+			return false;
+		}
+		for (struct cmsghdr *c = CMSG_FIRSTHDR(&mh); c;
+			 c = CMSG_NXTHDR(&mh, c))
+			if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+				const size_t n = (c->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+				for (size_t k = 0; k < n && b->nfds < 8; k++) {
+					int one;
+					memcpy(&one, CMSG_DATA(c) + k * sizeof(int),
+						   sizeof one);
+					b->got_fds[b->nfds++] = one;
+				}
+			}
+		have += (size_t)r;
+	}
+	dbuf_put(out, tail, rest);
+	free(tail);
+
+	memset(m, 0, sizeof *m);
+	m->type   = head[1];
+	m->raw    = (unsigned char *)out->p;
+	m->raw_n  = out->n;
+	m->serial = (uint32_t)head[8] | (uint32_t)head[9] << 8 |
+				(uint32_t)head[10] << 16 | (uint32_t)head[11] << 24;
+
+	/* The fields: a byte's code, a signature, then a value at its type's
+	 * alignment. Every alignment is the value's own, from the message's
+	 * first byte and not from the field's. */
+	const char *base = (const char *)out->p;
+	size_t      at   = 16;
+	const size_t fields_end = 16 + fields_len;
+	while (at + 2 < fields_end) {
+		/* An array of struct: each field's struct is eight-aligned, and
+		 * the padding between them is noughts. A nought there is the pad
+		 * the last field left, which the array's length reaches. */
+		at = (at + 7u) & ~(size_t)7u;
+		if (at + 2 >= fields_end)
+			break;
+		if (at + 2 > out->n || fields_end > out->n)
+			break;
+		const unsigned char code = (unsigned char)base[at];
+		if (code == 0) {
+			at++;
+			continue;
+		}
+		const unsigned char slen = (unsigned char)base[at + 1];
+		at += 2;
+		if (at + slen + 1 > fields_end)
+			break;
+		const char type = slen ? base[at] : 'u';
+		at += (size_t)slen + 1;
+		if (type == 'g') {
+			if (code == FIELD_SIGNATURE)
+				m->sig = base + at;
+			if (at >= fields_end)
+				break;
+			at += 1u + (size_t)(unsigned char)base[at] + 1u;
+			continue;
+		}
+		at = (at + 3u) & ~(size_t)3u;
+		if (at + 4 > fields_end)
+			break;
+		if (type == 's' || type == 'o') {
+			const uint32_t len = (uint32_t)(unsigned char)base[at] |
+								 (uint32_t)(unsigned char)base[at + 1] << 8 |
+								 (uint32_t)(unsigned char)base[at + 2] << 16 |
+								 (uint32_t)(unsigned char)base[at + 3] << 24;
+			const char *val = base + at + 4;
+			switch (code) {
+			case FIELD_PATH: m->path = val; break;
+			case FIELD_INTERFACE: m->iface = val; break;
+			case FIELD_MEMBER: m->member = val; break;
+			case FIELD_ERROR_NAME: m->error = val; break;
+			case FIELD_DESTINATION: m->dest = val; break;
+			case FIELD_SENDER: m->sender = val; break;
+			default: break;
+			}
+			at += 4u + len + 1u;
+		} else if (type == 'u') {
+			const uint32_t v = (uint32_t)(unsigned char)base[at] |
+							   (uint32_t)(unsigned char)base[at + 1] << 8 |
+							   (uint32_t)(unsigned char)base[at + 2] << 16 |
+							   (uint32_t)(unsigned char)base[at + 3] << 24;
+			if (code == FIELD_REPLY_SERIAL)
+				m->reply_serial = v;
+			at += 4;
+		} else {
+			break;
+		}
+	}
+	m->body_at = 16 + fields_len + pad;
+	return true;
+}
+
 Dbus *dbus_open(void)
 {
 	char path[256];
@@ -262,12 +495,15 @@ Dbus *dbus_open(void)
 		close(fd);
 		return NULL;
 	}
-	/* A bus that stops talking is a failed call, not a hung tool. */
-	struct timeval tv = { 10, 0 };
+	/* A bus that stops talking is a failed call, not a hung tool, and a
+	 * portal's consent dialog is the one wait that is a person's: the
+	 * socket waits out five minutes of it. */
+	struct timeval tv = { 300, 0 };
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 	b->fd = fd;
 	/* Every connection says Hello first: the bus refuses everything else
-	 * with `:not.active.yet`. */
+	 * with `:not.active.yet`. Its answer's first argument is our unique
+	 * name, which a portal's Request path is built from. */
 	if (!dbus_call(b, "org.freedesktop.DBus", "/org/freedesktop/DBus",
 				   "org.freedesktop.DBus", "Hello", "")) {
 		close(fd);
@@ -275,6 +511,9 @@ Dbus *dbus_open(void)
 		free(b);
 		return NULL;
 	}
+	char name[128];
+	if (dbus_reply_string(b, name, sizeof name))
+		snprintf(b->unique, sizeof b->unique, "%s", name);
 	return b;
 }
 
@@ -282,150 +521,443 @@ void dbus_close(Dbus *b)
 {
 	if (!b)
 		return;
+	for (int i = 0; i < b->nfds; i++)
+		if (b->got_fds[i] >= 0)
+			close(b->got_fds[i]);
 	if (b->fd >= 0)
 		close(b->fd);
-	dbuf_free(&b->reply);
+	dbus_msg_free(&b->last);
 	free(b);
+}
+
+/* The descriptor the last message carried, taken out of the bus's care:
+ * the caller closes it. -1 where there was none. */
+int dbus_take_fd(Dbus *b)
+{
+	if (!b || b->nfds <= 0)
+		return -1;
+	const int fd = b->got_fds[0];
+	memmove(b->got_fds, b->got_fds + 1, sizeof b->got_fds[0] * 7);
+	b->nfds--;
+	return fd;
+}
+
+void dbus_msg_free(DMsg *m)
+{
+	if (!m)
+		return;
+	free(m->raw);
+	memset(m, 0, sizeof *m);
 }
 
 /* ---- a method call ------------------------------------------------------- */
 
-/* The header of one call, written into `out` from its first byte: every
- * alignment in D-Bus counts from the message's start, so the fields are
- * padded against `out->n` and not against a buffer of their own. */
-static void header_write(DBuf *out, unsigned char type, uint32_t serial,
-						 const char *path, const char *iface,
-						 const char *member, const char *dest,
-						 const char *sig)
+static void header_write(DBuf *out, unsigned char type, unsigned char flags,
+						 uint32_t serial, const char *path,
+						 const char *iface, const char *member,
+						 const char *dest, const char *sig)
 {
-	put_u8(out, HEADER_LITTLE_ENDIAN);
+	put_u8(out, ENDIAN_LITTLE);
 	put_u8(out, type);
-	put_u8(out, 0); /* flags */
-	put_u8(out, 1); /* protocol version */
+	put_u8(out, flags);
+	put_u8(out, 1);  /* protocol version */
 	put_u32(out, 0); /* body length: the caller fills it in */
 	put_u32(out, serial);
 
 	/* The field array: its length, padding to the first element's eight,
-	 * then the elements. */
+	 * then the elements. The length reaches that padding: it is the array
+	 * including the eight-alignment the first element needs, and the body
+	 * begins eight-aligned after it. */
 	const size_t len_at = out->n;
 	put_u32(out, 0);
+	align_to(out, 8);
 	const size_t elems_at = out->n;
 
-	const unsigned char code_path = FIELD_PATH;
-	align_to(out, 8);
-	put_u8(out, code_path);
-	put_signature(out, "o");
-	align_to(out, 4);
-	put_string(out, path);
-
-	const unsigned char code_iface = FIELD_INTERFACE;
-	align_to(out, 8);
-	put_u8(out, code_iface);
-	put_signature(out, "s");
-	align_to(out, 4);
-	put_string(out, iface);
-
-	const unsigned char code_member = FIELD_MEMBER;
-	align_to(out, 8);
-	put_u8(out, code_member);
-	put_signature(out, "s");
-	align_to(out, 4);
-	put_string(out, member);
-
-	if (dest) {
-		const unsigned char code_dest = FIELD_DESTINATION;
+	if (path) {
 		align_to(out, 8);
-		put_u8(out, code_dest);
-		put_signature(out, "s");
+		put_u8(out, FIELD_PATH);
+		put_signature_raw(out, "o");
+		align_to(out, 4);
+		put_string(out, path);
+	}
+	if (iface) {
+		align_to(out, 8);
+		put_u8(out, FIELD_INTERFACE);
+		put_signature_raw(out, "s");
+		align_to(out, 4);
+		put_string(out, iface);
+	}
+	if (member) {
+		align_to(out, 8);
+		put_u8(out, FIELD_MEMBER);
+		put_signature_raw(out, "s");
+		align_to(out, 4);
+		put_string(out, member);
+	}
+	if (dest) {
+		align_to(out, 8);
+		put_u8(out, FIELD_DESTINATION);
+		put_signature_raw(out, "s");
 		align_to(out, 4);
 		put_string(out, dest);
 	}
 	if (sig && *sig) {
-		const unsigned char code_sig = FIELD_SIGNATURE;
+		/* The field's type is `g`, the signature of a signature, and the
+		 * body's signature is that field's value. */
 		align_to(out, 8);
-		put_u8(out, code_sig);
-		put_signature(out, sig);
+		put_u8(out, FIELD_SIGNATURE);
+		put_signature_raw(out, "g");
+		put_signature_raw(out, sig);
 	}
+	/* The field array's length is the bytes from its first element to the
+	 * last field's value's end -- the padding up to the body's eight is not
+	 * in it, and the body begins at the next eight after the array. */
 	const uint32_t fields = (uint32_t)(out->n - elems_at);
-	if (getenv("FNL_DBUS_DEBUG"))
-		fprintf(stderr, "dbus: fields len_at %zu elems_at %zu n %zu -> %u\n",
-				len_at, elems_at, out->n, (unsigned)fields);
 	memcpy(out->p + len_at, &fields, sizeof fields);
 }
 
-/* A call with no arguments, which is all this file's caller needs so far:
- * the portal's own are written where they are made. */
-bool dbus_call(Dbus *b, const char *dest, const char *path, const char *iface,
-			   const char *member, const char *sig)
+/* The bytes of one call, body included, into `h`. False where the buffer
+ * had no memory: a header whose length field was never written is a message
+ * the bus refuses. */
+static bool call_bytes(DBuf *h, unsigned char flags, uint32_t serial,
+					   const char *dest, const char *path,
+					   const char *iface, const char *member,
+					   const char *sig, const DBuf *body)
+{
+	header_write(h, MSG_METHOD_CALL, flags, serial, path, iface, member, dest,
+				 sig);
+	/* dbuf_put() stops quietly when it has no memory, so a header built
+	 * into a null buffer is caught here and not sent. */
+	if (!h->p)
+		return false;
+	/* The body begins at its own eight, whatever its length -- a message
+	 * with none is still padded to it. */
+	align_to(h, 8);
+	if (body && body->n) {
+		if (!h->p)
+			return false;
+		const uint32_t len = (uint32_t)body->n;
+		memcpy(h->p + 4, &len, sizeof len);
+		dbuf_put(h, body->p, body->n);
+	}
+	return true;
+}
+
+bool dbus_call_with(Dbus *b, const char *dest, const char *path,
+					const char *iface, const char *member, const char *sig,
+					const DBuf *body)
 {
 	if (!b || b->fd < 0)
 		return false;
-	const uint32_t serial = ++g_serial;
+	const uint32_t serial = ++b->serial;
 	DBuf           h      = { 0 };
-	header_write(&h, MSG_METHOD_CALL, serial, path, iface, member, dest, sig);
-	/* The body begins on an eight, and is empty: the signature named above
-	 * is the whole of what a call of this one passes. */
-	align_to(&h, 8);
-	/* The body is empty: the signature above says so. */
-	if (getenv("FNL_DBUS_DEBUG")) {
-		fprintf(stderr, "dbus: send %zu bytes:", h.n);
-		for (size_t i = 0; i < h.n; i++)
-			fprintf(stderr, " %02x", (unsigned char)h.p[i]);
-		fputc('\n', stderr);
+	if (!call_bytes(&h, 0, serial, dest, path, iface, member, sig, body)) {
+		dbuf_free(&h);
+		return false;
 	}
 	const bool sent = write_all(b->fd, h.p, h.n);
 	dbuf_free(&h);
 	if (!sent)
 		return false;
-
-	/* The reply: its header first, then as much body as this reads. A call
-	 * that was answered is the bus's word that it was delivered -- what it
-	 * answered is the caller's to read, and none of these calls has an
-	 * answer this file uses. */
-	/* Signals arrive between a call and its answer -- NameAcquired, a
-	 * NameOwnerChanged -- so what is read is taken until one is a reply or
-	 * an error. A message the bus sends a client unsolicited carries no
-	 * answer to this call and is dropped here. */
-	for (;;) {
-		b->reply.n = 0;
-		if (!dbus_read_message(b, &b->reply))
-			break;
-		const unsigned char kind = (unsigned char)b->reply.p[1];
-		if (kind == MSG_METHOD_RETURN || kind == MSG_ERROR)
-			break;
-	}
-	if (!b->reply.n) {
-		if (getenv("FNL_DBUS_DEBUG"))
-			fprintf(stderr, "dbus: %s.%s -> nothing readable\n", iface,
-					member);
+	DMsg got = { 0 };
+	if (!dbus_reply(b, serial, &got, 10.0)) {
+		/* The bytes stay in b->last for dbus_error_name(): the caller may
+		 * say what the bus or the service refused. */
+		dbus_msg_free(&got);
 		return false;
 	}
-	if (b->reply.n < 16)
-		return false;
-	const unsigned char type = (unsigned char)b->reply.p[1];
-	if (getenv("FNL_DBUS_DEBUG")) {
-		fprintf(stderr, "dbus: %s.%s -> type %u, %zu bytes:",
-				iface, member, (unsigned)type, b->reply.n);
-		for (size_t i = 0; i < b->reply.n && i < 48; i++)
-			fprintf(stderr, " %02x", (unsigned char)b->reply.p[i]);
-		fputc('\n', stderr);
-	}
-	if (type == MSG_ERROR) {
-		/* Said: an error's first argument is its message, and a caller
-		 * that asked for something the bus refuses wants to know. */
-		fprintf(stderr, "dbus: %s.%s refused\n", iface, member);
-		return false;
-	}
-	return type == MSG_METHOD_RETURN;
+	dbus_msg_free(&b->last);
+	b->last = got;
+	b->has  = true;
+	return true;
 }
 
-/* One whole message off the bus, its header and body as they came. */
+bool dbus_call(Dbus *b, const char *dest, const char *path, const char *iface,
+			   const char *member, const char *sig)
+{
+	return dbus_call_with(b, dest, path, iface, member, sig, NULL);
+}
+
+bool dbus_call_write(Dbus *b, const char *dest, const char *path,
+					 const char *iface, const char *member, const char *sig,
+					 const DBuf *body)
+{
+	if (!b || b->fd < 0)
+		return false;
+	const uint32_t serial = ++b->serial;
+	DBuf           h      = { 0 };
+	const bool ok = call_bytes(&h, FLAG_NO_REPLY, serial, dest, path, iface,
+							   member, sig, body);
+	if (ok && !write_all(b->fd, h.p, h.n)) {
+		dbuf_free(&h);
+		return false;
+	}
+	dbuf_free(&h);
+	return ok;
+}
+
+uint32_t dbus_last_serial(const Dbus *b)
+{
+	return b ? b->serial : 0;
+}
+
+bool dbus_unique_name(const Dbus *b, char *out, size_t n)
+{
+	if (!b || !b->unique[0])
+		return false;
+	snprintf(out, n, "%s", b->unique);
+	return true;
+}
+
+bool dbus_add_match(Dbus *b, const char *rule)
+{
+	if (!b || b->fd < 0)
+		return false;
+	const uint32_t serial = ++b->serial;
+	DBuf           body   = { 0 };
+	dbuf_str(&body, rule);
+	DBuf h = { 0 };
+	bool ok = false;
+	if (call_bytes(&h, FLAG_NO_REPLY, serial, "org.freedesktop.DBus",
+				   "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch",
+				   "s", &body))
+		ok = write_all(b->fd, h.p, h.n);
+	dbuf_free(&body);
+	dbuf_free(&h);
+	return ok;
+}
+
+/* ---- reading messages ---------------------------------------------------- */
+
+bool dbus_next(Dbus *b, DMsg *out, double timeout_s)
+{
+	if (!b || b->fd < 0)
+		return false;
+	struct pollfd pfd = { b->fd, POLLIN, 0 };
+	const int pr = poll(&pfd, 1, (int)(timeout_s * 1000.0));
+	if (pr <= 0)
+		return false;
+	DBuf raw = { 0 };
+	if (!dbus_read_message(b, &raw, out)) {
+		dbuf_free(&raw);
+		return false;
+	}
+	return true;
+}
+
+bool dbus_reply(Dbus *b, uint32_t serial, DMsg *out, double timeout_s)
+{
+	const double end = dbus_now() + timeout_s;
+	for (;;) {
+		const double left = end - dbus_now();
+		if (left <= 0.0)
+			return false;
+		DMsg m;
+		memset(&m, 0, sizeof m);
+		if (!dbus_next(b, &m, left))
+			return false;
+		if ((m.type == MSG_METHOD_RETURN || m.type == MSG_ERROR) &&
+			m.reply_serial == serial) {
+			*out = m;
+			return true;
+		}
+		/* A signal (NameAcquired, NameLost, a portal's Response read while
+		 * a synchronous call is answered) or another call's answer: not
+		 * this one's, and dropped. A caller that waits for a Response
+		 * reads `dbus_next()` itself, so none is owed a queue. */
+		dbus_msg_free(&m);
+	}
+}
+
+/* ---- a body read back ---------------------------------------------------- */
+
+void dcur_body(DCur *c, const DMsg *m)
+{
+	c->base = m->raw;
+	c->p    = m->raw + m->body_at;
+	c->end  = m->raw + m->raw_n;
+}
+
+bool dcur_align(DCur *c, size_t n)
+{
+	const size_t off  = (size_t)(c->p - c->base);
+	const size_t skip = (n - off % n) % n;
+	if ((size_t)(c->end - c->p) < skip)
+		return false;
+	c->p += skip;
+	return true;
+}
+
+bool dcur_u32(DCur *c, uint32_t *v)
+{
+	if (!dcur_align(c, 4) || c->end - c->p < 4)
+		return false;
+	*v = (uint32_t)c->p[0] | (uint32_t)c->p[1] << 8 | (uint32_t)c->p[2] << 16 |
+		 (uint32_t)c->p[3] << 24;
+	c->p += 4;
+	return true;
+}
+
+bool dcur_i32(DCur *c, int32_t *v)
+{
+	uint32_t u;
+	if (!dcur_u32(c, &u))
+		return false;
+	*v = (int32_t)u;
+	return true;
+}
+
+bool dcur_double(DCur *c, double *v)
+{
+	if (!dcur_align(c, 8) || c->end - c->p < 8)
+		return false;
+	uint64_t bits = 0;
+	for (int i = 0; i < 8; i++)
+		bits |= (uint64_t)c->p[i] << (8 * i);
+	c->p += 8;
+	memcpy(v, &bits, sizeof *v);
+	return true;
+}
+
+bool dcur_str(DCur *c, char *out, size_t n)
+{
+	uint32_t len;
+	if (!dcur_u32(c, &len))
+		return false;
+	if ((size_t)(c->end - c->p) < (size_t)len + 1 || (size_t)len >= n)
+		return false;
+	memcpy(out, c->p, len);
+	out[len] = '\0';
+	c->p += (size_t)len + 1;
+	return true;
+}
+
+bool dcur_obj(DCur *c, char *out, size_t n)
+{
+	return dcur_str(c, out, n);
+}
+
+bool dcur_sig(DCur *c, char *out, size_t n)
+{
+	if (c->end - c->p < 1)
+		return false;
+	const size_t len = (size_t)*c->p++;
+	if ((size_t)(c->end - c->p) < len + 1 || len >= n)
+		return false;
+	memcpy(out, c->p, len);
+	out[len] = '\0';
+	c->p += len + 1;
+	return true;
+}
+
+/* A variant: its signature, then its value where that type's alignment puts
+ * it. `val` is left on the value, for the reader of that type; `c` is left
+ * after the value only where the type's length is known here -- the value
+ * readers move `val`, and c is moved by the caller's `dcur_skip()`. */
+bool dcur_variant(DCur *c, char *sig, size_t sig_n, DCur *val)
+{
+	if (!dcur_sig(c, sig, sig_n) || !sig[0])
+		return false;
+	size_t al = 1;
+	switch (sig[0]) {
+	case 'u':
+	case 'i':
+	case 'b':
+	case 'h':
+	case 's':
+	case 'o':
+	case 'a':
+		al = 4;
+		break;
+	case 'x':
+	case 't':
+	case 'd':
+	case '(':
+	case '{':
+		al = 8;
+		break;
+	default:
+		al = 1;
+		break;
+	}
+	if (!dcur_align(c, al))
+		return false;
+	*val = *c;
+	return true;
+}
+
+/* A dictionary or array: its byte length, then a sub-cursor over it. */
+bool dcur_array(DCur *c, DCur *sub)
+{
+	uint32_t len;
+	if (!dcur_u32(c, &len))
+		return false;
+	/* The elements begin at the array's own alignment -- eight for a
+	 * struct or a dict, four for a string -- and the length counts from
+	 * there, not from the length word. */
+	if (!dcur_align(c, 8))
+		return false;
+	if ((size_t)(c->end - c->p) < len)
+		return false;
+	sub->base = c->base;
+	sub->p    = c->p;
+	sub->end  = c->p + len;
+	c->p += len;
+	return true;
+}
+
+/* One `a{sv}` entry: eight-aligned, a key, then a variant. The entry's
+ * variant is handed to the caller, which reads it and then asks for the
+ * next: `d` walks the dictionary, and this does not move `c`. */
+bool dcur_dict_entry(DCur *d, char *key, size_t kn, char *sig, size_t sn,
+					 DCur *val)
+{
+	if (!dcur_align(d, 8) || !dcur_str(d, key, kn))
+		return false;
+	return dcur_variant(d, sig, sn, val);
+}
+
+/* A value: `c` past it, for the dictionary's walk where nobody asked for
+ * it. Only the types the portal's own `a{sv}` holds -- a string, an integer,
+ * a boolean, a double, and a struct of two integers -- and false for one
+ * that is an array or deeper. */
+bool dcur_skip_value(DCur *c, const char *sig)
+{
+	switch (sig[0]) {
+	case 's':
+	case 'o': {
+		char tmp[1024];
+		return dcur_str(c, tmp, sizeof tmp);
+	}
+	case 'u':
+	case 'i':
+	case 'b':
+	case 'h': {
+		uint32_t v;
+		return dcur_u32(c, &v);
+	}
+	case '(': {
+		int32_t a = 0, b = 0;
+		if (!dcur_align(c, 8) || !dcur_i32(c, &a))
+			return false;
+		if (sig[1] == 'i')
+			return dcur_i32(c, &b);
+		return false;
+	}
+	case 'd': {
+		double v;
+		return dcur_double(c, &v);
+	}
+	default:
+		return false;
+	}
+}
+
 /* A string's bytes at `p`, which D-Bus writes as a length, the bytes and a
- * nul. The signature's own alignment is the caller's: an `s` or `o` starts on
- * a four. */
+ * nul. */
 static bool string_at(const char *p, size_t left, char *out, size_t n)
 {
-	if (left < 4)
+	if (left < 5)
 		return false;
 	const uint32_t len = (uint32_t)(unsigned char)p[0] |
 						 (uint32_t)(unsigned char)p[1] << 8 |
@@ -438,150 +970,67 @@ static bool string_at(const char *p, size_t left, char *out, size_t n)
 	return true;
 }
 
-bool dbus_call_with(Dbus *b, const char *dest, const char *path,
-					const char *iface, const char *member, const char *sig,
-					const DBuf *body)
+/* A `a{sv}`'s `key`, as a string or object path, or as an unsigned. The
+ * cursor walks the whole dictionary and is left past it. */
+static bool dict_find(DCur *c, const char *key, char *out, size_t n,
+					  uint32_t *num, bool want_num)
 {
-	if (!b || b->fd < 0)
-		return false;
-	const uint32_t serial = ++g_serial;
-	DBuf           h      = { 0 };
-	header_write(&h, MSG_METHOD_CALL, serial, path, iface, member, dest, sig);
-	align_to(&h, 8);
-	if (body && body->n) {
-		const uint32_t len = (uint32_t)body->n;
-		memcpy(h.p + 4, &len, sizeof len);
-		dbuf_put(&h, body->p, body->n);
-	}
-	const bool sent = write_all(b->fd, h.p, h.n);
-	dbuf_free(&h);
-	if (!sent)
+	DCur d;
+	if (!dcur_array(c, &d))
 		return false;
 	for (;;) {
-		b->reply.n = 0;
-		if (!dbus_read_message(b, &b->reply))
-			break;
-		const unsigned char kind = (unsigned char)b->reply.p[1];
-		if (kind == MSG_METHOD_RETURN || kind == MSG_ERROR)
-			break;
+		char k[128], sig[8];
+		DCur v;
+		if (d.p == d.end)
+			return false;
+		if (!dcur_dict_entry(&d, k, sizeof k, sig, sizeof sig, &v))
+			return false;
+		if (!strcmp(k, key)) {
+			if (want_num && sig[0] == 'u')
+				return dcur_u32(&v, num);
+			if (!want_num && (sig[0] == 's' || sig[0] == 'o'))
+				return dcur_str(&v, out, n);
+		}
+		if (!dcur_skip_value(&v, sig))
+			return false;
+		d = v;
 	}
-	if (!b->reply.n || b->reply.n < 16)
-		return false;
-	const unsigned char type = (unsigned char)b->reply.p[1];
-	if (type == MSG_ERROR) {
-		char name[128] = "";
-		dbus_error_name(b, name, sizeof name);
-		fprintf(stderr, "dbus: %s.%s refused (%s)\n", iface, member, name);
-		return false;
-	}
-	return type == MSG_METHOD_RETURN;
 }
 
-/* The header's fields walked for one code: a variant's value, which for the
- * codes this file reads is a string or an object path. */
-static bool field_value(const char *msg, size_t n, unsigned char code,
-						char *out, size_t cap)
+bool dcur_dict_find_str(DCur *c, const char *key, char *out, size_t n)
 {
-	if (n < 16)
-		return false;
-	const uint32_t fields = (uint32_t)(unsigned char)msg[12] |
-							(uint32_t)(unsigned char)msg[13] << 8 |
-							(uint32_t)(unsigned char)msg[14] << 16 |
-							(uint32_t)(unsigned char)msg[15] << 24;
-	size_t at   = 16;
-	size_t left = fields;
-	while (left > 0 && at < n) {
-		/* Every field is a struct: eight-aligned from the message's start. */
-		while (at % 8)
-			at++;
-		if (at >= n || at - 16 >= fields)
-			break;
-		const unsigned char what = (unsigned char)msg[at++];
-		const unsigned char slen = (unsigned char)msg[at++];
-		at += (size_t)slen + 1; /* the signature and its nul */
-		if (what == code)
-			return string_at(msg + at, n - at, out, cap);
-		/* Past it: a string's length and bytes, or an unsigned int. */
-		if (slen == 1 && (msg[at - 2] == 's' || msg[at - 2] == 'o')) {
-			const uint32_t len = (uint32_t)(unsigned char)msg[at] |
-								 (uint32_t)(unsigned char)msg[at + 1] << 8 |
-								 (uint32_t)(unsigned char)msg[at + 2] << 16 |
-								 (uint32_t)(unsigned char)msg[at + 3] << 24;
-			at += 4 + len + 1;
-		} else if (slen == 1 && msg[at - 2] == 'u') {
-			at += 4;
-		} else {
-			break;
-		}
-		left = fields;
-		if (at > 16)
-			left = fields - (uint32_t)(at - 16);
-	}
-	return false;
+	return dict_find(c, key, out, n, NULL, false);
+}
+
+bool dcur_dict_find_u32(DCur *c, const char *key, uint32_t *v)
+{
+	return dict_find(c, key, NULL, 0, v, true);
 }
 
 bool dbus_error_name(Dbus *b, char *out, size_t n)
 {
-	if (!b || !b->reply.p || b->reply.n < 16)
+	if (!b || !b->has || !b->last.raw || !b->last.error)
 		return false;
-	return field_value(b->reply.p, b->reply.n, FIELD_ERROR_NAME, out, n);
+	snprintf(out, n, "%s", b->last.error);
+	return true;
 }
 
 bool dbus_reply_string(Dbus *b, char *out, size_t n)
 {
-	if (!b || !b->reply.p || b->body_at >= b->reply.n)
+	if (!b || !b->has || !b->last.raw || b->last.body_at >= b->last.raw_n)
 		return false;
-	return string_at(b->reply.p + b->body_at, b->reply.n - b->body_at, out,
-					 n);
+	return string_at((const char *)b->last.raw + b->last.body_at,
+					 b->last.raw_n - b->last.body_at, out, n);
 }
 
-bool dbus_read_message(Dbus *b, DBuf *out)
+/* A boolean is four bytes on the wire, nought or one. */
+bool dbus_reply_bool(Dbus *b, bool *v)
 {
-	unsigned char head[16];
-	size_t        got = 0;
-	while (got < sizeof head) {
-		const ssize_t r = read(b->fd, head + got, sizeof head - got);
-		if (r <= 0) {
-			if (r < 0 && errno == EINTR)
-				continue;
-			return false;
-		}
-		got += (size_t)r;
-	}
-	const uint32_t body_len = (uint32_t)head[4] | (uint32_t)head[5] << 8 |
-							  (uint32_t)head[6] << 16 |
-							  (uint32_t)head[7] << 24;
-	const uint32_t fields_len = (uint32_t)head[12] | (uint32_t)head[13] << 8 |
-								(uint32_t)head[14] << 16 |
-								(uint32_t)head[15] << 24;
-	/* What is left is the field array itself (its length is in the sixteen
-	 * bytes above), the padding to the body's eight, and the body. */
-	/* The first sixteen bytes are the fixed header and the field array's own
-	 * length; the body then starts eight-aligned after the fields. */
-	const size_t pad  = (8 - (16 + fields_len) % 8) % 8;
-	const size_t rest = fields_len + pad + body_len;
-	char        *buf  = malloc(sizeof head + rest);
-	if (!buf)
+	if (!b || !b->has || !b->last.raw || b->last.body_at + 4 > b->last.raw_n)
 		return false;
-	memcpy(buf, head, sizeof head);
-	size_t have = 0;
-	while (have < rest) {
-		const ssize_t r = read(b->fd, buf + sizeof head + have, rest - have);
-		if (r <= 0) {
-			if (r < 0 && errno == EINTR)
-				continue;
-			free(buf);
-			return false;
-		}
-		have += (size_t)r;
-	}
-	b->body_at = sizeof head + fields_len + pad;
-	if (getenv("FNL_DBUS_DEBUG"))
-		fprintf(stderr, "dbus: read body %u fields %u pad %zu total %zu\n",
-				(unsigned)body_len, (unsigned)fields_len, pad,
-				sizeof head + rest);
-	out->n = 0;
-	dbuf_put(out, buf, sizeof head + rest);
-	free(buf);
+	const unsigned char *p = b->last.raw + b->last.body_at;
+	const uint32_t       n = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+							 (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+	*v = n != 0;
 	return true;
 }
