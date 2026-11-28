@@ -138,14 +138,14 @@ without.
   and `mcp_check.py` are a launcher.
 
   A Windows round through `round.exe` on schenker's Windows (2026-11-28)
-  runs and passes 27 of round.c's 28 checks -- opening, keys, the titlebar,
-  the pointer and its capture, the frame read back, a move to another GPU
-  and another output, the way out. The one failure is the second window:
-  the testbed's `--second-window` (a `fnl_window_create()`) served
-  `fenestal-<pid>.sock` but never `-2.sock`, so `mcp_open()`'s second
-  window bound nothing there. Owed: the Win32 second window's port -- read
-  `mcp_open()`'s bind loop and `path_is_socket()`/`path_live()` on Windows
-  (a socket there is no file the stat can see).
+  runs and passes all 33 checks, the second window's own port included --
+  opening, keys, the titlebar, the pointer and its capture, the frame read
+  back, a move to another GPU and another output, a second window driven
+  through `-2.sock`, and the way out. An earlier run's one miss (the second
+  window's `-2.sock`) did not come back over three builds: `mcp_open()`
+  numbers it correctly (traced: `n=1` live, `continue`, `n=2` bound and
+  served), and that run had staged an older `fenestal-testbed.exe`; a
+  current tree's build has nothing owed here.
 - **C. The checks `round.c` has not learned.** `known-layout` and
   `layout-groups`, the dead-key and group switches, `remap-key`, the desk's
   layout and the input method (only what the port can answer, the rest is
