@@ -62,6 +62,16 @@ machine (`<dir>/fenestal-testbed`, its port over `ssh host
 window nothing here can connect to. Built in every tree, the Windows one
 included, where it starts its own `.exe` (CreateProcess) and joins its
 Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces.
+
+`round --status <machine>` and `round --stage <machine> [--variant v]` are
+the bare machines' matrix (tools/drive/bare.c): the first prints what one has
+and still owes a round -- the facts, the missing packages, which of Xorg,
+weston and cage is up, the group and device a round needs, the debug info a
+checker would name frames from -- as `bare_driver.py --status` does; the
+second copies this tree's program to `<machine>~/fenestal-drive/<tree>-<variant>/`,
+with the checker's sanitizer runtime and suppressions when the variant is one,
+and proves it links there with the machine's own `ldd`. A bare machine is
+named by `FNL_DRIVE_BARE` or the `bare-hosts` file (`name user@address`).
 DESIGN *Driven from inside*.
 
 ## The portal, in C

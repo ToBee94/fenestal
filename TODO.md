@@ -124,14 +124,18 @@ without.
   one machine; what `environment.py` and its drivers add is every
   `@machine:device`, the output a round runs on, the target monitor, the
   busy/off/locked and `Unavailable` skips, `--status`/`--setup`, the staging
-  (vkd3d-proton beside the program, MoltenVK, a checker's runtimes) and the
-  ledger line `status.py` reads. `round` is built on Windows now (its own
-  .exe started by CreateProcess, its AF_UNIX port through Winsock) and
-  `mcp_round.py` is gone, its checks round.c's subset; `--env`, `--output`
-  and `--skip` are the launcher's, and pace and bench build on Windows too.
-  What is still `environment.py`'s: every `@machine:device`, the staging, and
-  `--status`/`--setup`. With A and B, `stress.py`, `environment.py`, the
-  drivers, `pace.py`, `bench.py` and `mcp_check.py` are a launcher.
+  and the ledger line `status.py` reads. Done in C: `round` is built on
+  Windows (its own .exe by CreateProcess, its AF_UNIX port through Winsock)
+  and `mcp_round.py` is gone; `--env`, `--output` and `--skip` are the
+  launcher's; `--status <machine>` prints what a bare machine has and owes
+  (facts, packages, servers, the debug-info check) and `--stage <machine>
+  [--variant v]` copies the tree's program there with the checker's runtimes
+  and suppressions and proves it links -- both the bare machines',
+  bare_driver.py's account in C (tools/drive/bare.c); pace and bench build on
+  Windows too. What is still `environment.py`'s and the drivers': `--setup`,
+  the Windows laptop's and the Mac's agents, and the staging for those. With
+  A and B, `stress.py`, `environment.py`, the drivers, `pace.py`, `bench.py`
+  and `mcp_check.py` are a launcher.
 - **C. The checks `round.c` has not learned.** `known-layout` and
   `layout-groups`, the dead-key and group switches, `remap-key`, the desk's
   layout and the input method (only what the port can answer, the rest is

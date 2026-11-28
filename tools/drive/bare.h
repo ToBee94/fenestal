@@ -1,0 +1,44 @@
+/*
+ * SPDX-License-Identifier: MIT
+ *
+ * Copyright (c) 2026 Janos Sonntag
+ *
+ * The bare machines' matrix for `round`: which a round can drive, what one
+ * has and still owes (`--status`), and the tree's program copied to it
+ * (`--stage`). bare_driver.py is the account this follows -- the host file,
+ * the two distributions' package names and paths, the facts and status the
+ * scripts print -- with the parts a round needs and not the server
+ * management (Xorg, weston, cage, the GPU's driver move), which stays
+ * Python's until C's checks need it.
+ *
+ * POSIX only: ssh, scp and a shell are how a machine is reached, and a
+ * Windows round drives its own window.
+ */
+#ifndef FNL_DRIVE_BARE_H
+#define FNL_DRIVE_BARE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* An entry of FNL_DRIVE_BARE or the bare-hosts file: `name user@address
+ * [kernel drivers...] [KEY=VALUE...]`, comma-separated between machines.
+ * `dest` is the ssh destination, or `name` itself where the file has none. */
+bool bare_dest(const char *name, char *dest, size_t n);
+
+/* Whether `name` is one the file or the environment lists -- what `--status`
+ * ends with ("a round drives it without being told"). */
+bool bare_listed(const char *name);
+
+/* What the machine has and what it still owes a round, printed as
+ * bare_driver.py --status prints it. False where it cannot be reached. */
+bool bare_status(const char *name);
+
+/* The tree's program copied to the machine, into its fenestal-drive/
+ * directory, and proven to link there: the path there in `there`. `variant`
+ * is the build tree's (`release`, `asan`, ...); the tree itself is the
+ * machine's processor's (`uname -m`). False, with a line, where it cannot
+ * be sent or it would not run. */
+bool bare_stage(const char *name, const char *variant, char *there,
+				size_t n);
+
+#endif /* FNL_DRIVE_BARE_H */

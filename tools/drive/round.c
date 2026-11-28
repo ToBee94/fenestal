@@ -60,6 +60,7 @@
 #endif
 
 #include "mcp_client.h"
+#include "bare.h"
 
 #define DIE(...)                                                              \
 	do {                                                                      \
@@ -1464,6 +1465,10 @@ int main(int argc, char **argv)
 	/* A round that cannot start -- a machine off or busy -- writes a
 	 * skipped line and exits 3, as environment.py's does. */
 	const char *skip = NULL;
+	/* `--status <machine>` and `--stage <machine>` are the bare machines'
+	 * matrix: what one has and still owes a round, and the tree's program
+	 * copied to it, and both end the program there. */
+	const char *status_host = NULL, *stage_host = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1500,6 +1505,10 @@ int main(int argc, char **argv)
 			g_output = argv[++i];
 		else if (!strcmp(a, "--skip") && i + 1 < argc)
 			skip = argv[++i];
+		else if (!strcmp(a, "--status") && i + 1 < argc)
+			status_host = argv[++i];
+		else if (!strcmp(a, "--stage") && i + 1 < argc)
+			stage_host = argv[++i];
 		else if (!strncmp(a, "--", 2))
 			DIE("unknown option %s", a);
 		else {
@@ -1574,6 +1583,15 @@ int main(int argc, char **argv)
 		}
 	}
 	envp[ne] = NULL;
+
+	/* The bare machines' matrix: a status, or the program copied to a
+	 * machine, and nothing else this run. */
+	if (status_host)
+		return bare_status(status_host) ? 0 : 1;
+	if (stage_host) {
+		char there[1200];
+		return bare_stage(stage_host, variant, there, sizeof there) ? 0 : 1;
+	}
 
 	/* A launcher that found the machine off, busy or without this tree
 	 * gives the reason and the round does not start: exit 3, a skipped

@@ -515,7 +515,9 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   `--ssh host --remote-dir dir` for a window on another machine, and
   `--command` for one reached through a bridge; `--env` names it in the
   ledger, `--output` pins it to a monitor, `--skip` writes a skipped line and
-  exits 3. DESIGN *Driven from
+  exits 3, and `--status <machine>` and `--stage <machine> [--variant v]`
+  are a bare machine's facts and the tree's program copied to it
+  (`tools/drive/bare.c`, bare_driver.py's account in C). DESIGN *Driven from
   inside*.
 - **The event echo is the library's** (`src/core/echo.c`, inside
   `fnl_poll_event()`): `FnlInitDesc::echo_events`, or `FNL_ECHO_EVENTS=1` in

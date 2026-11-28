@@ -2328,7 +2328,8 @@ target_compile_options(fenestal_dev PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
 # and joins its AF_UNIX port through Winsock -- the round mcp_round.py was.
 # --ssh and --command are POSIX's (a remote machine is reached by ssh); a
 # Windows round drives its own.
-add_executable(round tools/drive/round.c tools/drive/mcp_client.c)
+add_executable(round tools/drive/round.c tools/drive/mcp_client.c
+                     tools/drive/bare.c)
 # pace: one cell of the pacing measurement, read through the port
 # (tools/drive/pacers.c) -- where pace.py sweeps the whole matrix.
 add_executable(pace tools/drive/pacers.c tools/drive/mcp_client.c)
