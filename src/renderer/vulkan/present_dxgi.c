@@ -155,15 +155,16 @@ void vk_dxgi_end(App *a)
 	VK(a)->dxgi_state = NULL;
 }
 
-/* The flags the policy asks for now -- the waitable object, and tearing
- * where the factory offers it and vsync is off -- recomputed at every
- * rebuild, since fnl_set_vsync() is live. */
-static UINT dxgi_flags(const App *a, const VkDxgi *d)
+/* The flags the swapchain is made with, and keeps for its life: DXGI
+ * refuses a ResizeBuffers that adds or removes ALLOW_TEARING ("Cannot add or
+ * remove the DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING flag", E_INVALIDARG), so the
+ * factory's capability decides it here, once. What a present asks for
+ * follows the vsync instead, at an interval of 0 only (vk_dxgi_present()),
+ * which a swapchain made with the flag permits either way. */
+static UINT dxgi_flags(const VkDxgi *d)
 {
 	return DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
-		   (d->tear_ok && !fnl_atomic_load_bool(&a->vsync)
-				? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
-				: 0);
+		   (d->tear_ok ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
 }
 
 /* The Direct3D 11 device on the adapter the Vulkan device is, by LUID, and
@@ -243,7 +244,7 @@ static FnlResult dxgi_open(App *a, VkExtent2D e)
 			d->tear_ok = allow != FALSE;
 		IDXGIFactory5_Release(f5);
 	}
-	d->sc_flags = dxgi_flags(a, d);
+	d->sc_flags = dxgi_flags(d);
 	d->tear     = (d->sc_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
 	VK(a)->dxgi_tear    = d->tear;
 	VK(a)->dxgi_tear_ok = d->tear_ok;
@@ -414,24 +415,24 @@ FnlResult vk_dxgi_own_images(App *a, VkExtent2D e, uint32_t n)
 	if (!d->dev)
 		FNL_TRY(dxgi_open(a, e));
 	dxgi_textures_release(d);
-	/* A same-size ResizeBuffers is the route for flags, and the only one
-	 * here: a policy change that moved them is a rebuild like any other. */
-	const UINT flags       = dxgi_flags(a, d);
-	const bool flags_moved = flags != d->sc_flags;
-	if ((int)e.width != d->buf_w || (int)e.height != d->buf_h ||
-		flags_moved) {
+	/* The size's alone: the flags are the swapchain's from the day it was
+	 * made (dxgi_flags()), and a ResizeBuffers naming others is refused. */
+	const UINT flags = dxgi_flags(d);
+	if ((int)e.width != d->buf_w || (int)e.height != d->buf_h) {
 		ID3D11DeviceContext_ClearState(d->ctx);
 		ID3D11DeviceContext_Flush(d->ctx);
 		const HRESULT hr = IDXGISwapChain2_ResizeBuffers(
 			d->sc, DXGI_BUFFERS, e.width, e.height, DXGI_FORMAT_B8G8R8A8_UNORM,
 			flags);
 		if (FAILED(hr))
-			return fnl_fail(FNL_ERR_SYSTEM, "DXGI present: ResizeBuffers "
-							"0x%08lx", (unsigned long)hr);
-		d->sc_flags = flags;
-		d->tear     = (flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
-		d->buf_w    = (int)e.width;
-		d->buf_h    = (int)e.height;
+			return fnl_fail(FNL_ERR_SYSTEM,
+							"DXGI present: ResizeBuffers %ux%u (was %dx%d), "
+							"flags 0x%x (were 0x%x), 0x%08lx",
+							(unsigned)e.width, (unsigned)e.height, d->buf_w,
+							d->buf_h, (unsigned)flags, (unsigned)d->sc_flags,
+							(unsigned long)hr);
+		d->buf_w = (int)e.width;
+		d->buf_h = (int)e.height;
 	}
 	VK(a)->dxgi_tear    = d->tear;
 	VK(a)->dxgi_tear_ok = d->tear_ok;

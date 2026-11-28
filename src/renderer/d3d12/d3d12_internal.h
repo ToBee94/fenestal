@@ -90,6 +90,9 @@ void d3d_drain_messages(App *a);
  * not the Direct3D 11 remake's, whose pipelines stay as they are. */
 FNL_MUST_USE FnlResult d3d_bridge_swapchain(App *a, bool recolour);
 UINT d3d_swapchain_flags(const App *a);
+/* The swapchain made again at the flags that policy asks, the old one let go:
+ * the one way a live fnl_set_vsync() moves ALLOW_TEARING. */
+FNL_MUST_USE FnlResult d3d_swapchain_remake(App *a);
 
 /* ---- present_d3d11.c: through a Direct3D 11 swapchain ------------------- */
 /* FNL_D3D12_DXGI11: 1 always, 0 never, -1 unset, which measures. */

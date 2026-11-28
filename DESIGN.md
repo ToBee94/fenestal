@@ -5241,8 +5241,12 @@ which cell changes; the level does move between sittings, 250's 52.5 to
 
 A window presents without vsync, on the fastest mode the surface offers,
 unless a caller changes it: `fnl_set_vsync()` is live, and a change lands at
-the next frame, which builds the swapchain again -- the DXGI present's
-swapchain with the tearing flag recomputed, not only its interval. On is
+the next frame. DXGI refuses a `ResizeBuffers` that adds or removes
+`ALLOW_TEARING` (E_INVALIDARG), so the two Windows renderers come at the flag
+differently: Direct3D 12 makes the swapchain again, the flag following the
+vsync as the measurement above wants (`d3d_swapchain_remake()`), and the DXGI
+present carries it from the day the swapchain was made and changes only what
+Present asks (`dxgi_flags()`, `vk_dxgi_present()`). On is
 `FNL_VSYNC=1` in the environment, read once at `fnl_init()` as
 `FNL_ECHO_EVENTS` is, or `--vsync` to the testbed; `fenestal-dev pace` runs
 vsynced unless `--no-vsync`. Off asks for the fastest mode the surface

@@ -276,11 +276,12 @@ FnlResult d3d_window_images(App *a)
 	const Extent have = { g->buf_w, g->buf_h };
 	Extent e;
 	const Extent b     = d3d_window_buffer(a, &e);
-	/* A policy change that moved the flags (a live fnl_set_vsync()) is a
-	 * same-size ResizeBuffers, the one route DXGI has for them. */
+	/* A vsync change moves ALLOW_TEARING, which only a new swapchain can
+	 * carry: a ResizeBuffers that names other flags is refused. */
 	const UINT flags   = d3d_swapchain_flags(a);
+	const bool flags_moved = g->swapchain && flags != g->sc_flags;
 	const bool resized = !g->back[0] || !app_buffer_room_fits(a, e, have) ||
-						 flags != g->sc_flags;
+						 flags_moved;
 	/* A swapchain born at this size is not resized to it again: on Intel's
 	 * driver that is 18 ms at every open. Only the first look at it counts,
 	 * and not the Direct3D 11 bridge's, whose buffers are its own. */
@@ -293,10 +294,13 @@ FnlResult d3d_window_images(App *a)
 												 "before a resize");
 		d3d_release_window_images(a);
 		d3d_shown_idle(a);
-		const HRESULT hr = born ? S_OK
-								: IDXGISwapChain3_ResizeBuffers(
-									  g->swapchain, D3D_BUFFERS, (UINT)b.w,
-									  (UINT)b.h, g->back_format, flags);
+		if (flags_moved)
+			FNL_TRY(d3d_swapchain_remake(a));
+		const HRESULT hr = born || flags_moved
+							   ? S_OK
+							   : IDXGISwapChain3_ResizeBuffers(
+									 g->swapchain, D3D_BUFFERS, (UINT)b.w,
+									 (UINT)b.h, g->back_format, flags);
 		if (FAILED(hr)) {
 			if (d3d_hr_lost(a, hr))
 				return fnl_fail(FNL_ERR_DEVICE_LOST, "the device was lost "

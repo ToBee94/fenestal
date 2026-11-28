@@ -165,9 +165,8 @@ static bool colour_probe(App *a, IDXGIOutput **out, float *scale, float *peak)
  * rather than wait; with vsync on the flag costs a refresh on aspire's GTX
  * 960M, 53 ms from latch to screen against 36 without it (schenker's 1050 Ti,
  * behind the Intel panel, 53 either way). DXGI fixes the flag when the
- * swapchain is made; a live fnl_set_vsync() moves it with a same-size
- * ResizeBuffers (d3d_window_images()), as the Vulkan renderer's DXGI bridge
- * does. */
+ * swapchain is made and a resize cannot move it, so a live fnl_set_vsync()
+ * makes the swapchain again (d3d_swapchain_remake()). */
 static FnlResult swapchain_create(App *a)
 {
 	struct RendererState *g = D3D(a);
@@ -224,13 +223,31 @@ static FnlResult swapchain_create(App *a)
 	return FNL_OK;
 }
 
-/* The flags the policy asks for now, recomputed at every rebuild since
- * fnl_set_vsync() is live. */
+/* The flags the policy asks for now: the waitable object, and tearing where
+ * the factory offers it and vsync is off. With vsync on the flag costs
+ * aspire's 960M a refresh (DESIGN, measured), so it is not carried for
+ * nothing -- and since DXGI refuses a resize that adds or removes it, a
+ * vsync change makes the swapchain again (d3d_swapchain_remake()). */
 UINT d3d_swapchain_flags(const App *a)
 {
 	const bool tear = D3D(a)->tearing && !fnl_atomic_load_bool(&a->vsync);
 	return DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
 		   (tear ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
+}
+
+/* The swapchain made again at the flags the policy asks, the old one let go:
+ * DXGI refuses a ResizeBuffers that adds or removes ALLOW_TEARING ("Cannot
+ * add or remove the DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING flag", E_INVALIDARG),
+ * so this is the one way a live fnl_set_vsync() changes the flag. The whole
+ * build runs, and not only the swapchain, so the frame-latency object and the
+ * interval are the new swapchain's. The size is the buffer room's, as at any
+ * build, so the resize after it has nothing to do. `recolour` is no, as for
+ * the Direct3D 11 remake: the output's colour is not resolved again. */
+FnlResult d3d_swapchain_remake(App *a)
+{
+	struct RendererState *g = D3D(a);
+	D3D_RELEASE(g->swapchain);
+	return d3d_bridge_swapchain(a, false);
 }
 
 FnlResult d3d_bridge_swapchain(App *a, bool recolour)
