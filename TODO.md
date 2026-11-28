@@ -108,18 +108,19 @@ missing is the window server's side and the matrix around them. The four parts
 are in the order they unblock each other; A is what nothing else can do
 without.
 
-- **A. `portal.c` finished -- the compositor's own account.** The client
-  speaks `org.gnome.Mutter.RemoteDesktop` today, which refuses the calls; the
-  xdg portal's `org.freedesktop.portal.RemoteDesktop` is what takes input, with
-  an `a{sv}` of options and a `org.freedesktop.portal.Request` object's
-  Response signal for the answer (tools/drive/wayland_driver.py is the working
-  account). With it, and `org.freedesktop.portal.ScreenCast` for the frame as
-  the compositor drew it (no restore token, so a session per run and
-  `--capture` stays opt-in), `wayland_driver.py`, `screencast.py` and the
-  `composited`/`check_bar` half of `stress.py` have a C client. X11 needs its
-  own answer beside it -- `x11_driver.py`'s XTEST has no portal -- or X11 stays
-  the last Python way in. wine (no KMS driver), cage and macOS keep the
-  server's side: nothing here replaces `native_driver.py` or `mac_driver.py`.
+- **A. `portal.c` finished -- the compositor's own account.** Done: the client
+  speaks the xdg desktop portal's `org.freedesktop.portal.RemoteDesktop`
+  (CreateSession, SelectDevices, Start, Notify*) and Screenshot, on a bus
+  client of this tree's own (`dbus.c`: the Request/Response pair, `a{sv}`
+  read and written, SCM_RIGHTS). `portal --move/--key/--button` inject
+  through the compositor and `--screenshot` takes the composited picture --
+  what `wayland_driver.py`'s injection and the `composited` check want, in C.
+  Owed: `--record` stalls at `OpenPipeWireRemote` -- a ScreenCast Start's
+  Response arrives but the bus half-closes the socket before it is read, so
+  the descriptor is never taken and `screencast.py` stays for recordings; and
+  X11 keeps `x11_driver.py`'s XTEST for its own side, or the unmanaged Xorg
+  round gets a portal client of its own. wine (no KMS driver), cage and macOS
+  keep the server's side: `native_driver.py` and `mac_driver.py` stay.
 - **B. `round.c` learns the matrix.** `--ssh`/`--command` reach one window on
   one machine; what `environment.py` and its drivers add is every
   `@machine:device`, the output a round runs on, the target monitor, the

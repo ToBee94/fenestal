@@ -41,6 +41,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <afunix.h>
+#include <windows.h>
+#include <direct.h>
+#else
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -49,6 +57,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 #include "mcp_client.h"
 
@@ -58,6 +67,123 @@
 		fputc('\n', stderr);                                                  \
 		exit(2);                                                              \
 	} while (0)
+
+/* ---- the round's own platform ------------------------------------------ */
+
+/* A window's own program: `kill` ends it, `readlink` names this program's
+ * directory, and a socket is PF_UNIX on both -- but Windows' names differ
+ * and its program is ended by TerminateProcess. The round beyond these is
+ * one program on both systems. */
+#if defined(_WIN32)
+static void proc_end(ProcId pid)
+{
+	HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
+	if (h) {
+		TerminateProcess(h, 1);
+		CloseHandle(h);
+	}
+}
+
+static void proc_wait(ProcId pid)
+{
+	HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+	if (h) {
+		WaitForSingleObject(h, 5000);
+		CloseHandle(h);
+	}
+}
+
+/* This program's own path, and the directory it is in: GetModuleFileName
+ * where /proc/self/exe is POSIX's. */
+static bool self_dir(char *out, size_t n)
+{
+	char self[1024];
+	if (!GetModuleFileNameA(NULL, self, sizeof self))
+		return false;
+	char *slash = strrchr(self, '\\');
+	if (!slash)
+		slash = strrchr(self, '/');
+	if (!slash)
+		return false;
+	*slash = '\0';
+	snprintf(out, n, "%s", self);
+	return true;
+}
+
+static bool make_dir(const char *path)
+{
+	return _mkdir(path) == 0 || errno == EEXIST;
+}
+
+/* The names the round's body uses, put in Windows' terms: a window ended
+ * with TerminateProcess, a socket closed with closesocket, and its port
+ * joined with connect() where POSIX has it -- sockaddr_un and AF_UNIX are
+ * Winsock's too (Windows 10 1803 and after), so the socket calls are the
+ * same names and only close() and the process differ. */
+#define close(fd) closesocket(fd)
+#define sock_bad(s) ((SOCKET)(s) == INVALID_SOCKET)
+#else
+static void proc_end(ProcId pid)
+{
+	kill(pid, SIGTERM);
+}
+
+static void proc_wait(ProcId pid)
+{
+	waitpid(pid, NULL, 0);
+}
+
+static bool self_dir(char *out, size_t n)
+{
+	char          self[1024];
+	const ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
+	if (sl <= 0)
+		return false;
+	self[sl]        = '\0';
+	char *slash     = strrchr(self, '/');
+	if (!slash)
+		return false;
+	*slash = '\0';
+	snprintf(out, n, "%s", self);
+	return true;
+}
+
+static bool make_dir(const char *path)
+{
+	return mkdir(path, S_IRWXU) == 0 || errno == EEXIST;
+}
+#define sock_bad(s) ((s) < 0)
+#endif
+
+/* Whether a program has ended, and its status: the round's waits ask this
+ * while a program is expected to exit. */
+static bool proc_ended(ProcId pid, int *rc)
+{
+#if defined(_WIN32)
+	HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+						   FALSE, (DWORD)pid);
+	if (!h)
+		return false;
+	const DWORD w = WaitForSingleObject(h, 0);
+	bool          ended = false;
+	if (w == WAIT_OBJECT_0) {
+		DWORD code = 0;
+		if (GetExitCodeProcess(h, &code) && rc)
+			*rc = (int)code;
+		ended = true;
+	}
+	CloseHandle(h);
+	return ended;
+#else
+	int status = 0;
+	/* The libc's waitpid, not the macro: this asks without reaping. */
+	if (waitpid(pid, &status, WNOHANG) != pid)
+		return false;
+	if (rc)
+		*rc = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	return true;
+#endif
+}
 
 /* ---- the checks ---------------------------------------------------------- */
 
@@ -549,10 +675,10 @@ static void section_leaving(Prog *pr, Port *p)
 	tap(p, "Escape");
 	const double end = now_s() + 40.0 * patience();
 	while (!pr->ended && now_s() < end) {
-		int status = 0;
-		if (waitpid(pr->pid, &status, WNOHANG) == pr->pid) {
+		int rc = 0;
+		if (proc_ended(pr->pid, &rc)) {
 			pr->ended = true;
-			pr->rc    = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+			pr->rc    = rc;
 		} else {
 			sleep_s(0.05);
 		}
@@ -838,15 +964,14 @@ static int round_second(char *const envp[], const char *log_path)
 	char *argv[8];
 	int   n = 0;
 	char  self[1024];
-	const ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (sl <= 0)
+	if (!self_dir(self, sizeof self))
 		return 2;
-	self[sl] = '\0';
-	char *slash = strrchr(self, '/');
-	if (slash)
-		*slash = '\0';
 	static char testbed[1024];
+#if defined(_WIN32)
+	snprintf(testbed, sizeof testbed, "%.900s\\fenestal-testbed.exe", self);
+#else
 	snprintf(testbed, sizeof testbed, "%.900s/fenestal-testbed", self);
+#endif
 	static char second[]      = "--second-window";
 	static char frame_times[] = "--frame-times";
 	argv[n++]                 = testbed;
@@ -858,7 +983,7 @@ static int round_second(char *const envp[], const char *log_path)
 	if (!prog_wait_socket(&pr, 1, 30.0 * patience()) ||
 		!prog_wait_socket(&pr, 2, 30.0 * patience())) {
 		log_tail(&pr, 10);
-		kill(pr.pid, SIGTERM);
+		proc_end(pr.pid);
 		check("the second window has a port of its own", false, "none");
 		return g_failed ? 1 : 0;
 	}
@@ -877,7 +1002,7 @@ static int round_second(char *const envp[], const char *log_path)
 		memset(&addr, 0, sizeof addr);
 		addr.sun_family = AF_UNIX;
 		const size_t pn = strlen(paths[k]);
-		if (fds[k] < 0 || pn >= sizeof addr.sun_path)
+		if (sock_bad(fds[k]) || pn >= sizeof addr.sun_path)
 			break;
 		memcpy(addr.sun_path, paths[k], pn + 1);
 		if (connect(fds[k], (struct sockaddr *)&addr, sizeof addr) != 0)
@@ -953,8 +1078,8 @@ static int round_second(char *const envp[], const char *log_path)
 			close(two.wfd);
 	}
 	if (!pr.ended) {
-		kill(pr.pid, SIGTERM);
-		waitpid(pr.pid, NULL, 0);
+		proc_end(pr.pid);
+		proc_wait(pr.pid);
 	}
 	return g_failed ? 1 : 0;
 }
@@ -1021,7 +1146,11 @@ static void ledger_record(const char *env, const char *variant, double secs)
 	char when[32];
 	time_t t = time(NULL);
 	struct tm tmv;
+#if defined(_WIN32)
+	gmtime_s(&tmv, &t);
+#else
 	gmtime_r(&t, &tmv);
+#endif
 	strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tmv);
 
 	FILE *f = fopen(path, "a");
@@ -1173,7 +1302,7 @@ static int round_one(const char *variant, const char *backend,
 	char *slash = strrchr(dir, '/');
 	if (slash) {
 		*slash = '\0';
-		mkdir(dir, S_IRWXU);
+		make_dir(dir);
 	}
 	prog_start(&pr, argv, envp, log_path);
 	prog_sockets(&pr);
@@ -1202,7 +1331,7 @@ static int round_one(const char *variant, const char *backend,
 				 "\"clientInfo\":{\"name\":\"round\",\"version\":\"1\"}}",
 				 NULL)) {
 			port_close(&p);
-			kill(pr.pid, SIGTERM);
+			proc_end(pr.pid);
 			fprintf(stderr, "round: the command did not answer "
 							"initialize\n");
 			return 2;
@@ -1217,8 +1346,8 @@ static int round_one(const char *variant, const char *backend,
 		section_faults(&p, &pr, variant);
 		section_leaving(&pr, &p);
 		if (!pr.ended) {
-			kill(pr.pid, SIGTERM);
-			waitpid(pr.pid, NULL, 0);
+			proc_end(pr.pid);
+			proc_wait(pr.pid);
 		}
 		port_close(&p);
 		str_free(&p.text);
@@ -1227,7 +1356,7 @@ static int round_one(const char *variant, const char *backend,
 		return g_failed ? 1 : 0;
 	}
 	p.rfd = p.wfd = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (p.rfd < 0)
+	if (sock_bad(p.rfd))
 		DIE("socket: %s", strerror(errno));
 	struct sockaddr_un addr;
 	memset(&addr, 0, sizeof addr);
@@ -1236,14 +1365,14 @@ static int round_one(const char *variant, const char *backend,
 	 * refused rather than silently cut. */
 	const size_t sn = strlen(pr.sock);
 	if (sn >= sizeof addr.sun_path) {
-		kill(pr.pid, SIGTERM);
+		proc_end(pr.pid);
 		fprintf(stderr, "round: %s is longer than a unix socket path\n",
 				pr.sock);
 		return 2;
 	}
 	memcpy(addr.sun_path, pr.sock, sn + 1);
 	if (connect(p.wfd, (struct sockaddr *)&addr, sizeof addr) != 0) {
-		kill(pr.pid, SIGTERM);
+		proc_end(pr.pid);
 		fprintf(stderr, "round: connect %s: %s\n", pr.sock, strerror(errno));
 		return 2;
 	}
@@ -1251,7 +1380,7 @@ static int round_one(const char *variant, const char *backend,
 			 "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
 			 "\"clientInfo\":{\"name\":\"round\",\"version\":\"1\"}}",
 			 NULL)) {
-		kill(pr.pid, SIGTERM);
+		proc_end(pr.pid);
 		fprintf(stderr, "round: the port did not answer initialize\n");
 		return 2;
 	}
@@ -1267,8 +1396,8 @@ static int round_one(const char *variant, const char *backend,
 	section_faults(&p, &pr, variant);
 	section_leaving(&pr, &p);
 	if (!pr.ended) {
-		kill(pr.pid, SIGTERM);
-		waitpid(pr.pid, NULL, 0);
+		proc_end(pr.pid);
+		proc_wait(pr.pid);
 	}
 	close(p.rfd);
 	if (p.wfd != p.rfd)
@@ -1335,19 +1464,17 @@ int main(int argc, char **argv)
 	/* The program: --program's, or the testbed beside this one's tree --
 	 * build/<target>/<variant>/ is where both are built. */
 	static char testbed[1024];
-	static char self_dir[1024];
+	static char own_dir[1024];
+	if (!self_dir(own_dir, sizeof own_dir))
+		own_dir[0] = '\0';
 	if (!program) {
-		char          self[1024];
-		const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-		if (n <= 0)
-			DIE("cannot find this program's own path");
-		self[n]       = '\0';
-		char *lastdir = strrchr(self, '/');
-		if (!lastdir)
+		if (!own_dir[0])
 			DIE("cannot find this program's directory");
-		*lastdir = '\0';
-		snprintf(self_dir, sizeof self_dir, "%.1000s", self);
-		snprintf(testbed, sizeof testbed, "%.1000s/fenestal-testbed", self);
+#if defined(_WIN32)
+		snprintf(testbed, sizeof testbed, "%.900s\\fenestal-testbed.exe", own_dir);
+#else
+		snprintf(testbed, sizeof testbed, "%.900s/fenestal-testbed", own_dir);
+#endif
 		program               = testbed;
 		prog_argv[n_prog++]   = testbed;
 		prog_argv[n_prog++]   = frame_times;
@@ -1385,7 +1512,7 @@ int main(int argc, char **argv)
 		envp[ne++] = env_val;
 	if (!strcmp(variant, "tsan") || !strcmp(variant, "asan")) {
 		char root[400];
-		snprintf(root, sizeof root, "%.380s/../../..", self_dir);
+		snprintf(root, sizeof root, "%.380s/../../..", own_dir);
 		if (!strcmp(variant, "tsan")) {
 			snprintf(tsan_opt, sizeof tsan_opt,
 					 "TSAN_OPTIONS=suppressions=%.440s/tsan.supp", root);

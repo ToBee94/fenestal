@@ -2323,12 +2323,17 @@ target_compile_options(fenestal_dev PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
 # ---- The round through the port ------------------------------------------------
 # round: a testbed started here, driven through the MCP port (tools/drive/
 # round.c). It links nothing of the library and speaks the port's socket, so
-# it is the harness that needs no window server, no portal and no consent. Not
-# on Windows yet: the socket and the fork are POSIX's, and the Windows round is
-# still tools/drive/mcp_round.py's.
-if(NOT WIN32)
+# it is the harness that needs no window server, no portal and no consent.
+# Built in every tree: on Windows it starts the .exe itself (CreateProcess)
+# and joins its AF_UNIX port through Winsock -- the round mcp_round.py was,
+# kept there until a Windows round through it has passed. --ssh and --command
+# are POSIX's (a remote machine is reached by ssh); a Windows round drives its
+# own.
+add_executable(round tools/drive/round.c tools/drive/mcp_client.c)
+if(WIN32)
+    target_link_libraries(round PRIVATE ws2_32)
+else()
     set(_drive_tools round pace bench portal)
-    add_executable(round tools/drive/round.c tools/drive/mcp_client.c)
     # pace: one cell of the pacing measurement, read through the port
     # (tools/drive/pace.c) -- where pace.py sweeps the whole matrix.
     add_executable(pace tools/drive/pacers.c tools/drive/mcp_client.c)
@@ -2339,14 +2344,14 @@ if(NOT WIN32)
     # (tools/drive/portal.c, dbus.c) -- what the port cannot ask, since the
     # port is inside the window and this is outside it.
     add_executable(portal tools/drive/portal.c tools/drive/dbus.c)
-    target_compile_options(round PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
-    if(FNL_HAS_NO_SANITIZE)
-        # They run during a round, not inside the program under test.
-        foreach(_t ${_drive_tools})
-            target_compile_options(${_t} PRIVATE -fno-sanitize=all)
-            target_link_options(${_t} PRIVATE -fno-sanitize=all)
-        endforeach()
-    endif()
+endif()
+target_compile_options(round PRIVATE ${FNL_WARNINGS} ${FNL_PREFIX_MAP})
+if(FNL_HAS_NO_SANITIZE)
+    # They run during a round, not inside the program under test.
+    foreach(_t ${_drive_tools})
+        target_compile_options(${_t} PRIVATE -fno-sanitize=all)
+        target_link_options(${_t} PRIVATE -fno-sanitize=all)
+    endforeach()
 endif()
 
 # ---- The MCP bridge -----------------------------------------------------------

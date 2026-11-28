@@ -18,7 +18,19 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+
+#if defined(_WIN32)
+#include <winsock2.h>
+typedef SOCKET Sock;
+#define SOCK_NONE INVALID_SOCKET
+/* A process id: Windows' own, a DWORD widened. */
+typedef long ProcId;
+#else
 #include <sys/types.h>
+typedef int Sock;
+#define SOCK_NONE (-1)
+typedef pid_t ProcId;
+#endif
 
 /* POSIX-only, so printf is the host C library's: the format checks are
  * glibc's, the BSD libc's or Darwin's. The Windows round is the Python
@@ -26,8 +38,10 @@
 #define MCP_PRINTF(f, a) __attribute__((format(printf, f, a)))
 
 /* The environment a program is handed: glibc's, declared here because
- * _POSIX_C_SOURCE does not name it. */
+ * _POSIX_C_SOURCE does not name it; Windows' own is in the CRT's header. */
+#if !defined(_WIN32)
 extern char **environ;
+#endif
 
 /* The longest path a port or a program's log can take here. */
 #define SOCK_MAX 512
@@ -40,8 +54,8 @@ typedef struct {
 
 typedef struct {
 	/* One descriptor for a socket, two for a command's pipes. */
-	int   rfd, wfd;
-	pid_t cmd;      /* the command, where the port is one; 0 for a socket */
+	Sock  rfd, wfd;
+	ProcId cmd;     /* the command, where the port is one; 0 for a socket */
 	long  next_id;
 	Str   buf;      /* the line being read */
 	Str   text;     /* the last reply's first text item */
@@ -50,7 +64,7 @@ typedef struct {
 } Port;
 
 typedef struct {
-	pid_t pid;
+	ProcId pid;
 	char  sock[512];  /* the first window's port */
 	char  base[512];  /* ... and the prefix the ones after it add to */
 	char  log_path[512];

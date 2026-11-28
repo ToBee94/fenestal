@@ -11,12 +11,21 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <afunix.h>
+#include <windows.h>
+#include <ws2tcpip.h>
+typedef long ProcId;
+#else
+#include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -24,6 +33,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 #define DIE(...)                                                              \
 	do {                                                                      \
@@ -32,21 +42,55 @@
 		exit(2);                                                              \
 	} while (0)
 
+/* ---- the platform -------------------------------------------------------- */
+
+/* The socket and (on Windows) the process, behind two names: the tool's body
+ * is one program on both, and only these differ. */
+#if defined(_WIN32)
+static __attribute__((constructor)) void wsa_up(void)
+{
+	WSADATA d;
+	WSAStartup(MAKEWORD(2, 2), &d);
+}
+#define io_close(fd) closesocket(fd)
+#define io_write(fd, p, n) send((fd), (const char *)(p), (int)(n), 0)
+#define io_read(fd, p, n) recv((fd), (char *)(p), (int)(n), 0)
+/* poll() over one socket: a count of ready descriptors, or 0 on timeout.
+ * WSAPoll() is the same call with the same struct. */
+#define io_poll(pfd, n, ms) WSAPoll((pfd), (n), (ms))
+#else
+#define io_close(fd) close(fd)
+#define io_write(fd, p, n) write((fd), (p), (n))
+#define io_read(fd, p, n) read((fd), (p), (n))
+#define io_poll(pfd, n, ms) poll((pfd), (n), (ms))
+#endif
+
 /* ---- small things -------------------------------------------------------- */
 
 double now_s(void)
 {
+#if defined(_WIN32)
+	LARGE_INTEGER f, c;
+	QueryPerformanceFrequency(&f);
+	QueryPerformanceCounter(&c);
+	return (double)c.QuadPart / (double)f.QuadPart;
+#else
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#endif
 }
 
 void sleep_s(double s)
 {
 	if (s <= 0.0)
 		return;
+#if defined(_WIN32)
+	Sleep((DWORD)(s * 1000.0));
+#else
 	struct timespec ts = { (time_t)s, (long)((s - (double)(time_t)s) * 1e9) };
 	nanosleep(&ts, NULL);
+#endif
 }
 
 
@@ -179,10 +223,12 @@ bool rpc(Port *p, const char *method, const char *params, Str *reply)
 	str_adds(&q, "}\n");
 	size_t off = 0;
 	while (off < q.n) {
-		const ssize_t n = write(p->wfd, q.p + off, q.n - off);
+		const long n = io_write(p->wfd, q.p + off, q.n - off);
 		if (n < 0) {
+#if !defined(_WIN32)
 			if (errno == EINTR)
 				continue;
+#endif
 			str_free(&q);
 			return false;
 		}
@@ -197,22 +243,26 @@ bool rpc(Port *p, const char *method, const char *params, Str *reply)
 	while (now_s() < end && !got) {
 		struct pollfd pfd = { p->rfd, POLLIN, 0 };
 		const int     left = (int)((end - now_s()) * 1000.0) + 1;
-		const int     pr   = poll(&pfd, 1, left);
+		const int     pr   = io_poll(&pfd, 1, left);
 		if (pr < 0) {
+#if !defined(_WIN32)
 			if (errno == EINTR)
 				continue;
+#endif
 			return false;
 		}
 		if (pr == 0)
 			return false;
-		char    chunk[4096];
-		ssize_t n = read(p->rfd, chunk, sizeof chunk);
+		char chunk[4096];
+		long n = io_read(p->rfd, chunk, sizeof chunk);
 		if (n <= 0) {
+#if !defined(_WIN32)
 			if (n < 0 && errno == EINTR)
 				continue;
+#endif
 			return false;
 		}
-		for (ssize_t i = 0; i < n; i++) {
+		for (long i = 0; i < n; i++) {
 			if (chunk[i] == '\n') {
 				got = true;
 				break;
@@ -363,6 +413,10 @@ void dbg(const char *fmt, ...)
 	va_end(ap);
 }
 
+/* A command run for what it says, and a port over a command's stdio: ssh and
+ * socat are how another machine is reached, and Windows reaches one as a
+ * socket it starts itself (prog_start), never through these. */
+#if !defined(_WIN32)
 bool sh_run(const char *cmd, Str *out, int *status)
 {
 	dbg("run: %s", cmd);
@@ -421,9 +475,51 @@ void port_spawn(Port *p, char *const argv[])
 	p->rfd = out[0];
 	p->cmd = pid;
 }
+#else
+/* On Windows a port is always a socket the round connects to itself: there
+ * is no ssh here (the laptop is reached by its agent, not this tool), and a
+ * command that speaks the framing is `fenestal-mcp` over the socket the
+ * round already names. */
+bool sh_run(const char *cmd, Str *out, int *status)
+{
+	(void)cmd;
+	(void)out;
+	if (status)
+		*status = -1;
+	return false;
+}
+
+bool remote_gone(const char *host, long pid)
+{
+	(void)host;
+	(void)pid;
+	return false;
+}
+
+void port_spawn(Port *p, char *const argv[])
+{
+	(void)argv;
+	memset(p, 0, sizeof *p);
+	p->rfd = p->wfd = INVALID_SOCKET;
+	p->cmd = 0;
+}
+#endif
 
 void port_close(Port *p)
 {
+#if defined(_WIN32)
+	/* A Windows round's port is a socket it connected to (no command it
+	 * spawned), so only the socket is closed. */
+	if (p->rfd != SOCK_NONE && p->rfd == p->wfd)
+		io_close(p->rfd);
+	else {
+		if (p->rfd != SOCK_NONE)
+			io_close(p->rfd);
+		if (p->wfd != SOCK_NONE && p->wfd != p->rfd)
+			io_close(p->wfd);
+	}
+	p->rfd = p->wfd = SOCK_NONE;
+#else
 	if (p->cmd > 0) {
 		kill(p->cmd, SIGTERM);
 		waitpid(p->cmd, NULL, 0);
@@ -436,6 +532,7 @@ void port_close(Port *p)
 	if (p->wfd > 0 && p->rfd != p->wfd)
 		close(p->wfd);
 	p->rfd = p->wfd = -1;
+#endif
 }
 
 /* ---- the program --------------------------------------------------------- */
@@ -460,20 +557,36 @@ void lines_read(Prog *pr)
 
 const char *socket_dir(void)
 {
+#if defined(_WIN32)
+	const char *d = getenv("TEMP");
+	if (!d || !*d)
+		d = getenv("TMP");
+	if (!d || !*d)
+		d = ".";
+#else
 	const char *d = getenv("XDG_RUNTIME_DIR");
 	if (!d || !*d)
 		d = getenv("TMPDIR");
 	if (!d || !*d)
 		d = "/tmp";
+#endif
 	return d;
 }
 
 void prog_sockets(Prog *pr)
 {
+#if defined(_WIN32)
+	/* The separator is the backslash: %TEMP% is a Windows path, and the
+	 * port's name is the one mcp.c made there. */
+	snprintf(pr->base, sizeof pr->base, "%s\\fenestal-%ld", socket_dir(),
+			 (long)pr->pid);
+	snprintf(pr->sock, sizeof pr->sock, "%.500s.sock", pr->base);
+#else
 	snprintf(pr->base, sizeof pr->base, "%s/fenestal-%ld", socket_dir(),
 			 (long)pr->pid);
 	/* Shorter than the base by the suffix, so the two fit together. */
 	snprintf(pr->sock, sizeof pr->sock, "%.500s.sock", pr->base);
+#endif
 }
 
 /* Wait for the nth window's port to appear. */
@@ -486,6 +599,45 @@ bool prog_wait_socket(Prog *pr, int n, double seconds)
 		snprintf(path, sizeof path, "%.490s-%d.sock", pr->base, n);
 	const double end = now_s() + seconds;
 	while (now_s() < end) {
+#if defined(_WIN32)
+		/* Windows' AF_UNIX path is a file the program names, but whether a
+		 * window answers on it is a connect: the bus-side stat that
+		 * answers here is the POSIX one, and this is the same answer
+		 * without a stat. */
+		Sock s = socket(AF_UNIX, SOCK_STREAM, 0);
+		if (s != SOCK_NONE) {
+			struct sockaddr_un a;
+			memset(&a, 0, sizeof a);
+			a.sun_family = AF_UNIX;
+			if (strlen(path) < sizeof a.sun_path) {
+				strcpy(a.sun_path, path);
+				const bool up =
+					connect(s, (const struct sockaddr *)&a,
+							sizeof a) == 0;
+				io_close(s);
+				if (up)
+					return true;
+			} else {
+				io_close(s);
+			}
+		}
+		/* Ended? A process that is gone has no window. */
+		if (pr->pid > 0) {
+			HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pr->pid);
+			if (h) {
+				const DWORD w = WaitForSingleObject(h, 0);
+				if (w == WAIT_OBJECT_0) {
+					pr->ended = true;
+					DWORD code = 0;
+					GetExitCodeProcess(h, &code);
+					pr->rc = (int)code;
+					CloseHandle(h);
+					return false;
+				}
+				CloseHandle(h);
+			}
+		}
+#else
 		struct stat st;
 		if (stat(path, &st) == 0 && S_ISSOCK(st.st_mode))
 			return true;
@@ -495,6 +647,7 @@ bool prog_wait_socket(Prog *pr, int n, double seconds)
 			pr->rc = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 			return false;
 		}
+#endif
 		sleep_s(0.02);
 	}
 	return false;
@@ -504,6 +657,50 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 					   const char *log_path)
 {
 	snprintf(pr->log_path, sizeof pr->log_path, "%.500s", log_path);
+#if defined(_WIN32)
+	(void)envp;
+	/* The program's output into a file, its input from NUL: {
+	 * prog_start()'s POSIX reason. CreateProcess takes the command line
+	 * as one string, so the words are quoted and joined. */
+	char cmdline[4096];
+	size_t at = 0;
+	for (int i = 0; argv[i] && at + 1 < sizeof cmdline; i++) {
+		const char *a = argv[i];
+		if (i)
+			cmdline[at++] = ' ';
+		if (at + 1 < sizeof cmdline)
+			cmdline[at++] = '"';
+		for (; *a && at + 1 < sizeof cmdline; a++)
+			cmdline[at++] = *a;
+		if (at + 1 < sizeof cmdline)
+			cmdline[at++] = '"';
+	}
+	cmdline[at] = '\0';
+	SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+	HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa,
+							 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE nul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ, &sa,
+							 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	memset(&si, 0, sizeof si);
+	memset(&pi, 0, sizeof pi);
+	si.cb          = sizeof si;
+	si.dwFlags     = STARTF_USESTDHANDLES;
+	si.hStdInput   = nul;
+	si.hStdOutput  = log;
+	si.hStdError   = log;
+	if (!CreateProcessA(argv[0], cmdline, NULL, NULL, TRUE, 0, NULL, NULL,
+						&si, &pi))
+		DIE("CreateProcess %s: %lu", argv[0], (unsigned long)GetLastError());
+	if (log != INVALID_HANDLE_VALUE)
+		CloseHandle(log);
+	if (nul != INVALID_HANDLE_VALUE)
+		CloseHandle(nul);
+	pr->pid = (ProcId)pi.dwProcessId;
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+#else
 	pr->pid = fork();
 	if (pr->pid < 0)
 		DIE("fork: %s", strerror(errno));
@@ -526,11 +723,15 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 		execve(argv[0], argv, envp);
 		_exit(127);
 	}
+#endif
 }
 
 /* The program started on the machine `ssh` reaches: the same tree, at the
  * path it has here, run with its output into a file there -- a file, not a
- * pipe, for prog_start()'s reason -- and its pid echoed back. */
+ * pipe, for prog_start()'s reason -- and its pid echoed back. Windows has no
+ * ssh here (the laptop is reached by its agent, and a Windows round runs its
+ * own program), so both are POSIX's. */
+#if !defined(_WIN32)
 long remote_start(const char *host, const char *dir,
 						 const char *backend, const char *renderer,
 						 const char *variant, char *log_out, size_t log_n)
@@ -632,3 +833,25 @@ void remote_log(const char *host, const char *remote, const char *local)
 	pclose(f);
 }
 
+#else
+long remote_start(const char *host, const char *dir, const char *backend,
+				  const char *renderer, const char *variant, char *log_out,
+				  size_t log_n)
+{
+	(void)host;
+	(void)dir;
+	(void)backend;
+	(void)renderer;
+	(void)variant;
+	if (log_out && log_n)
+		log_out[0] = '\0';
+	return -1;
+}
+
+void remote_log(const char *host, const char *remote, const char *local)
+{
+	(void)host;
+	(void)remote;
+	(void)local;
+}
+#endif
