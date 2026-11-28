@@ -98,6 +98,47 @@ Each is written with its reproduction and wants the account that files it.
   reads every connector and `crtcs_save()` every lit CRTC. Which outputs a KMS
   window lights is a policy question (DESIGN *KMS: no window server*).
 
+## The MCP port, and when the Python drivers can go
+
+DESIGN *Driven from inside* is the record of what the port does; this is what
+is still owed before the Python under `tools/drive/` is only a launcher. The
+three C instruments carry the library's side of the seam -- `round.c` the
+checks, `pacers.c` a pacing cell, `benchc.c` a benchmark run -- and what is
+missing is the window server's side and the matrix around them. The four parts
+are in the order they unblock each other; A is what nothing else can do
+without.
+
+- **A. `portal.c` finished -- the compositor's own account.** The client
+  speaks `org.gnome.Mutter.RemoteDesktop` today, which refuses the calls; the
+  xdg portal's `org.freedesktop.portal.RemoteDesktop` is what takes input, with
+  an `a{sv}` of options and a `org.freedesktop.portal.Request` object's
+  Response signal for the answer (tools/drive/wayland_driver.py is the working
+  account). With it, and `org.freedesktop.portal.ScreenCast` for the frame as
+  the compositor drew it (no restore token, so a session per run and
+  `--capture` stays opt-in), `wayland_driver.py`, `screencast.py` and the
+  `composited`/`check_bar` half of `stress.py` have a C client. X11 needs its
+  own answer beside it -- `x11_driver.py`'s XTEST has no portal -- or X11 stays
+  the last Python way in. wine (no KMS driver), cage and macOS keep the
+  server's side: nothing here replaces `native_driver.py` or `mac_driver.py`.
+- **B. `round.c` learns the matrix.** `--ssh`/`--command` reach one window on
+  one machine; what `environment.py` and its drivers add is every
+  `@machine:device`, the output a round runs on, the target monitor, the
+  busy/off/locked and `Unavailable` skips, `--status`/`--setup`, the staging
+  (vkd3d-proton beside the program, MoltenVK, a checker's runtimes) and the
+  ledger line `status.py` reads. Windows is still `mcp_round.py`'s because
+  `round` is not built there. With A and B, `stress.py`, `environment.py`, the
+  drivers, `pace.py`, `bench.py` and the two `mcp_*.py` are a launcher.
+- **C. The checks `round.c` has not learned.** `known-layout` and
+  `layout-groups`, the dead-key and group switches, `remap-key`, the desk's
+  layout and the input method (only what the port can answer, the rest is
+  A's); `forced-hotplug` and `display-modes` whole; `server-rect`'s other
+  half; the composited picture and `read-pixels`; minimize and unminimize; a
+  paste from another program; and `complaints()`/`log is clean` off the log.
+- **D. What stays whatever A to C say.** `selftest.py`, `signals.py`,
+  `soak.py`, `status.py`, `ledger.py`; `kms_grab.py` and `uinput_hands.py` for
+  the bare machines, where there is no portal and uinput is the way in;
+  `input_hold.py` while any Python driver still holds the desk's devices.
+
 ## After 1.0: what the 1.0 plan left out
 
 Each is additive in a 1.x and is listed as a non-goal in the header's
