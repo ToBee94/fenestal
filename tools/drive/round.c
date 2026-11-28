@@ -215,6 +215,13 @@ static Port *g_port; /* the window every section drives */
  * the monitor it was asked for and not whichever the library opened on. */
 static const char *g_output;
 
+/* The NAME=VALUE words a launcher gave for the program alone (--pass): a
+ * checker's LD_PRELOAD and options are the program's, and a launcher that set
+ * them around this program would install its sanitizer in this one too. */
+#define PASS_MAX 16
+static char    *g_pass[PASS_MAX];
+static int      g_n_pass;
+
 static bool until(bool (*cond)(void *), void *ud, double base)
 {
 	const double end = now_s() + base * patience();
@@ -223,6 +230,17 @@ static bool until(bool (*cond)(void *), void *ud, double base)
 			return true;
 		sleep_s(0.05);
 	}
+	return false;
+}
+
+/* Whether the launcher gave `name` for the program (--pass), which is then
+ * the program's and not this round's to set. */
+static bool passed_name(const char *name)
+{
+	const size_t nl = strlen(name);
+	for (int k = 0; k < g_n_pass; k++)
+		if (!strncmp(g_pass[k], name, nl) && g_pass[k][nl] == '=')
+			return true;
 	return false;
 }
 
@@ -945,9 +963,13 @@ static void section_gpus(Port *p, const char *variant)
 		if (!moved)
 			sleep_s(0.1);
 	}
-	check("the GPU box moves the window to the other GPU", moved, "");
-	char args[64];
-	snprintf(args, sizeof args, "{\"gpu\":%d}", home);
+	check("the GPU box moves the window to the other GPU", moved,
+		  g[other].name);
+	/* Back by name: the list re-ranks as figures arrive, so an index read
+	 * before the move is another GPU after it, and the tool takes part of a
+	 * name anyway. */
+	char args[256];
+	snprintf(args, sizeof args, "{\"gpu\":\"%.200s\"}", g[home].name);
 	ask(p, "window", "%s", args);
 	const double back_end = now_s() + 60.0 * patience();
 	bool         back     = false;
@@ -956,7 +978,7 @@ static void section_gpus(Port *p, const char *variant)
 		if (!back)
 			sleep_s(0.1);
 	}
-	check("and back to the one it opened on", back, "");
+	check("and back to the one it opened on", back, g[home].name);
 	check("the window still draws", until(drawn_is, NULL, 10.0), "");
 	(void)variant;
 }
@@ -1345,8 +1367,8 @@ static int round_one(const char *variant, const char *backend,
 		memset(&pr, 0, sizeof pr);
 		char remote_log_path[512];
 		const long pid = remote_start(g_ssh, g_remote_dir ? g_remote_dir : ".",
-									  backend, renderer, variant,
-									  remote_log_path,
+									  backend, renderer, variant, g_pass,
+									  g_n_pass, remote_log_path,
 									  sizeof remote_log_path);
 		if (pid < 0) {
 			fprintf(stderr, "round: %s did not start a program\n", g_ssh);
@@ -1645,6 +1667,15 @@ int main(int argc, char **argv)
 			stage_host = argv[++i];
 		else if (!strcmp(a, "--setup") && i + 1 < argc)
 			setup_host = argv[++i];
+		else if (!strcmp(a, "--pass") && i + 1 < argc) {
+			char *word = argv[++i];
+			const char *eq = strchr(word, '=');
+			if (!eq || eq == word)
+				DIE("--pass NAME=VALUE");
+			if (g_n_pass >= PASS_MAX)
+				DIE("--pass takes %d words at most", PASS_MAX);
+			g_pass[g_n_pass++] = word;
+		}
 		else if (!strncmp(a, "--", 2))
 			DIE("unknown option %s", a);
 		else {
@@ -1696,6 +1727,16 @@ int main(int argc, char **argv)
 			!strncmp(*e, "FNL_GPU_RANK=", 13) ||
 			!strncmp(*e, "FNL_VK_VALIDATION=", 18))
 			continue;
+		/* One the launcher gave for the program alone: this program's own
+		 * is dropped, so the program is handed one value of a name. */
+		bool passed = false;
+		for (int k = 0; k < g_n_pass && !passed; k++) {
+			const char *eq = strchr(g_pass[k], '=');
+			const size_t nl = (size_t)(eq - g_pass[k]);
+			passed = !strncmp(*e, g_pass[k], nl) && (*e)[nl] == '=';
+		}
+		if (passed)
+			continue;
 		envp[ne++] = *e;
 	}
 	envp[ne++] = env_mcp;
@@ -1716,15 +1757,19 @@ int main(int argc, char **argv)
 		char root[400];
 		snprintf(root, sizeof root, "%.380s/../../..", own_dir);
 		if (!strcmp(variant, "tsan")) {
-			snprintf(tsan_opt, sizeof tsan_opt,
-					 "TSAN_OPTIONS=suppressions=%.440s/tsan.supp", root);
-			envp[ne++] = tsan_opt;
-		} else {
+			if (!passed_name("TSAN_OPTIONS")) {
+				snprintf(tsan_opt, sizeof tsan_opt,
+						 "TSAN_OPTIONS=suppressions=%.440s/tsan.supp", root);
+				envp[ne++] = tsan_opt;
+			}
+		} else if (!passed_name("LSAN_OPTIONS")) {
 			snprintf(lsan_opt, sizeof lsan_opt,
 					 "LSAN_OPTIONS=suppressions=%.440s/lsan.supp", root);
 			envp[ne++] = lsan_opt;
 		}
 	}
+	for (int k = 0; k < g_n_pass; k++)
+		envp[ne++] = g_pass[k];
 	envp[ne] = NULL;
 
 	/* The bare machines' matrix: a status, or the program copied to a

@@ -47,7 +47,8 @@ is run in, with no `/proc` of another program.
 
 `build/linux/<variant>/round [--variant v] [--backend x11|wayland]
 [--env <name>] [--output <monitor>] [--skip <reason>]
-[--ssh host --remote-dir dir] [--command "<cmd>"]` starts a
+[--ssh host --remote-dir dir] [--command "<cmd>"] [--pass NAME=VALUE]`
+starts a
 testbed with `FNL_MCP=1` and drives it through the port: keys, the
 titlebar's own controls, the window's knobs (a resize, maximize and
 restore), the pointer and its capture, the frame read back, a move to
@@ -58,7 +59,9 @@ the way out -- 29 to 44 checks in under a minute, no window server, no portal, n
 input taken from the desk. `--env` names the environment in the ledger (an
 `@machine:device` name `status.py` reads), `--output` pins the round to a
 monitor, and `--skip` writes a skipped line and exits 3 for a machine off or
-busy. `--ssh host --remote-dir dir` runs it on that
+busy. `--pass NAME=VALUE` (repeated) is a word for the program alone -- a
+checker's `LD_PRELOAD` and `ASAN_OPTIONS`, which a launcher that set them
+around this one would have turn its own leaks into reports. `--ssh host --remote-dir dir` runs it on that
 machine (`<dir>/fenestal-testbed`, its port over `ssh host
 <dir>/fenestal-mcp <socket>`), and `--command` names the bridge itself for a
 window nothing here can connect to. Built in every tree, the Windows one

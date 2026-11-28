@@ -769,15 +769,32 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 #endif
 }
 
+#if !defined(_WIN32)
+
+/* A word quoted for a shell: single quotes around it, each of its own turned
+ * into the `'\''` a single-quoted string takes. */
+static void shell_word(Str *out, const char *s)
+{
+	str_addc(out, '\'');
+	for (; *s; s++) {
+		if (*s == '\'')
+			str_adds(out, "'\\''");
+		else
+			str_addc(out, *s);
+	}
+	str_addc(out, '\'');
+}
+
 /* The program started on the machine `ssh` reaches: the same tree, at the
  * path it has here, run with its output into a file there -- a file, not a
  * pipe, for prog_start()'s reason -- and its pid echoed back. Windows has no
  * ssh here (the laptop is reached by its agent, and a Windows round runs its
- * own program), so both are POSIX's. */
-#if !defined(_WIN32)
+ * own program), so both are POSIX's. `pass`, where it is not NULL, is the
+ * NAME=VALUE words the launcher gave for the program alone (--pass). */
 long remote_start(const char *host, const char *dir,
 						 const char *backend, const char *renderer,
-						 const char *variant, char *log_out, size_t log_n)
+						 const char *variant, char *const pass[], int n_pass,
+						 char *log_out, size_t log_n)
 {
 	snprintf(log_out, log_n, "/tmp/fenestal-round-%ld-%s.log", (long)getpid(),
 			 variant);
@@ -812,6 +829,12 @@ long remote_start(const char *host, const char *dir,
 			 backend, renderer);
 	if (strcmp(variant, "release") != 0)
 		str_adds(&cmd, "FNL_VK_VALIDATION=1 ");
+	/* The launcher's own words for the program: an LD_PRELOAD or an option a
+	 * checker wants there and not in this program. */
+	for (int k = 0; k < n_pass; k++) {
+		shell_word(&cmd, pass[k]);
+		str_addc(&cmd, ' ');
+	}
 	/* Standard input too, or the program holds the ssh channel's open and
 	 * the channel outlives the command that started it. */
 	str_addf(&cmd, "nohup ./fenestal-testbed --frame-times < /dev/null "
@@ -878,14 +901,16 @@ void remote_log(const char *host, const char *remote, const char *local)
 
 #else
 long remote_start(const char *host, const char *dir, const char *backend,
-				  const char *renderer, const char *variant, char *log_out,
-				  size_t log_n)
+				  const char *renderer, const char *variant,
+				  char *const pass[], int n_pass, char *log_out, size_t log_n)
 {
 	(void)host;
 	(void)dir;
 	(void)backend;
 	(void)renderer;
 	(void)variant;
+	(void)pass;
+	(void)n_pass;
 	if (log_out && log_n)
 		log_out[0] = '\0';
 	return -1;
