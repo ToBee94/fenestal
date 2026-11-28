@@ -152,9 +152,10 @@ without.
   debug info fetched). pace and bench build on Windows too. What is still
   `environment.py`'s and the drivers': the Windows laptop's and the Mac's
   agents, and the staging for those, and the bare machines' server
-  management: `--up` and `--down` are C's now (tools/drive/bare.c -- the
-  cookie, Xorg as a transient unit on the VT, the outputs arranged, the VT
-  given back); `--weston`, `--cage` and `--driver` stay bare_driver.py's.
+  management: `--up`, `--weston` and `--down` are C's now (tools/drive/bare.c
+  -- the cookie, Xorg as a transient unit on the VT, every output arranged,
+  weston as a login session on the same VT with its ini, the VT given back);
+  `--cage` and `--driver` stay bare_driver.py's.
   With A and B, `stress.py`, `environment.py`, the drivers, `pace.py`,
   `bench.py` and `mcp_check.py` are a launcher.
 

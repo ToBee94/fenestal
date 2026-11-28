@@ -60,6 +60,12 @@ bool bare_down(const char *name)
 	return false;
 }
 
+bool bare_weston(const char *name)
+{
+	(void)name;
+	return false;
+}
+
 #else
 
 #include <sys/stat.h>
@@ -909,6 +915,242 @@ bool bare_down(const char *name)
 	ssh_capture(root, script, &o, &r);
 	str_free(&o);
 	printf("  the servers stopped and the VT given back\n");
+	return true;
+}
+
+/* ---- weston ------------------------------------------------------------- */
+
+/* The console's keyboard, XKB* names to values, as bare_driver.py reads it:
+ * Debian's /etc/default/keyboard, else systemd's /etc/vconsole.conf, which
+ * is Arch's. What weston.ini is given. */
+typedef struct {
+	char model[64], layout[64], variant[64], options[64];
+} Keyboard;
+
+static void keyboard_read(const char *dest, Keyboard *kb)
+{
+	memset(kb, 0, sizeof *kb);
+	Str  out = { 0 };
+	int  rc  = -1;
+	if (!ssh_capture(dest,
+					 "cat /etc/default/keyboard 2>/dev/null || "
+					 "cat /etc/vconsole.conf 2>/dev/null",
+					 &out, &rc) || rc != 0 || !out.p) {
+		str_free(&out);
+		return;
+	}
+	for (const char *p = out.p; *p;) {
+		const char *e = strchr(p, '\n');
+		const char *eq = memchr(p, '=', e ? (size_t)(e - p) : strlen(p));
+		if (eq && !strncmp(p, "XKB", 3)) {
+			const size_t nl = (size_t)(eq - p);
+			const char *v = eq + 1;
+			size_t vl = e ? (size_t)(e - v) : strlen(v);
+			if (vl && (v[0] == '"' || v[0] == '\'')) {
+				v++;
+				vl--;
+				if (vl && (v[vl - 1] == '"' || v[vl - 1] == '\''))
+					vl--;
+			}
+			const struct {
+				const char *name;
+				char       *out;
+				size_t      cap;
+			} F[] = {
+				{ "XKBMODEL", kb->model, sizeof kb->model },
+				{ "XKBLAYOUT", kb->layout, sizeof kb->layout },
+				{ "XKBVARIANT", kb->variant, sizeof kb->variant },
+				{ "XKBOPTIONS", kb->options, sizeof kb->options },
+			};
+			for (size_t i = 0; i < sizeof F / sizeof F[0]; i++)
+				if (nl == strlen(F[i].name) &&
+					!strncmp(p, F[i].name, nl))
+					snprintf(F[i].out, F[i].cap, "%.*s", (int)vl, v);
+		}
+		p = e ? e + 1 : p + strlen(p);
+	}
+	str_free(&out);
+}
+
+/* weston.ini's text: no panel, no lock, no animation, no blanking; a repaint
+ * window of 10 ms, not weston's 7, whose GL repaint of a full-window wl_shm
+ * buffer misses the vblank on the thinkpad's Ironlake (DESIGN *KMS: no
+ * window server*); and the console's layout, which weston reads from nowhere
+ * else. */
+static void weston_ini(const Keyboard *kb, char *out, size_t n)
+{
+	const char *keys[4][2] = { { "keymap_model", kb->model },
+							   { "keymap_layout", kb->layout },
+							   { "keymap_variant", kb->variant },
+							   { "keymap_options", kb->options } };
+	Str s = { 0 };
+	str_adds(&s, "[core]\nidle-time=0\nrequire-input=false\n"
+				 "repaint-window=10\n\n[shell]\npanel-position=none\n"
+				 "locking=false\nanimation=none\nclose-animation=none\n"
+				 "startup-animation=none\n\n[libinput]\naccel-profile=flat\n");
+	bool any = false;
+	for (int i = 0; i < 4; i++)
+		if (keys[i][1][0]) {
+			if (!any)
+				str_adds(&s, "\n[keyboard]\n");
+			any = true;
+			str_addf(&s, "%s=%s\n", keys[i][0], keys[i][1]);
+		}
+	snprintf(out, n, "%s", s.p ? s.p : "");
+	str_free(&s);
+}
+
+bool bare_weston(const char *name)
+{
+	char dest[256];
+	bare_dest(name, dest, sizeof dest);
+	printf("%s, as %s\n", name, dest);
+	Str uid = { 0 };
+	int rc  = -1;
+	if (!ssh_capture(dest, "id -u", &uid, &rc) || rc != 0) {
+		fprintf(stderr, "weston: %s: no id -u\n", name);
+		return false;
+	}
+	char u[32], there[600], root[520];
+	trimmed(uid.p ? uid.p : "", u, sizeof u);
+	str_free(&uid);
+	if (!there_of(dest, there, sizeof there)) {
+		fprintf(stderr, "weston: %s: no $HOME\n", name);
+		return false;
+	}
+	root_of(dest, root, sizeof root);
+	char wsock[512], ini[700];
+	snprintf(wsock, sizeof wsock, "/run/user/%s/%s", u, WAYLAND_SOCKET);
+	snprintf(ini, sizeof ini, "%s/weston.ini", there);
+
+	Keyboard kb;
+	keyboard_read(dest, &kb);
+	char text[1400];
+	weston_ini(&kb, text, sizeof text);
+	/* Written where it differs: a weston started with another ini is the
+	 * wrong one, and is stopped and started again. */
+	Str  now = { 0 };
+	char qini[720];
+	shq(qini, sizeof qini, ini);
+	char cmd[900];
+	snprintf(cmd, sizeof cmd, "cat %s 2>/dev/null", qini);
+	ssh_capture(dest, cmd, &now, &rc);
+	const bool same = rc == 0 && now.p && !strcmp(now.p, text);
+	str_free(&now);
+
+	Str  run   = { 0 };
+	char qsock[520], script[700];
+	shq(qsock, sizeof qsock, wsock);
+	snprintf(script, sizeof script,
+			 "systemctl is-active -q %s && test -S %s && echo up",
+			 WESTON_UNIT, qsock);
+	const bool up = ssh_capture(root, script, &run, &rc) && rc == 0 &&
+					run.p && strstr(run.p, "up");
+	str_free(&run);
+
+	if (!same || !up) {
+		if (!same) {
+			char tmp[] = "/tmp/fnl-weston-XXXXXX";
+			const int fd = mkstemp(tmp);
+			if (fd < 0)
+				return false;
+			FILE *f = fdopen(fd, "w");
+			if (!f) {
+				close(fd);
+				remove(tmp);
+				return false;
+			}
+			fputs(text, f);
+			fclose(f);
+			char qdir[620], wscript[1400];
+			shq(qdir, sizeof qdir, there);
+			snprintf(wscript, sizeof wscript, "mkdir -p %s && cat > %s", qdir,
+					 qini);
+			Str o = { 0 };
+			int r = -1;
+			const bool wrote =
+				ssh_stream(dest, wscript, 0, tmp, &o, &r) && r == 0;
+			str_free(&o);
+			remove(tmp);
+			if (!wrote) {
+				fprintf(stderr, "weston: %s: writing %s failed\n", name, ini);
+				return false;
+			}
+		}
+		if (up) {
+			/* The other servers give the display up first. */
+			char stop[400];
+			snprintf(stop, sizeof stop,
+					 "for u in %s %s; do systemctl stop $u 2>/dev/null; "
+					 "done; true",
+					 XORG_UNIT, CAGE_UNIT);
+			Str o = { 0 };
+			int r = -1;
+			ssh_capture(root, stop, &o, &r);
+			str_free(&o);
+		}
+		char qthere[620], qini2[720], start[2400];
+		shq(qthere, sizeof qthere, there);
+		shq(qini2, sizeof qini2, ini);
+		snprintf(start, sizeof start,
+				 "rm -f %s; exec systemd-run --unit=%s --collect --quiet "
+				 "-p PAMName=login -p User=%s -p TTYPath=/dev/tty%d "
+				 "-p TTYReset=yes -p TTYVHangup=yes -p StandardInput=tty-fail "
+				 "-p StandardOutput=journal -p StandardError=journal "
+				 "-p WorkingDirectory=%s -E XDG_SESSION_TYPE=wayland "
+				 "/usr/bin/weston --backend=drm --socket=%s --idle-time=0 "
+				 "--debug --config=%s",
+				 qsock, WESTON_UNIT, u, VT, qthere, WAYLAND_SOCKET, qini2);
+		Str  o = { 0 };
+		int  r = -1;
+		const bool started =
+			ssh_stream(root, start, 20, NULL, &o, &r) && r == 0;
+		if (!started) {
+			fprintf(stderr, "weston: weston would not start: %s\n",
+					o.p ? o.p : "no answer");
+			str_free(&o);
+			return false;
+		}
+		str_free(&o);
+		/* The VT taken and saved, as bare_driver.py's _vt_take(): a start
+		 * that failed must neither save nor switch. */
+		char vt[1000], qvt[1100], vtc[2400];
+		snprintf(vt, sizeof vt, "%s/%s", there, VT_SAVED);
+		shq(qvt, sizeof qvt, vt);
+		snprintf(vtc, sizeof vtc,
+				 "{ [ -e %s ] || cat /sys/class/tty/tty0/active > %s; } "
+				 "2>/dev/null; chvt %d",
+				 qvt, qvt, VT);
+		Str so = { 0 };
+		ssh_capture(root, vtc, &so, &r);
+		str_free(&so);
+		bool live = false;
+		for (int i = 0; i < 150 && !live; i++) {
+			snprintf(script, sizeof script,
+					 "systemctl is-active -q %s && test -S %s && echo up",
+					 WESTON_UNIT, qsock);
+			Str w = { 0 };
+			live = ssh_capture(root, script, &w, &rc) && rc == 0 && w.p &&
+				   strstr(w.p, "up");
+			str_free(&w);
+			if (!live)
+				sleep_s(0.2);
+		}
+		if (!live) {
+			Str log = { 0 };
+			char j[256];
+			snprintf(j, sizeof j, "journalctl -u %s -n 8 -o cat",
+					 WESTON_UNIT);
+			ssh_capture(root, j, &log, &r);
+			fprintf(stderr, "weston: weston opened no socket: %s\n",
+					log.p ? log.p : "no journal");
+			str_free(&log);
+			return false;
+		}
+	}
+	printf("  weston on VT %d, socket %s; a client there wants "
+		   "WAYLAND_DISPLAY=%s\n  and XDG_RUNTIME_DIR=/run/user/%s\n",
+		   VT, wsock, WAYLAND_SOCKET, u);
 	return true;
 }
 

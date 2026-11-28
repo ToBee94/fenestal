@@ -1677,7 +1677,7 @@ int main(int argc, char **argv)
 	 * matrix: what one has and still owes a round, and the tree's program
 	 * copied to it, and both end the program there. */
 	const char *status_host = NULL, *stage_host = NULL, *setup_host = NULL;
-	const char *up_host = NULL, *down_host = NULL;
+	const char *up_host = NULL, *down_host = NULL, *weston_host = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1724,6 +1724,8 @@ int main(int argc, char **argv)
 			up_host = argv[++i];
 		else if (!strcmp(a, "--down") && i + 1 < argc)
 			down_host = argv[++i];
+		else if (!strcmp(a, "--weston") && i + 1 < argc)
+			weston_host = argv[++i];
 		else if (!strcmp(a, "--pass") && i + 1 < argc) {
 			char *word = argv[++i];
 			const char *eq = strchr(word, '=');
@@ -1843,6 +1845,8 @@ int main(int argc, char **argv)
 		return bare_up(up_host) ? 0 : 1;
 	if (down_host)
 		return bare_down(down_host) ? 0 : 1;
+	if (weston_host)
+		return bare_weston(weston_host) ? 0 : 1;
 
 	/* A launcher that found the machine off, busy or without this tree
 	 * gives the reason and the round does not start: exit 3, a skipped

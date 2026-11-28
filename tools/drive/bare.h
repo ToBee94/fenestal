@@ -46,6 +46,12 @@ bool bare_stage(const char *name, const char *variant, char *there,
  * arranged, as bare_driver.py's x_up() does. False where it would not start,
  * with what the unit said. */
 bool bare_up(const char *name);
+/* weston started on the round's VT as a login session of the account's
+ * (`--weston`), its ini written into the machine's DRIVE_DIR and the VT
+ * taken and saved, as bare_driver.py's weston_up(). False where it would not
+ * start, with what the unit said. */
+bool bare_weston(const char *name);
+
 /* The servers stopped and the VT the first bring-up found given back
  * (`--down`), as bare_driver.py's --down. */
 bool bare_down(const char *name);
