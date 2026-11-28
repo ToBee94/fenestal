@@ -766,6 +766,12 @@ static bool warn_expected(const char *t)
 		/* Every swapchain stale at once, which the library nudges the
 		 * size for (the bare machine's Intel). */
 		"every swapchain at the window's own size is out of date",
+		/* A compositor whose answer to xdg-decoration is server-side --
+		 * KWin's, for the seats this ran on (2026-11-28, schenker's KDE) --
+		 * beside the library's own titlebar: client-side decorations are
+		 * assumed and not negotiated, the tree's known limitation, and a
+		 * round's checks are the library's own. */
+		"the compositor imposed server-side decorations",
 	};
 	for (size_t i = 0; i < sizeof OK / sizeof OK[0]; i++)
 		if (!strncmp(t, OK[i], strlen(OK[i])))
