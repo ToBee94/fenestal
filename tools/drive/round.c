@@ -474,7 +474,14 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 {
 	section("opening");
 	g_port = p;
+#if defined(_WIN32)
+	/* One backend, so no name was told it; the state names it as the seam
+	 * does. */
+	const char *want = "Win32";
+	(void)backend;
+#else
 	const char *want = !strcmp(backend, "wayland") ? "Wayland" : "X11";
+#endif
 	check("the backend named is the one opened",
 		  has_line(pr, want) || has_line(pr, "backend: "), want);
 	State st;
@@ -1563,7 +1570,14 @@ int main(int argc, char **argv)
 		envp[ne++] = *e;
 	}
 	envp[ne++] = env_mcp;
+#if !defined(_WIN32)
+	/* A Windows tree has one backend (win32) and refuses a name it has not
+	 * got, so the variable is kept from it; the Linux tree is told which of
+	 * its three to open. */
 	envp[ne++] = env_backend;
+#else
+	(void)env_backend;
+#endif
 	envp[ne++] = env_renderer;
 	envp[ne++] = echo_events;
 	envp[ne++] = rank_off;
@@ -1603,8 +1617,16 @@ int main(int argc, char **argv)
 	}
 
 	char log_path[1024];
+#if defined(_WIN32)
+	/* The program's output beside the ports, in %TEMP%: build/drive/ is
+	 * the tree's and this program is started from wherever it was copied
+	 * to, whose directory has neither. */
+	snprintf(log_path, sizeof log_path, "%.500s\\fenestal-round-%s-%s.log",
+			 socket_dir(), backend, variant);
+#else
 	snprintf(log_path, sizeof log_path, "build/drive/round-%s-%s.log", backend,
 			 variant);
+#endif
 	const double t_start = now_s();
 	const int rc = round_one(variant, backend, renderer, prog_argv, envp,
 							 log_path);

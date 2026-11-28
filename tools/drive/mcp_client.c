@@ -658,7 +658,6 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 {
 	snprintf(pr->log_path, sizeof pr->log_path, "%.500s", log_path);
 #if defined(_WIN32)
-	(void)envp;
 	/* The program's output into a file, its input from NUL: {
 	 * prog_start()'s POSIX reason. CreateProcess takes the command line
 	 * as one string, so the words are quoted and joined. */
@@ -676,6 +675,44 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 			cmdline[at++] = '"';
 	}
 	cmdline[at] = '\0';
+	/* The environment, as a Windows block: CreateProcess with a null one
+	 * inherits this program's, and the FNL_* the round tells the program --
+	 * FNL_MCP=1, the renderer, the echo -- are then lost. Sorted, as the
+	 * block is meant to be, and double-nul ended. */
+	char *block = NULL;
+	if (envp) {
+		int n = 0;
+		while (envp[n])
+			n++;
+		char **sorted = malloc(sizeof(char *) * ((size_t)n + 1));
+		if (sorted) {
+			for (int i = 0; i < n; i++)
+				sorted[i] = envp[i];
+			for (int i = 1; i < n; i++) {
+				char *key = sorted[i];
+				int   j   = i - 1;
+				while (j >= 0 && _stricmp(sorted[j], key) > 0) {
+					sorted[j + 1] = sorted[j];
+					j--;
+				}
+				sorted[j + 1] = key;
+			}
+			size_t len = 0;
+			for (int i = 0; i < n; i++)
+				len += strlen(sorted[i]) + 1;
+			block = calloc(1, len + 1);
+			if (block) {
+				size_t off = 0;
+				for (int i = 0; i < n; i++) {
+					const size_t l = strlen(sorted[i]) + 1;
+					memcpy(block + off, sorted[i], l);
+					off += l;
+				}
+				block[off] = '\0';
+			}
+			free(sorted);
+		}
+	}
 	SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
 	HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa,
 							 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -690,9 +727,10 @@ void prog_start(Prog *pr, char *const argv[], char *const envp[],
 	si.hStdInput   = nul;
 	si.hStdOutput  = log;
 	si.hStdError   = log;
-	if (!CreateProcessA(argv[0], cmdline, NULL, NULL, TRUE, 0, NULL, NULL,
+	if (!CreateProcessA(argv[0], cmdline, NULL, NULL, TRUE, 0, block, NULL,
 						&si, &pi))
 		DIE("CreateProcess %s: %lu", argv[0], (unsigned long)GetLastError());
+	free(block);
 	if (log != INVALID_HANDLE_VALUE)
 		CloseHandle(log);
 	if (nul != INVALID_HANDLE_VALUE)
