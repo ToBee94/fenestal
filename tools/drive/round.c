@@ -1514,7 +1514,7 @@ static int round_one(const char *variant, const char *backend,
 			if (!gone)
 				sleep_s(0.2);
 		}
-		check("exits on Escape", gone, "still there");
+		check("exits on Escape", gone, gone ? "" : "still there");
 		remote_log(g_ssh, remote_log_path, log_path);
 		lines_read(&pr);
 		const char *bad = pr.lines.p ? strstr(pr.lines.p, "ERROR:") : NULL;
@@ -1677,6 +1677,7 @@ int main(int argc, char **argv)
 	 * matrix: what one has and still owes a round, and the tree's program
 	 * copied to it, and both end the program there. */
 	const char *status_host = NULL, *stage_host = NULL, *setup_host = NULL;
+	const char *up_host = NULL, *down_host = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -1719,6 +1720,10 @@ int main(int argc, char **argv)
 			stage_host = argv[++i];
 		else if (!strcmp(a, "--setup") && i + 1 < argc)
 			setup_host = argv[++i];
+		else if (!strcmp(a, "--up") && i + 1 < argc)
+			up_host = argv[++i];
+		else if (!strcmp(a, "--down") && i + 1 < argc)
+			down_host = argv[++i];
 		else if (!strcmp(a, "--pass") && i + 1 < argc) {
 			char *word = argv[++i];
 			const char *eq = strchr(word, '=');
@@ -1834,6 +1839,10 @@ int main(int argc, char **argv)
 	}
 	if (setup_host)
 		return bare_setup(setup_host) ? 0 : 1;
+	if (up_host)
+		return bare_up(up_host) ? 0 : 1;
+	if (down_host)
+		return bare_down(down_host) ? 0 : 1;
 
 	/* A launcher that found the machine off, busy or without this tree
 	 * gives the reason and the round does not start: exit 3, a skipped

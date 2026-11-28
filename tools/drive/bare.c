@@ -48,6 +48,18 @@ bool bare_setup(const char *name)
 	return false;
 }
 
+bool bare_up(const char *name)
+{
+	(void)name;
+	return false;
+}
+
+bool bare_down(const char *name)
+{
+	(void)name;
+	return false;
+}
+
 #else
 
 #include <sys/stat.h>
@@ -67,6 +79,7 @@ typedef struct {
 	const char *versions[3]; /* xorg, weston, mesa */
 	const char *packages;
 	const char *install; /* the packages follow */
+	const char *xorg;    /* the server's own path there */
 	const char *debuginfod;
 } Distro;
 
@@ -80,6 +93,7 @@ static const Distro DISTROS[] = {
 	  "xkb-data python3 wine wine64 libxcomposite1 cage grim",
 	  "DEBIAN_FRONTEND=noninteractive apt-get install -y "
 	  "--no-install-recommends",
+	  "/usr/lib/xorg/Xorg",
 	  "https://debuginfod.debian.net" },
 	{ "arch",
 	  "pacman -Q \"$1\" >/dev/null 2>&1",
@@ -89,6 +103,7 @@ static const Distro DISTROS[] = {
 	  "vulkan-icd-loader vulkan-swrast vulkan-tools vulkan-validation-layers "
 	  "xclip weston xkeyboard-config python wine libxcomposite cage grim",
 	  "pacman -Sy --needed --noconfirm",
+	  "/usr/lib/Xorg",
 	  "https://debuginfod.archlinux.org" },
 };
 
@@ -97,11 +112,14 @@ static const Distro DISTROS[] = {
 #define DISPLAY_NO 9
 #define VT 7
 #define WAYLAND_SOCKET "wayland-fenestal"
-#define CAGE_UNIT "fenestal-cage"
 #define GPU_DRIVER_THERE "/usr/local/sbin/fenestal-gpu-driver"
 #define GPU_DRIVER_SOCKET "/run/fenestal-gpu-driver.sock"
 #define GPU_DRIVER_GROUP "fenestal-gpu"
 #define DRIVE_DIR "fenestal-drive"
+#define XORG_UNIT "fenestal-xorg"
+#define WESTON_UNIT "fenestal-weston"
+#define CAGE_UNIT "fenestal-cage"
+#define VT_SAVED "vt-saved"
 #define WINE_PREFIX "/tmp/fenestal-wine-%s"
 
 /* A string quoted for a shell: single quotes around it, each of its own
@@ -617,6 +635,283 @@ bool bare_status(const char *name)
 	return true;
 }
 
+/* ---- the servers -------------------------------------------------------- */
+
+/* The account's DRIVE_DIR there: the server's cookie and weston's ini live
+ * in it, as do the programs --stage sends. */
+static bool there_of(const char *dest, char *there, size_t n)
+{
+	Str h  = { 0 };
+	int rc = -1;
+	if (!ssh_capture(dest, "echo $HOME", &h, &rc) || rc != 0) {
+		str_free(&h);
+		return false;
+	}
+	char home[400];
+	trimmed(h.p ? h.p : "", home, sizeof home);
+	str_free(&h);
+	if (!home[0])
+		return false;
+	snprintf(there, n, "%s/%s", home, DRIVE_DIR);
+	return true;
+}
+
+/* The same machine as root: the destination with its user swapped, as
+ * bare_driver.py's as_root() has it. */
+static void root_of(const char *dest, char *root, size_t n)
+{
+	const char *at = strrchr(dest, '@');
+	snprintf(root, n, "root@%s", at ? at + 1 : dest);
+}
+
+/* 32 hex from /dev/urandom, the cookie a new server is given. */
+static bool cookie_new(char out[33])
+{
+	unsigned char b[16];
+	FILE         *f = fopen("/dev/urandom", "rb");
+	if (!f)
+		return false;
+	const size_t got = fread(b, 1, sizeof b, f);
+	fclose(f);
+	if (got != sizeof b)
+		return false;
+	for (int i = 0; i < 16; i++)
+		snprintf(out + i * 2, 3, "%02x", b[i]);
+	return true;
+}
+
+/* The cookie in `there`/xauth, made where the file has none: what the
+ * server reads at its start and a program through XAUTHORITY. */
+static bool x_cookie(const char *dest, const char *there)
+{
+	char q[700], script[2400];
+	shq(q, sizeof q, there);
+	snprintf(script, sizeof script,
+			 "mkdir -p %s && umask 077 && touch %s/xauth && "
+			 "xauth -f %s/xauth list",
+			 q, q, q);
+	Str  out = { 0 };
+	int  rc  = -1;
+	bool made = false;
+	if (ssh_capture(dest, script, &out, &rc) && rc == 0 && out.p &&
+		strstr(out.p, "MIT-MAGIC-COOKIE-1"))
+		made = true;
+	str_free(&out);
+	if (made)
+		return true;
+	char cookie[33];
+	if (!cookie_new(cookie))
+		return false;
+	snprintf(script, sizeof script,
+			 "xauth -f %s/xauth add :%d MIT-MAGIC-COOKIE-1 %s", q,
+			 DISPLAY_NO, cookie);
+	out = (Str){ 0 };
+	const bool added = ssh_capture(dest, script, &out, &rc) && rc == 0;
+	str_free(&out);
+	return added;
+}
+
+/* The server up: the unit active and its socket there, as bare_driver.py
+ * asks -- the unit as well as the socket, since a server that crashed
+ * leaves its socket behind. */
+static bool x_running(const char *root)
+{
+	char script[256];
+	snprintf(script, sizeof script,
+			 "systemctl is-active -q %s && test -S /tmp/.X11-unix/X%d && "
+			 "echo up",
+			 XORG_UNIT, DISPLAY_NO);
+	Str  out = { 0 };
+	int  rc  = -1;
+	const bool up = ssh_capture(root, script, &out, &rc) && rc == 0 && out.p &&
+					strstr(out.p, "up");
+	str_free(&out);
+	return up;
+}
+
+/* Xorg started as a transient unit, as bare_driver.py starts it: no
+ * listening socket on TCP, no reset on the last client, the cookie's
+ * authority file, and neither blanking nor DPMS, whose screen a paused
+ * round would read as its own pixels. */
+static bool x_start(const char *root, const char *xorg, const char *there)
+{
+	char q[700], script[1800];
+	shq(q, sizeof q, there);
+	snprintf(script, sizeof script,
+			 "exec systemd-run --unit=%s --collect --quiet %s :%d vt%d "
+			 "-nolisten tcp -noreset -auth %s/xauth -s 0 -dpms",
+			 XORG_UNIT, xorg, DISPLAY_NO, VT, q);
+	Str  out = { 0 };
+	int  rc  = -1;
+	const bool ok = ssh_stream(root, script, 20, NULL, &out, &rc) && rc == 0;
+	if (!ok)
+		fprintf(stderr, "up: Xorg would not start: %s\n",
+				out.p ? out.p : "no answer");
+	str_free(&out);
+	return ok;
+}
+
+/* Every connected output on, left to right from the primary, and every
+ * disconnected one off, in one xrandr: with no desktop nobody decides where
+ * a second monitor goes, and left to itself Xorg lights what was connected
+ * when it started and leaves a monitor plugged in later dark. The layout a
+ * round reads is this one, each time the server is asked for. */
+static void x_arrange(const char *dest, const char *there)
+{
+	char q[700], script[1000];
+	shq(q, sizeof q, there);
+	snprintf(script, sizeof script, "DISPLAY=:%d XAUTHORITY=%s/xauth xrandr",
+			 DISPLAY_NO, q);
+	Str  out = { 0 };
+	int  rc  = -1;
+	if (!ssh_capture(dest, script, &out, &rc) || rc != 0 || !out.p) {
+		str_free(&out);
+		return;
+	}
+	char on[8][64], off[8][64], primary[64] = "";
+	int  n_on = 0, n_off = 0;
+	for (const char *p = out.p; *p && n_on < 8;) {
+		char name[64], state[64], more[64];
+		const char *e = strchr(p, '\n');
+		more[0]       = '\0';
+		const int got = sscanf(p, "%63s %63s %63s", name, state, more);
+		if (got >= 2 && !strcmp(state, "connected")) {
+			bool was_primary = got == 3 && !strcmp(more, "primary");
+			snprintf(on[n_on++], sizeof on[0], "%s", name);
+			if (was_primary)
+				snprintf(primary, sizeof primary, "%s", name);
+		} else if (got >= 2 && !strcmp(state, "disconnected") && n_off < 8) {
+			snprintf(off[n_off++], sizeof off[0], "%s", name);
+		}
+		p = e ? e + 1 : p + strlen(p);
+	}
+	str_free(&out);
+	if (!n_on)
+		return;
+	if (!primary[0])
+		snprintf(primary, sizeof primary, "%s", on[0]);
+	Str args = { 0 };
+	str_addf(&args, "--output '%s' --auto --primary --pos 0x0", primary);
+	char left[64];
+	snprintf(left, sizeof left, "%.63s", primary);
+	for (int i = 0; i < n_on; i++) {
+		if (!strcmp(on[i], primary))
+			continue;
+		str_addf(&args, " --output '%s' --auto --right-of '%s'", on[i],
+				 left);
+		snprintf(left, sizeof left, "%.63s", on[i]);
+	}
+	for (int i = 0; i < n_off; i++)
+		str_addf(&args, " --output '%s' --off", off[i]);
+	snprintf(script, sizeof script, "DISPLAY=:%d XAUTHORITY=%s/xauth xrandr %s",
+			 DISPLAY_NO, q, args.p ? args.p : "");
+	str_free(&args);
+	Str o = { 0 };
+	int r = -1;
+	ssh_capture(dest, script, &o, &r);
+	str_free(&o);
+}
+
+bool bare_up(const char *name)
+{
+	char dest[256];
+	bare_dest(name, dest, sizeof dest);
+	printf("%s, as %s\n", name, dest);
+	Str os = { 0 };
+	int rc = -1;
+	if (!ssh_capture(dest, "cat /etc/os-release", &os, &rc) || rc != 0) {
+		fprintf(stderr, "up: %s: cannot reach it\n", name);
+		return false;
+	}
+	const Distro *d = distro_of(os.p ? os.p : "");
+	str_free(&os);
+	char there[600], root[520];
+	if (!there_of(dest, there, sizeof there)) {
+		fprintf(stderr, "up: %s: no $HOME\n", name);
+		return false;
+	}
+	root_of(dest, root, sizeof root);
+	if (!x_cookie(dest, there)) {
+		fprintf(stderr, "up: %s: no cookie in %s/xauth\n", name, there);
+		return false;
+	}
+	const bool was = x_running(root);
+	if (!was) {
+		/* One server at a time, as bare_driver.py starts them: the
+		 * compositors that would hold the display are stopped first. */
+		/* One at a time: systemctl refuses the whole transaction when
+		 * any unit it names is not loaded, and stops none of them. */
+		char stop[400];
+		snprintf(stop, sizeof stop,
+				 "for u in %s %s; do systemctl stop $u 2>/dev/null; done; true",
+				 WESTON_UNIT, CAGE_UNIT);
+		Str o = { 0 };
+		int r = -1;
+		ssh_capture(root, stop, &o, &r);
+		str_free(&o);
+		if (!x_start(root, d->xorg, there))
+			return false;
+		bool up = false;
+		for (int i = 0; i < 100 && !up; i++) {
+			up = x_running(root);
+			if (!up)
+				sleep_s(0.2);
+		}
+		if (!up) {
+			Str log = { 0 };
+			char j[256];
+			snprintf(j, sizeof j, "journalctl -u %s -n 5 -o cat", XORG_UNIT);
+			ssh_capture(root, j, &log, &r);
+			fprintf(stderr, "up: Xorg opened no socket: %s\n",
+					log.p ? log.p : "no journal");
+			str_free(&log);
+			return false;
+		}
+	}
+	x_arrange(dest, there);
+	printf("  Xorg :%d on VT %d%s; a program there wants DISPLAY=:%d and\n"
+		   "  XAUTHORITY=%s/xauth\n",
+		   DISPLAY_NO, VT, was ? " (was up)" : "", DISPLAY_NO, there);
+	return true;
+}
+
+bool bare_down(const char *name)
+{
+	char dest[256];
+	bare_dest(name, dest, sizeof dest);
+	printf("%s, as %s\n", name, dest);
+	char there[600], root[520];
+	if (!there_of(dest, there, sizeof there)) {
+		fprintf(stderr, "down: %s: no $HOME\n", name);
+		return false;
+	}
+	root_of(dest, root, sizeof root);
+	/* One at a time: systemctl refuses the whole transaction when any unit
+	 * it names is not loaded, and stops none of them (measured, schenker,
+	 * 2026-11-29: --down left Xorg running on its VT). */
+	char script[1400];
+	snprintf(script, sizeof script,
+			 "for u in %s %s %s; do systemctl stop $u 2>/dev/null; done; true",
+			 XORG_UNIT, WESTON_UNIT, CAGE_UNIT);
+	Str o = { 0 };
+	int r = -1;
+	ssh_capture(root, script, &o, &r);
+	str_free(&o);
+	/* The VT that was in front given back, as bare_driver.py's vt_back():
+	 * a round's VT is a console nothing has written to. */
+	char q[700];
+	shq(q, sizeof q, there);
+	snprintf(script, sizeof script,
+			 "f=%s/vt-saved; v=$(cat $f 2>/dev/null); rm -f $f; case $v in "
+			 "tty[0-9]*) chvt \"${v#tty}\" ;; esac",
+			 q);
+	o = (Str){ 0 };
+	ssh_capture(root, script, &o, &r);
+	str_free(&o);
+	printf("  the servers stopped and the VT given back\n");
+	return true;
+}
+
 /* ---- setup -------------------------------------------------------------- */
 
 /* bare_driver.py's INSTALL: only what the machine has not got is asked for,
@@ -992,10 +1287,19 @@ bool bare_stage(const char *name, const char *variant, char *there, size_t n)
 		fprintf(stderr, "stage: %s: cannot make %s\n", name, dst);
 		return false;
 	}
-	char scp[3200];
+	/* The bridge too: a round there is reached through
+	 * `<dir>/fenestal-mcp <socket>`, the remote's stdio its own. */
+	char mcp[1300], dir[1200];
+	snprintf(dir, sizeof dir, "%s", exe);
+	char *slash = strrchr(dir, '/');
+	if (slash)
+		*slash = '\0';
+	snprintf(mcp, sizeof mcp, "%.1100s/fenestal-mcp", dir);
+	char scp[4800];
 	snprintf(scp, sizeof scp,
 			 "scp -q -o BatchMode=yes -o ConnectTimeout=5 '%.1200s' "
-			 "'%.500s:%.1200s/'", exe, dest, dst);
+			 "'%.1200s' '%.500s:%.1100s/'",
+			 exe, mcp, dest, dst);
 	const bool sent = sh_run(scp, &o, &rc) && rc == 0;
 	str_free(&o);
 	if (!sent) {

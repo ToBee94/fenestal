@@ -41,6 +41,15 @@ bool bare_status(const char *name);
 bool bare_stage(const char *name, const char *variant, char *there,
 				size_t n);
 
+/* The machine's X server started, if it is not (`--up`): the cookie made in
+ * its DRIVE_DIR, Xorg as a transient unit on the round's VT, and every output
+ * arranged, as bare_driver.py's x_up() does. False where it would not start,
+ * with what the unit said. */
+bool bare_up(const char *name);
+/* The servers stopped and the VT the first bring-up found given back
+ * (`--down`), as bare_driver.py's --down. */
+bool bare_down(const char *name);
+
 /* What the machine is owed before a round can drive it, done there as root
  * and as bare_driver.py --setup does it: the packages, the account's groups
  * and uinput, nouveau quieted and the kernel's messages off the VT in front,

@@ -830,9 +830,19 @@ long remote_start(const char *host, const char *dir,
 	if (strcmp(variant, "release") != 0)
 		str_adds(&cmd, "FNL_VK_VALIDATION=1 ");
 	/* The launcher's own words for the program: an LD_PRELOAD or an option a
-	 * checker wants there and not in this program. */
+	 * checker wants there and not in this program. A NAME=VALUE is written
+	 * as an assignment -- the name bare, the value quoted -- since quoting
+	 * the whole word makes the shell read it as a command's name, not as
+	 * the program's environment. */
 	for (int k = 0; k < n_pass; k++) {
-		shell_word(&cmd, pass[k]);
+		const char *eq = strchr(pass[k], '=');
+		if (eq && eq != pass[k]) {
+			str_add(&cmd, pass[k], (size_t)(eq - pass[k]));
+			str_addc(&cmd, '=');
+			shell_word(&cmd, eq + 1);
+		} else {
+			shell_word(&cmd, pass[k]);
+		}
 		str_addc(&cmd, ' ');
 	}
 	/* Standard input too, or the program holds the ssh channel's open and
