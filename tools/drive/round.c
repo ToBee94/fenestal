@@ -935,6 +935,30 @@ static const Ctl *gpu_row(const Ctl *c, int n, int index)
 	return NULL;
 }
 
+/* Whether the state's list is whole after a move: the row it marks current
+ * names the GPU it names in use. The list's current follows the device by a
+ * publish, and a request made in the gap names the GPU the library still
+ * believes it is on -- which fnl_request_gpu()'s guard refuses, the move
+ * silently not asked (seen under asan on schenker's X11, 2026-11-28: the
+ * state said Intel while the list's row 0, NVIDIA, was still current). */
+static bool landed_whole(Port *p)
+{
+	Str  v = { 0 };
+	State st;
+	state_read(&st, state_json());
+	if (!json_str_at(st.raw, "gpu", &v) || !v.p) {
+		str_free(&v);
+		return false;
+	}
+	Gpu      g[16];
+	const int n    = gpus_get(p, g, 16);
+	bool      same = false;
+	for (int i = 0; i < n && !same; i++)
+		same = g[i].current && !strcmp(g[i].name, v.p);
+	str_free(&v);
+	return same;
+}
+
 static void section_gpus(Port *p, const char *variant)
 {
 	section("gpus");
@@ -980,6 +1004,10 @@ static void section_gpus(Port *p, const char *variant)
 	}
 	check("the GPU box moves the window to the other GPU", moved,
 		  g[other].name);
+	/* The landing's publish, before the way back is asked (landed_whole). */
+	const double whole_end = now_s() + 5.0 * patience();
+	while (now_s() < whole_end && !landed_whole(p))
+		sleep_s(0.05);
 	/* Back by name: the list re-ranks as figures arrive, so an index read
 	 * before the move is another GPU after it, and the tool takes part of a
 	 * name anyway. */
