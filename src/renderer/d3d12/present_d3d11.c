@@ -55,6 +55,9 @@ struct D3dVia11 {
 	uint64_t              drawn_v, copied_v;
 	uint64_t              copied_at[D3D_BUFFERS];
 	ID3D11Texture2D      *tex[D3D_BUFFERS];
+	/* Whether the copy has said the back buffer is smaller than the frame:
+	 * once, not every frame. */
+	bool                  short_said;
 	UINT                  next;
 };
 
@@ -300,23 +303,26 @@ bool d3d_via11_copy(App *a, UINT img)
 										 &IID_ID3D11Texture2D,
 										 (void **)&back)))
 		return false;
-	/* The window's extent, held to the buffer it is copied into: a box
-	 * larger than that is refused, and a refused copy presented as a frame
-	 * is a stale picture with nothing said about it. */
-	const UINT cw = (UINT)a->extent.w < (UINT)g->buf_w ? (UINT)a->extent.w
-													   : (UINT)g->buf_w;
-	const UINT ch = (UINT)a->extent.h < (UINT)g->buf_h ? (UINT)a->extent.h
-													   : (UINT)g->buf_h;
+	/* The buffer's own size, and not the room's: CopySubresourceRegion
+	 * returns void, and a box past the buffer is dropped without a word. */
+	D3D11_TEXTURE2D_DESC bd;
+	ID3D11Texture2D_GetDesc(back, &bd);
+	const UINT cw = (UINT)a->extent.w < bd.Width ? (UINT)a->extent.w
+												 : bd.Width;
+	const UINT ch = (UINT)a->extent.h < bd.Height ? (UINT)a->extent.h
+												  : bd.Height;
+	const bool short_copy = cw != (UINT)a->extent.w || ch != (UINT)a->extent.h;
+	if (short_copy && !v->short_said)
+		fnl_log(FNL_LOG_WARN, "Direct3D 11 bridge: the back buffer is %ux%u, "
+							  "smaller than the %dx%d frame; the rest is not "
+							  "copied", bd.Width, bd.Height, a->extent.w,
+				a->extent.h);
+	v->short_said = short_copy;
 	const D3D11_BOX box = { 0, 0, 0, cw, ch, 1 };
-	const HRESULT hr = ID3D11DeviceContext4_CopySubresourceRegion(
+	ID3D11DeviceContext4_CopySubresourceRegion(
 		v->ctx, (ID3D11Resource *)back, 0, 0, 0, 0,
 		(ID3D11Resource *)v->tex[img], 0, &box);
 	ID3D11Texture2D_Release(back);
-	if (FAILED(hr)) {
-		fnl_log(FNL_LOG_WARN, "Direct3D 11 bridge: the copy was refused "
-							  "(0x%08lx)", (unsigned long)hr);
-		return false;
-	}
 	const uint64_t copied = ++v->copied_v;
 	ID3D11DeviceContext4_Signal(v->ctx, v->copied11, copied);
 	/* Sent now, not at the present: a frame that stops short of its

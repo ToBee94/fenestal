@@ -1405,6 +1405,9 @@ static void on_dpi_changed(App *a, HWND hwnd, WPARAM wp, LPARAM lp)
 		on_size(a, hwnd, IsZoomed(hwnd) ? SIZE_MAXIMIZED : SIZE_RESTORED);
 }
 
+/* Defined below, with the input method's table it reaches. */
+static void ime_cancel(App *a, HWND hwnd);
+
 /* WM_SETFOCUS and WM_KILLFOCUS. */
 static void on_focus(App *a, bool in)
 {
@@ -1418,18 +1421,8 @@ static void on_focus(App *a, bool in)
 	/* A composition does not survive it either: the context goes with the
 	 * focus, and a caller drawing the last preedit over an unfocused window
 	 * would draw something gone, as the other backends' leave clears it. */
-	if (!in) {
-		const HWND hwnd = a->backend_state->hwnd;
-		if (imm.get && hwnd) {
-			const HIMC c = imm.get(hwnd);
-			if (c) {
-				imm.notify(c, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-				imm.release(hwnd, c);
-			}
-		}
-		app_compose_set(a, NULL);
-		a->backend_state->ime_composing = false;
-	}
+	if (!in)
+		ime_cancel(a, a->backend_state->hwnd);
 	if (in)
 		seed_held_keys(a);
 	/* The confinement goes with the focus and the capture does not.
@@ -1515,6 +1508,21 @@ static struct {
 	ImmSetCompositionWindowFn place_composition;
 	ImmSetCandidateWindowFn place_candidates;
 } imm;
+
+/* The composition cancelled with the focus, and the caller's copy of it
+ * cleared. Here, below the table on_focus() cannot see. */
+static void ime_cancel(App *a, HWND hwnd)
+{
+	if (imm.get && hwnd) {
+		const HIMC c = imm.get(hwnd);
+		if (c) {
+			imm.notify(c, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+			imm.release(hwnd, c);
+		}
+	}
+	app_compose_set(a, NULL);
+	a->backend_state->ime_composing = false;
+}
 
 static bool imm_load(void)
 {

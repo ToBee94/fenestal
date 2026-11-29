@@ -2117,7 +2117,9 @@ static int round_one(const char *variant, const char *backend,
 		}
 		snprintf(g_sw_log, sizeof g_sw_log, "%s", remote_log_path);
 		snprintf(g_sw_local, sizeof g_sw_local, "%s", log_path);
-		char mcp_cmd[1100];
+		/* The sum of the pieces below, so that no one of them is cut: the
+		 * bridge's command is longer than the testbed's. */
+		char mcp_cmd[1200];
 		/* The bridge is the tree's program as the testbed is: a checker
 		 * one wants the runtime staged beside it in the loader path, as
 		 * remote_start() gives the testbed. */
