@@ -63,8 +63,13 @@ busy. `--pass NAME=VALUE` (repeated) is a word for the program alone -- a
 checker's `LD_PRELOAD` and `ASAN_OPTIONS`, which a launcher that set them
 around this one would have turn its own leaks into reports. `--ssh host --remote-dir dir` runs it on that
 machine (`<dir>/fenestal-testbed`, its port over `ssh host
-<dir>/fenestal-mcp <socket>`), and `--command` names the bridge itself for a
-window nothing here can connect to. Built in every tree, the Windows one
+<dir>/fenestal-mcp <socket>`), `--command` names the bridge itself for a
+window nothing here can connect to, and `--agent <host>` is a Windows
+desktop: the program is started there by its agent (tools/drive/
+windows_agent.ps1, the scheduled task a bare Windows needs because a
+program started from a service session has no window), its stderr comes
+back down a relayed port to the round's log, and the port is driven through
+the bridge over one held ssh. Built in every tree, the Windows one
 included, where it starts its own `.exe` (CreateProcess) and joins its
 Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces;
 on Windows itself, since wine's `ws2_32` has no `AF_UNIX` (error 10047) and

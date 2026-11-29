@@ -18,6 +18,9 @@
  *     --renderer <r>     FNL_RENDERER (vulkan)
  *     --testbed          the testbed, with --frame-times (the default)
  *     --dev <mode>       fenestal-dev in that mode instead
+ *     --agent <host>     a Windows desktop reached through its agent
+ *                        (tools/drive/windows_agent.ps1): the program is
+ *                        started on the desktop and driven through the port
  *     --socket-dir <d>   where the ports are (XDG_RUNTIME_DIR, TMPDIR, /tmp)
  *     --timeout <s>      how long a wait stretches (a checker's patience is
  *                        3x this; 5)
@@ -49,6 +52,8 @@
 #include <windows.h>
 #include <direct.h>
 #else
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -214,6 +219,10 @@ static Port *g_port; /* the window every section drives */
  * gives it: the window is moved there before any check, so a round runs on
  * the monitor it was asked for and not whichever the library opened on. */
 static const char *g_output;
+/* The Windows desktop a round is driven on through its agent (--agent), and
+ * whether a backend was named: the tree there has one of its own. */
+static const char *g_agent;
+static bool        g_backend_named;
 
 /* The NAME=VALUE words a launcher gave for the program alone (--pass): a
  * checker's LD_PRELOAD and options are the program's, and a launcher that set
@@ -1422,6 +1431,462 @@ static void ledger_record(const char *env, const char *variant, double secs,
 	fclose(f);
 }
 
+#if !defined(_WIN32)
+
+/* ---- a Windows desktop, through the agent on it ------------------------- */
+
+/* The agent `fenestal-agent` (tools/drive/windows_agent.ps1), which the
+ * laptop's user registers once and ssh only asks to run: a program started
+ * on the desktop, because one started from a service session has no window
+ * there. The agent dials back to a port of this machine's (ssh -R's), asks
+ * and answers a line at a time, and starts the program with its stderr down
+ * a second forwarded port, which a child here writes to the round's log --
+ * the port a program's window is then driven through. */
+
+#define AGENT_TASK "fenestal-agent"
+#define AGENT_PS "windows_agent.ps1"
+#define AGENT_DRIVE "C:\\fenestal\\drive"
+#define POWERSHELL                                                        \
+	"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+static int   g_agent_fd = -1; /* the agent's connection */
+static pid_t g_agent_ssh;     /* the master's ssh */
+static pid_t g_agent_relay;   /* the child copying the program's stderr */
+static char  g_agent_said[4096]; /* the last line the agent answered */
+static char  g_agent_ctl[600];
+
+/* A string quoted for a shell, as bare.c's has it. */
+static void shell_quote(char *out, size_t n, const char *s)
+{
+	size_t at = 0;
+	if (at + 1 < n)
+		out[at++] = '\'';
+	for (; *s && at + 1 < n; s++) {
+		if (*s == '\'') {
+			if (at + 4 >= n)
+				break;
+			memcpy(out + at, "'\\''", 4);
+			at += 4;
+		} else {
+			out[at++] = *s;
+		}
+	}
+	if (at + 1 < n)
+		out[at++] = '\'';
+	out[at] = '\0';
+}
+
+/* base64, the alphabet with its padding: what the agent's verbs take, name
+ * and command line alike. */
+static void b64_enc(const char *in, size_t n, char *out, size_t cap)
+{
+	static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+							"abcdefghijklmnopqrstuvwxyz0123456789+/";
+	size_t at = 0;
+	for (size_t i = 0; i < n && at + 5 < cap; i += 3) {
+		const unsigned a = (unsigned char)in[i];
+		const unsigned b = i + 1 < n ? (unsigned char)in[i + 1] : 0;
+		const unsigned c = i + 2 < n ? (unsigned char)in[i + 2] : 0;
+		const unsigned v = a << 16 | b << 8 | c;
+		out[at++]        = T[(v >> 18) & 63];
+		out[at++]        = T[(v >> 12) & 63];
+		out[at++]        = i + 1 < n ? T[(v >> 6) & 63] : '=';
+		out[at++]        = i + 2 < n ? T[v & 63] : '=';
+	}
+	out[at] = '\0';
+}
+
+/* A listening socket on the loopback, its port out. */
+static int listen_loop(unsigned short *port)
+{
+	const int fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0)
+		return -1;
+	int one = 1;
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+	struct sockaddr_in a;
+	memset(&a, 0, sizeof a);
+	a.sin_family      = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	a.sin_port        = 0;
+	if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0 ||
+		listen(fd, 1) != 0) {
+		close(fd);
+		return -1;
+	}
+	socklen_t al = sizeof a;
+	if (getsockname(fd, (struct sockaddr *)&a, &al) != 0) {
+		close(fd);
+		return -1;
+	}
+	*port = ntohs(a.sin_port);
+	return fd;
+}
+
+/* One line to the agent, and its answer: true where the answer begins "ok".
+ * The connection is a line at a time, as the agent reads it. */
+static bool agent_ask(const char *fmt, ...) MCP_PRINTF(1, 2);
+static bool agent_ask(const char *fmt, ...)
+{
+	char    line[2048];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof line - 2, fmt, ap);
+	va_end(ap);
+	/* A line a question: the newline is what the agent reads to. */
+	const size_t n   = strlen(line);
+	line[n]          = '\n';
+	line[n + 1]      = '\0';
+	size_t       off = 0;
+	while (off < n + 1) {
+		const ssize_t w = write(g_agent_fd, line + off, n + 1 - off);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			return false;
+		}
+		off += (size_t)w;
+	}
+	/* Asked and not answered is no answer: the agent may be gone. */
+	{
+		struct pollfd pf = { g_agent_fd, POLLIN, 0 };
+		if (poll(&pf, 1, 30000) <= 0) {
+			fprintf(stderr, "round: the agent did not answer '%s'\n", line);
+			return false;
+		}
+	}
+	char   got[4096];
+	size_t at = 0;
+	for (;;) {
+		if (at + 1 >= sizeof got)
+			return false;
+		const ssize_t r = read(g_agent_fd, got + at, 1);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0) {
+			fprintf(stderr, "round: the agent hung up on '%s'\n", line);
+			return false;
+		}
+		if (got[at] == '\n')
+			break;
+		at++;
+	}
+	got[at] = '\0';
+	snprintf(g_agent_said, sizeof g_agent_said, "%s", got);
+	if (strncmp(got, "ok", 2) != 0)
+		fprintf(stderr, "round: the agent said '%s' to '%s'\n", got, line);
+	return !strncmp(got, "ok", 2);
+}
+
+/* A command over the held connection, the laptop's shell reading it. */
+static bool agent_ssh(const char *host, const char *cmd, Str *out, int *rc)
+{
+	char q[1600], run[2600];
+	shell_quote(q, sizeof q, cmd);
+	snprintf(run, sizeof run, "ssh -o BatchMode=yes -S '%.500s' %.200s %s",
+			 g_agent_ctl, host, q);
+	return sh_run(run, out, rc);
+}
+
+/* The agent started and the program with it: the bridge's command into `cmd`,
+ * and the child copying the program's stderr into `relay` -- its end is the
+ * program's, which section_leaving waits on. False, the reason said, where a
+ * step fails. */
+static bool agent_start(const char *host, const char *variant,
+						const char *renderer, char *cmd, size_t cmdn,
+						pid_t *relay, const char *log_path)
+{
+	unsigned short port_a = 0, port_r = 0;
+	const int      fa     = listen_loop(&port_a);
+	const int      fr     = listen_loop(&port_r);
+	if (fa < 0 || fr < 0) {
+		fprintf(stderr, "round: no loopback port to listen on\n");
+		return false;
+	}
+	snprintf(g_agent_ctl, sizeof g_agent_ctl, "%s/fnl-agent-%ld", socket_dir(),
+			 (long)getpid());
+	char master[2400];
+	snprintf(master, sizeof master,
+			 "exec ssh -M -S '%.500s' -N -o BatchMode=yes "
+			 "-o ExitOnForwardFailure=yes -o ServerAliveInterval=15 "
+			 "-R 127.0.0.1:%u:127.0.0.1:%u -R 127.0.0.1:%u:127.0.0.1:%u "
+			 "%.500s",
+			 g_agent_ctl, port_a, port_a, port_r, port_r, host);
+	const pid_t ssh = fork();
+	if (ssh < 0) {
+		fprintf(stderr, "round: fork: %s\n", strerror(errno));
+		return false;
+	}
+	if (ssh == 0) {
+		char err[700];
+		snprintf(err, sizeof err, "%s.err", g_agent_ctl);
+		const int fd = open(err, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		if (fd >= 0) {
+			dup2(fd, 2);
+			close(fd);
+		}
+		static char sh_w[] = "sh", c_w[] = "-c";
+		char *argv[] = { sh_w, c_w, master, NULL };
+		execvp("sh", argv);
+		_exit(127);
+	}
+	g_agent_ssh = ssh;
+	char check[1200];
+	snprintf(check, sizeof check,
+			 "ssh -o BatchMode=yes -S '%s' -O check %.500s 2>/dev/null",
+			 g_agent_ctl, host);
+	bool up = false;
+	for (int i = 0; i < 150 && !up; i++) {
+		Str o = { 0 };
+		int r = -1;
+		up = sh_run(check, &o, &r) && r == 0;
+		str_free(&o);
+		if (!up)
+			sleep_s(0.1);
+	}
+	if (!up) {
+		char  err[700], said[400] = "";
+		snprintf(err, sizeof err, "%s.err", g_agent_ctl);
+		FILE *f = fopen(err, "r");
+		if (f) {
+			char line[400];
+			while (fgets(line, sizeof line, f))
+				snprintf(said, sizeof said, "%.380s", line);
+			fclose(f);
+		}
+		fprintf(stderr, "round: no ssh to %s%s%s\n", host, said[0] ? ": " : "",
+				said);
+		return false;
+	}
+	/* The task that puts the agent on the desktop, registered once by the
+	 * laptop's user; the agent and its launcher copied over every round,
+	 * the launcher naming this round's port. */
+	Str o = { 0 };
+	int rc = -1;
+	if (!agent_ssh(host, "schtasks /query /tn " AGENT_TASK, &o, &rc) || rc != 0) {
+		fprintf(stderr,
+				"round: no scheduled task %s on %s -- tools/drive/"
+				"native-windows.md registers one\n",
+				AGENT_TASK, host);
+		str_free(&o);
+		return false;
+	}
+	str_free(&o);
+	char self[1024], root[1024], agent[1200], script[2800];
+	if (!self_dir(self, sizeof self)) {
+		fprintf(stderr, "round: cannot find this program's directory\n");
+		return false;
+	}
+	snprintf(root, sizeof root, "%.1000s/../../..", self);
+	snprintf(agent, sizeof agent, "%s/tools/drive/%s", root, AGENT_PS);
+	FILE *probe = fopen(agent, "rb");
+	if (!probe) {
+		fprintf(stderr, "round: no %s\n", agent);
+		return false;
+	}
+	fclose(probe);
+	char tmp[] = "/tmp/fnl-agent-XXXXXX";
+	const int tfd = mkstemp(tmp);
+	if (tfd < 0)
+		return false;
+	FILE *lf = fdopen(tfd, "w");
+	if (!lf) {
+		close(tfd);
+		remove(tmp);
+		return false;
+	}
+	fprintf(lf,
+			"@start \"\" conhost.exe --headless \"%s\" -NoProfile "
+			"-ExecutionPolicy Bypass -File \"%s\\%s\" %u 127.0.0.1\r\n",
+			POWERSHELL, AGENT_DRIVE, AGENT_PS, (unsigned)port_a);
+	fclose(lf);
+	snprintf(script, sizeof script,
+			 "scp -q -o BatchMode=yes -o ControlPath='%.500s' '%.700s' "
+			 "'%.1000s' '%.500s:" AGENT_DRIVE "/'",
+			 g_agent_ctl, agent, tmp, host);
+	bool sent = sh_run(script, &o, &rc) && rc == 0;
+	if (sent) {
+		snprintf(script, sizeof script,
+				 "scp -q -o BatchMode=yes -o ControlPath='%.500s' '%.700s' "
+				 "'%.500s:" AGENT_DRIVE "/agent.cmd'",
+				 g_agent_ctl, tmp, host);
+		str_free(&o);
+		o    = (Str){ 0 };
+		sent = sh_run(script, &o, &rc) && rc == 0;
+	}
+	remove(tmp);
+	str_free(&o);
+	if (!sent) {
+		fprintf(stderr, "round: the agent was not copied to %s\n", host);
+		return false;
+	}
+	agent_ssh(host, "schtasks /end /tn " AGENT_TASK, &o, &rc);
+	str_free(&o);
+	o = (Str){ 0 };
+	const bool ran = agent_ssh(host, "schtasks /run /tn " AGENT_TASK, &o, &rc) &&
+					 rc == 0;
+	str_free(&o);
+	if (!ran) {
+		fprintf(stderr, "round: the task %s would not run on %s\n", AGENT_TASK,
+				host);
+		return false;
+	}
+	/* The agent dials back to this machine's loopback, the laptop's ssh -R
+	 * having forwarded the port. */
+	struct pollfd pf = { fa, POLLIN, 0 };
+	int           pr = 0;
+	const double  end_t = now_s() + 40.0;
+	do
+		pr = poll(&pf, 1, 200);
+	while (pr == 0 && now_s() < end_t);
+	if (pr <= 0) {
+		fprintf(stderr,
+				"round: the agent on %s never called back -- is its user "
+				"logged in to the desktop?\n",
+				host);
+		return false;
+	}
+	g_agent_fd = accept(fa, NULL, NULL);
+	close(fa);
+	if (sock_bad(g_agent_fd)) {
+		fprintf(stderr, "round: the agent's connection was not taken\n");
+		return false;
+	}
+	if (!agent_ask("hello"))
+		return false;
+	const bool checker = !strcmp(variant, "asan") || !strcmp(variant, "tsan") ||
+						 !strcmp(variant, "gc");
+	/* Nothing an earlier round left running. */
+	agent_ask("kill fenestal-testbed fenestal-dev");
+	/* The program, with the words a local start hands one: the port, the
+	 * renderer, the echo, the ranking off, and the layer where the tree is
+	 * a checker's. The backend is the tree's own there. */
+	char exe[600], exe_b[900], arg_b[64], wb[900];
+	snprintf(exe, sizeof exe, "%s\\fenestal-testbed.exe", AGENT_DRIVE);
+	b64_enc(exe, strlen(exe), exe_b, sizeof exe_b);
+	b64_enc("--frame-times", 13, arg_b, sizeof arg_b);
+	Str call = { 0 };
+	str_addf(&call, "run %u %s %s", (unsigned)port_r, exe_b, arg_b);
+	char  env_kv[256];
+	const char *base[5];
+	base[0] = "FNL_MCP=1";
+	snprintf(env_kv, sizeof env_kv, "FNL_RENDERER=%s", renderer);
+	base[1] = env_kv;
+	base[2] = "FNL_ECHO_EVENTS=1";
+	base[3] = "FNL_GPU_RANK=off";
+	base[4] = checker ? "FNL_VK_VALIDATION=1" : NULL;
+	for (int i = 0; i < 5; i++) {
+		if (!base[i])
+			continue;
+		b64_enc(base[i], strlen(base[i]), wb, sizeof wb);
+		str_addf(&call, " %s", wb);
+	}
+	for (int k = 0; k < g_n_pass; k++) {
+		b64_enc(g_pass[k], strlen(g_pass[k]), wb, sizeof wb);
+		str_addf(&call, " %s", wb);
+	}
+	/* The program's stderr comes down the second port, and the agent's own
+	 * start is what dials it: the relay is listening and answering before
+	 * `run` is asked, or the agent's Dial() would wait for a handshake this
+	 * side has not begun. The child copies what arrives to the log and ends
+	 * when the program does. */
+	*relay = fork();
+	if (*relay == 0) {
+		struct pollfd rp = { fr, POLLIN, 0 };
+		const int      fd = poll(&rp, 1, 30000) > 0
+								? accept(fr, NULL, NULL)
+								: -1;
+		const char ack = 6;
+		if (fd < 0 || write(fd, &ack, 1) != 1)
+			_exit(1);
+		FILE *out = fopen(log_path, "w");
+		if (!out)
+			_exit(1);
+		char buf[4096];
+		for (;;) {
+			const ssize_t n = read(fd, buf, sizeof buf);
+			if (n <= 0)
+				break;
+			fwrite(buf, 1, (size_t)n, out);
+			fflush(out);
+		}
+		fclose(out);
+		_exit(0);
+	}
+	close(fr);
+	sleep_s(0.1);
+	const bool started = agent_ask("%s", call.p ? call.p : "");
+	str_free(&call);
+	if (!started)
+		return false;
+	/* The pid the agent started, whose socket is named after it. */
+	long pid = -1;
+	if (sscanf(g_agent_said, "ok %ld", &pid) != 1 || pid <= 0) {
+		fprintf(stderr, "round: the agent named no program: '%s'\n",
+				g_agent_said);
+		return false;
+	}
+	char socktest[900];
+	snprintf(socktest, sizeof socktest,
+			 "if exist \"%%TEMP%%\\fenestal-%ld.sock\" echo up", pid);
+	bool live = false;
+	for (int i = 0; i < 300 && !live; i++) {
+		Str po = { 0 };
+		int pr2 = -1;
+		live    = agent_ssh(host, socktest, &po, &pr2) && pr2 == 0 && po.p &&
+				strstr(po.p, "up");
+		str_free(&po);
+		if (!live)
+			sleep_s(0.2);
+	}
+	if (!live) {
+		fprintf(stderr, "round: the program the agent started opened no "
+						"port\n");
+		return false;
+	}
+	/* The window's port through the bridge: no path named, the newest
+	 * socket, as tools/mcpbridge.c finds it -- the agent's `kill` has
+	 * left no older one behind. */
+	/* No quotes anywhere: this string is cut into words by words() as it
+	 * is, and cmd takes a quote as part of a name ("The filename, directory
+	 * name, or volume label syntax is incorrect"). Neither the control
+	 * socket's path nor the drive's has a space in it. */
+	snprintf(cmd, cmdn,
+			 "ssh -o BatchMode=yes -S %.400s %.200s %s\\fenestal-mcp "
+			 "%%TEMP%%\\fenestal-%ld.sock",
+			 g_agent_ctl, host, AGENT_DRIVE, pid);
+	return true;
+}
+
+/* The agent's connection and the master's ssh let go. */
+static void agent_stop(void)
+{
+	if (g_agent_fd >= 0) {
+		static const char q[] = "quit\n";
+		const ssize_t     w = write(g_agent_fd, q, sizeof q - 1);
+		(void)w;
+		close(g_agent_fd);
+		g_agent_fd = -1;
+	}
+	if (g_agent_ssh > 0) {
+		kill(g_agent_ssh, SIGTERM);
+		proc_wait(g_agent_ssh);
+		g_agent_ssh = 0;
+	}
+	if (g_agent_ctl[0]) {
+		char e[700];
+		remove(g_agent_ctl);
+		snprintf(e, sizeof e, "%s.err", g_agent_ctl);
+		remove(e);
+	}
+	if (g_agent_relay > 0) {
+		proc_wait(g_agent_relay);
+		g_agent_relay = 0;
+	}
+}
+
+#endif /* !_WIN32 */
+
 /* ---- one round ----------------------------------------------------------- */
 
 static int round_one(const char *variant, const char *backend,
@@ -1554,6 +2019,57 @@ static int round_one(const char *variant, const char *backend,
 		str_free(&p.buf);
 		return g_failed ? 1 : 0;
 	}
+
+#if !defined(_WIN32)
+	if (g_agent) {
+		/* The program started on the desktop by the agent, and driven
+		 * through the bridge over the same held connection. */
+		static char acmd[900];
+		Prog        pr;
+		memset(&pr, 0, sizeof pr);
+		if (!agent_start(g_agent, variant, renderer, acmd, sizeof acmd,
+						 &g_agent_relay, log_path)) {
+			agent_stop();
+			return 2;
+		}
+		/* The relay's end is the program's: section_leaving waits on it. */
+		pr.pid = g_agent_relay;
+		snprintf(pr.log_path, sizeof pr.log_path, "%s", log_path);
+		Port p;
+		memset(&p, 0, sizeof p);
+		char *argv_cmd[32];
+		words(acmd, argv_cmd, 31);
+		port_spawn(&p, argv_cmd);
+		if (!rpc(&p, "initialize",
+				 "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+				 "\"clientInfo\":{\"name\":\"round\",\"version\":\"1\"}}",
+				 NULL)) {
+			port_close(&p);
+			agent_stop();
+			fprintf(stderr, "round: the bridge to %s answered no "
+							"initialize\n",
+					g_agent);
+			return 2;
+		}
+		section_opening(&pr, &p, backend, variant);
+		section_keys(&p);
+		section_titlebar(&p);
+		section_window(&p);
+		section_pointer(&p);
+		section_capture(&p);
+		section_gpus(&p, variant);
+		section_output(&p, backend);
+		section_log(&p);
+		section_faults(&p, &pr, variant);
+		section_leaving(&pr, &p);
+		agent_stop();
+		port_close(&p);
+		str_free(&p.text);
+		str_free(&p.image);
+		str_free(&p.buf);
+		return g_failed ? 1 : 0;
+	}
+#endif /* !_WIN32 */
 
 	Prog pr;
 	memset(&pr, 0, sizeof pr);
@@ -1715,8 +2231,12 @@ int main(int argc, char **argv)
 		const char *a = argv[i];
 		if (!strcmp(a, "--variant") && i + 1 < argc)
 			variant = argv[++i];
-		else if (!strcmp(a, "--backend") && i + 1 < argc)
-			backend = argv[++i];
+		else if (!strcmp(a, "--backend") && i + 1 < argc) {
+			backend         = argv[++i];
+			g_backend_named = true;
+		}
+		else if (!strcmp(a, "--agent") && i + 1 < argc)
+			g_agent = argv[++i];
 		else if (!strcmp(a, "--renderer") && i + 1 < argc)
 			renderer = argv[++i];
 		else if (!strcmp(a, "--timeout") && i + 1 < argc)
@@ -1772,6 +2292,15 @@ int main(int argc, char **argv)
 		}
 	}
 	prog_argv[n_prog] = NULL;
+	/* A Windows tree names its own backend; --agent says so unless one was
+	 * named for it. */
+	if (g_agent && !g_backend_named)
+		backend = "none";
+#if defined(_WIN32)
+	if (g_agent)
+		DIE("--agent drives another machine's desktop from here; on a "
+			"Windows machine run round.exe on it");
+#endif
 
 	/* The program: --program's, or the testbed beside this one's tree --
 	 * build/<target>/<variant>/ is where both are built. */

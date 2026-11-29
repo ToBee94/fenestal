@@ -1790,9 +1790,12 @@ static System system_of(const char *dest)
 	str_free(&o);
 	if (s != SYS_UNKNOWN)
 		return s;
+	/* cmd is the shell there, and a `cmd /c` inside it comes back with the
+	 * ssh wrapper's own quote on it ("'ver\"' is not recognized"): the
+	 * variable cmd sets is asked instead. */
 	o = (Str){ 0 };
-	if (ssh_capture(dest, "cmd /c ver", &o, &rc) && rc == 0 && o.p &&
-		strstr(o.p, "Windows"))
+	if (ssh_capture(dest, "set OS", &o, &rc) && rc == 0 && o.p &&
+		strstr(o.p, "Windows_NT"))
 		s = SYS_WINDOWS;
 	str_free(&o);
 	return s;
@@ -1844,7 +1847,7 @@ static bool stage_other(const char *dest, System sys, const char *variant,
 		snprintf(mk, sizeof mk, "mkdir -p %s", dst);
 	else
 		snprintf(mk, sizeof mk,
-				 "cmd /c if not exist \"C:\\\\fenestal\\\\drive\" mkdir "
+				 "if not exist \"C:\\\\fenestal\\\\drive\" mkdir "
 				 "\"C:\\\\fenestal\\\\drive\"");
 	ssh_capture(dest, mk, &o, &rc);
 	str_free(&o);
