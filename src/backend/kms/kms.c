@@ -2252,11 +2252,16 @@ static bool input_read(App *a, KmsInput *d)
 		 * stamp. Only an event that hands something in takes one -- a
 		 * report's REL_X, REL_Y and ABS parts are overwritten by the next --
 		 * since each is a clock read. */
+		/* The window the input is delivered to, which is the focused one
+		 * and not necessarily the pump's (kms_focus()): the age is the
+		 * focused window's, as every other backend stamps the window it
+		 * hands the event to. */
 		if (e->type == EV_SYN || e->type == EV_KEY ||
 			(e->type == EV_REL &&
 			 (e->code == REL_WHEEL || e->code == REL_HWHEEL)))
-			loop_input_us(a, (uint64_t)e->input_event_sec * 1000000u +
-								 (uint64_t)e->input_event_usec);
+			loop_input_us(kms_focus(a),
+						  (uint64_t)e->input_event_sec * 1000000u +
+							  (uint64_t)e->input_event_usec);
 		if (e->type == EV_SYN) {
 			if (e->code == SYN_DROPPED) {
 				d->dropped = true;

@@ -779,19 +779,33 @@ class Bare:
                 ),
                 None,
             )
-            if at is None:
-                continue
-            idle = f[at + 1]
-            secs = (
-                0
-                if idle == "."
-                else float("inf")
-                if idle == "old"
-                else sum(
-                    int(v) * k
-                    for v, k in zip(idle.split(":"), (3600, 60), strict=False)
+            # A console login whose line does not parse is a hand this scan
+            # cannot rule out: it counts as busy, not as nobody.
+            if at is None or at + 1 >= len(f):
+                return (
+                    "%s is logged in on %s and its idle time could not be "
+                    "read -- FNL_DRIVE_BARE_BUSY=0 to drive it anyway"
+                    % (f[0], f[1])
                 )
-            )
+            idle = f[at + 1]
+            try:
+                secs = (
+                    0
+                    if idle == "."
+                    else float("inf")
+                    if idle == "old"
+                    else sum(
+                        int(v) * k
+                        for v, k in zip(idle.split(":"), (3600, 60),
+                                        strict=False)
+                    )
+                )
+            except ValueError:
+                return (
+                    "%s is logged in on %s and its idle time could not be "
+                    "read -- FNL_DRIVE_BARE_BUSY=0 to drive it anyway"
+                    % (f[0], f[1])
+                )
             if secs < BUSY:
                 return (
                     "%s is logged in on %s and was at it %s -- "
@@ -1674,15 +1688,18 @@ done""",
         on two checks the force never caused). For the same reason an event
         from before the write does not count: the kernel's timestamps are
         /proc/uptime's, and the write's reading is taken just after it."""
-        tmp = "/tmp/fenestal-uevent.$$"
+        # mktemp, not a name built from $$: this redirection is root's, and
+        # a predictable path in /tmp is one another local user can have
+        # made a symlink to first.
         cmd = (
-            "timeout %g udevadm monitor -k -s drm > %s 2>&1 & m=$!; "
+            "t=$(mktemp /tmp/fenestal-uevent.XXXXXX) || exit 1; "
+            "timeout %g udevadm monitor -k -s drm > \"$t\" 2>&1 & m=$!; "
             "sleep 0.5; for f in /sys/class/drm/card*-%s/status; do "
             "echo %s > $f; done; u=$(cut -d' ' -f1 /proc/uptime); "
             "sleep %g; kill $m 2>/dev/null; wait $m 2>/dev/null; "
-            "echo \"UPTIME $u\"; grep '^KERNEL\\[' %s; rm -f %s"
-            % (0.5 + wait + 2.0, tmp, self._connector(name),
-               shlex.quote(state), wait, tmp, tmp)
+            "echo \"UPTIME $u\"; grep '^KERNEL\\[' \"$t\"; rm -f \"$t\""
+            % (0.5 + wait + 2.0, self._connector(name),
+               shlex.quote(state), wait)
         )
         res = _ssh(as_root(self.dest), cmd, timeout=wait + 30)
         said = _text(res).strip().splitlines()

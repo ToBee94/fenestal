@@ -99,8 +99,16 @@ def check_map(problems):
 
 
 def check_so(path, nodes, owner, wildcard, problems):
-    out = subprocess.run(['readelf', '--dyn-syms', '--wide', path],
-                         capture_output=True, text=True, check=True).stdout
+    # GNU readelf, or the LLVM one: CMake's probe accepts either, so a host
+    # with binutils absent must not fail the check it enabled.
+    cmd = ['readelf', '--dyn-syms', '--wide', path]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             check=True).stdout
+    except FileNotFoundError:
+        cmd[0] = 'llvm-readelf'
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             check=True).stdout
     seen = 0
     for line in out.splitlines():
         f = line.split()

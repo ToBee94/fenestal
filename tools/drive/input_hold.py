@@ -219,7 +219,12 @@ class Hold:
 
 
 class NoHold(Hold):
-    pass
+    """Nothing to hold -- FNL_DRIVE_HOLD=0, or a round with no machine of
+    its own -- which is held: begin() says so, so a round is never refused
+    over a hold it did not ask for."""
+
+    def begin(self):
+        return True
 
 
 class SshHold(Hold):

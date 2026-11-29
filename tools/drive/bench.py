@@ -36,6 +36,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -448,6 +449,13 @@ def areas(text):
 
 
 def main():
+    # A kill or a closed terminal runs no `finally` by default: the program
+    # on the desk or the machine would outlive the sweep. Made an exit, so
+    # each measure's finally stops it.
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, lambda n, _f: sys.exit(128 + n))
     argv = sys.argv[1:]
     passed = []
     if "--" in argv:

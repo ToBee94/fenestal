@@ -237,8 +237,15 @@ def _save_token(tok):
     """Whether the token reached the disk."""
     tmp = TOKEN_FILE + ".new"
     try:
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(tmp, "w") as f:
+        # 0600 and O_EXCL, as wayland_driver's token: admission to the
+        # desktop, and not to be written through what another user left.
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
             json.dump({"restore_token": tok}, f)
         os.replace(tmp, TOKEN_FILE)
         return True

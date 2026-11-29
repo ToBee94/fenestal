@@ -1545,8 +1545,12 @@ static void imm_string(HIMC c, DWORD which, char *out, int out_n)
 {
 	WCHAR w[256];
 	const LONG got = imm.string(c, which, w, (DWORD)(sizeof w - sizeof *w));
-	const size_t n = got > 0 ? (size_t)got / sizeof *w : 0;
-	w[n]           = 0;
+	/* A buffer too small is answered with the size needed, not the size
+	 * copied: the count is held to what the buffer is. */
+	size_t n = got > 0 ? (size_t)got / sizeof *w : 0;
+	if (n >= sizeof w / sizeof *w)
+		n = sizeof w / sizeof *w - 1;
+	w[n] = 0;
 	if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, out_n, NULL, NULL))
 		out[0] = '\0';
 }

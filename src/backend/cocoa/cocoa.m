@@ -1917,8 +1917,16 @@ static void cocoa_close(App *a)
 			CFBridgingRelease(p->view);
 		if (p->layer)
 			CFBridgingRelease(p->layer);
-		if (p->window_delegate)
+		if (p->window_delegate) {
+			/* An owed fullscreen settle may be a run-loop turn away, and
+			 * the delegate it would run on must not reach an App whose
+			 * state is about to go (fsSettleLater()). */
+			FnlCocoaWindowDelegate *wd =
+				(__bridge FnlCocoaWindowDelegate *)p->window_delegate;
+			[NSObject cancelPreviousPerformRequestsWithTarget:wd];
+			wd->app = NULL;
 			CFBridgingRelease(p->window_delegate);
+		}
 	}
 	free(a->backend_state);
 	a->backend_state = NULL;

@@ -41,7 +41,8 @@ HEADERS = ('include/fenestal/fenestal.h', 'include/fenestal/fnl_vulkan.h',
 SOURCES = ('.c', '.m')
 SNIPPETS = 'examples'
 # Where a public function counts as called: every program the build makes.
-CALLERS = ('examples', 'testbed', 'demos', 'tools/drive/pace.c',
+CALLERS = ('examples', 'testbed', 'demos', 'tools/drive/dev.c',
+           'tools/drive/open.c', 'tools/drive/pace.c',
            'tools/drive/lifecycle.c', 'tools/headercheck.c')
 
 # Functions no program calls, and why that is acceptable.

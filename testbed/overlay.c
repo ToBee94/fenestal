@@ -87,6 +87,9 @@ static void reticle_set(double x, double y)
  * scene's clock, read from fnl_scene_motion() as the event drain passes. */
 static _Atomic float g_motion_x, g_motion_y;
 static _Atomic bool  g_motion;
+/* The window F8 last set the vector on: it is the window that has it in
+ * force, and another window's status line must not print it as its own. */
+static _Atomic(FnlApp *) g_motion_app;
 
 /* The scene's motion vector: F8 steps it up by MOTION_STEP and Shift with
  * F8 steps it back, clamped to [0, MOTION_MAX] -- so a run of presses with
@@ -388,11 +391,15 @@ static void draw_status(FnlApp *app, const FnlFrame *f)
 	 * off, since a caller setting one without the other is the mistake this
 	 * is meant to be seen in. */
 	char mo[64] = "";
-	if (fnl_antialias(app) == FNL_AA_TAAU)
+	if (fnl_antialias(app) == FNL_AA_TAAU) {
+		/* The vector is the window's that set it: another window has 0, 0
+		 * in force, and says so. */
+		const bool mine = atomic_load(&g_motion_app) == app;
 		snprintf(mo, sizeof mo, "Motion %g, %g%s",
-				 (double)atomic_load(&g_motion_x),
-				 (double)atomic_load(&g_motion_y),
+				 mine ? (double)atomic_load(&g_motion_x) : 0.0,
+				 mine ? (double)atomic_load(&g_motion_y) : 0.0,
 				 atomic_load(&g_motion) ? "" : "  (F2 for the jitter)");
+	}
 
 	snprintf(mode, sizeof mode, "%dx%d px   %s%s%s%s", f->area_w_px,
 			 f->area_h_px, scene, aa, mo, fnl_present_mode(app));
@@ -584,10 +591,12 @@ static void picture_draw(FnlApp *app)
 			return;
 		}
 	}
-	int w_pt, h_pt;
-	fnl_window_size_pt(app, &w_pt, &h_pt);
-	const int side = h_pt / 4 > 16 ? h_pt / 4 : 16;
-	fnl_overlay_image(app, w_pt * 6 / 10, (h_pt - side) / 2, side, side,
+	/* In the presentable rectangle, as every other panel is: the window's
+	 * own size would put it half the bar high and move it with the bar. */
+	int cx, cy, cw, ch;
+	fnl_content_rect_pt(app, &cx, &cy, &cw, &ch);
+	const int side = ch / 4 > 16 ? ch / 4 : 16;
+	fnl_overlay_image(app, cx + cw * 6 / 10, cy + (ch - side) / 2, side, side,
 					  p->img);
 }
 
@@ -860,6 +869,7 @@ void testbed_overlay_event(FnlApp *app, const FnlEvent *ev)
 			const float mx = atomic_load(&g_motion_x);
 			const float my = atomic_load(&g_motion_y);
 			fnl_set_scene_motion_px(app, mx, my);
+			atomic_store(&g_motion_app, app);
 			fprintf(stderr, "scene motion px: %g, %g\n", (double)mx,
 					(double)my);
 			fnl_invalidate(app);

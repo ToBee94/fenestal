@@ -4407,9 +4407,12 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
         hold = (
             b.input_hold() if input_hold.wanted() else input_hold.NoHold(b.NAME)
         )
-        if hold.EARLY:
-            hold.begin()
         try:
+            # A hold that could not be taken is not this environment's
+            # round: driving on, its keys would go to whatever has the
+            # machine's focus.
+            if hold.EARLY and not hold.begin():
+                raise B.Unavailable("the machine's input could not be held")
             b.start(
                 args.variant,
                 args=program_args,
@@ -4503,8 +4506,8 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                 ),
                 flush=True,
             )
-            if not hold.EARLY:
-                hold.begin()
+            if not hold.EARLY and not hold.begin():
+                raise RuntimeError("the machine's input could not be held")
             backend_check(r, b)
             renderer_check(r, b)
             # The layer is Vulkan's alone.
@@ -4577,8 +4580,10 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                 )
             else:
                 try:
-                    if hold2.EARLY:
-                        hold2.begin()
+                    if hold2.EARLY and not hold2.begin():
+                        raise B.Unavailable(
+                            "the machine's input could not be held"
+                        )
                     b.start(
                         args.variant,
                         args=tuple(program_args) + ("--second-window",),
@@ -4587,8 +4592,10 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                         else dict(env, **desk),
                     )
                     started2 = True
-                    if not hold2.EARLY:
-                        hold2.begin()
+                    if not hold2.EARLY and not hold2.begin():
+                        raise B.Unavailable(
+                            "the machine's input could not be held"
+                        )
                     two_window(b, r2)
                 except B.Unavailable as e:
                     # Not this environment's second program: a machine that

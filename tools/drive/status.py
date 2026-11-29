@@ -39,8 +39,14 @@ import sys
 import ledger
 
 # What every environment is owed, and pace.py's columns beside it: the
-# programs on this desk and the laptops.
-ROUNDS = ("stress",)
+# programs on this desk and the laptops. A round through the port (`round`,
+# tools/drive/round.c) is the same round as stress.py's and satisfies the
+# same row.
+ROUNDS = ("stress", "round")
+# The suffixes an environment's `@machine:<suffix>` name may carry that are
+# a kernel driver and not a GPU: a KMS round's, which the ledger keeps in
+# `driver`.
+GPU_DRIVERS = ("nouveau", "nvidia")
 PACED = ("win64-vulkan-native", "win64-d3d12-native", "macos-metal-native",
          "macos-vulkan-native", "x11-vulkan-bare",
          "wayland-vulkan-bare", "kms-vulkan-bare")
@@ -150,15 +156,26 @@ def main():
     # environment: a skip has no device, so it is the environment's.
     runs, skips, devices = {}, {}, {}
     for line in lines:
-        env = line.get("env", "?")
+        # The block is the place, as ledger.place() gives it: a line written
+        # from an environment's full `@machine:device` name -- round.c takes
+        # one -- belongs to the place and names the suffix as its device or
+        # driver.
+        raw = line.get("env", "?")
+        env = ledger.place(raw)
+        suffix = raw.partition(":")[2]
         if "skipped" in line and "cells" not in line:
             skips[env] = line
             continue
-        dev = (line.get("device", ""), line.get("driver", ""))
+        dev = line.get("device", "")
+        drv = line.get("driver", "")
+        if suffix and not drv and suffix in GPU_DRIVERS:
+            drv = suffix
+        elif suffix and not dev:
+            dev = suffix
         devices.setdefault(env, [])
-        if dev not in devices[env]:
-            devices[env].append(dev)
-        runs.setdefault((env, dev), {})[kind(line)] = line
+        if (dev, drv) not in devices[env]:
+            devices[env].append((dev, drv))
+        runs.setdefault((env, (dev, drv)), {})[kind(line)] = line
 
     ages = Ages()
     names = list(owed) + sorted(e for e in set(devices) | set(skips)
@@ -184,8 +201,12 @@ def main():
             # owed is the devices' to show, and only an environment that
             # has none shows it here.
             if env in owed and (dev or drv or len(slots) == 1):
-                for inst in ROUNDS + (("pace",) if paced else ()):
-                    rows.setdefault((inst, "release"), None)
+                # One owed row for the round, whichever instrument ran it;
+                # a place with neither is owed it under the sweep's name.
+                if not any((inst, "release") in rows for inst in ROUNDS):
+                    rows.setdefault(("stress", "release"), None)
+                if paced:
+                    rows.setdefault(("pace", "release"), None)
             out = []
             for (inst, how), line in sorted(
                     rows.items(), key=lambda kv: (kv[0][0], kv[0][1])):

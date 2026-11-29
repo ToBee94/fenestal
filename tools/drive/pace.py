@@ -106,6 +106,7 @@ sweep has the row; one given --rates has it with --border.
 import argparse
 import os
 import re
+import signal
 import subprocess
 from typing import cast
 import sys
@@ -127,6 +128,22 @@ DEFAULT_RATES = [0, 5, 15, 30, 45, 60, 250]
 # calibration outlasts a cell -- weston's five entries, 17.5 s -- is killed
 # before it keeps any, so every cell there is the ranking's.
 UNRANKED = {"FNL_GPU_RANK": "off"}
+
+# Why a column that has already started its program failed, as against why
+# this desk, machine or build cannot measure it at all. A sweep's exit
+# status is about the first, so a crash or a hang must not read as a skip.
+RUN_FAILED = (
+    "exit ",
+    "no exit in ",
+    "no drive count in ",
+    "frame lines ",
+    "no window from ",
+    "the program on ",
+)
+
+
+def failed_after_start(why) -> bool:
+    return isinstance(why, str) and why.startswith(RUN_FAILED)
 
 
 def measure(cls, variant, rate, seconds, settle, window, extra):
@@ -157,19 +174,26 @@ def measure(cls, variant, rate, seconds, settle, window, extra):
                                     LSAN_OPTIONS="suppressions=%s"
                                     % os.path.join(ROOT, "lsan.supp")))
 
-        # Both sleeps are the measurement and not waits: into the driven
-        # stretch, then the fixed window the CPU is sampled over.
-        time.sleep(settle + 1.0)
-        j0, t0 = cpu_jiffies(proc.pid), time.time()
-        time.sleep(window)
-        j1, t1 = cpu_jiffies(proc.pid), time.time()
         try:
-            rc = proc.wait(timeout=settle + seconds + 30)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-            return None, "no exit in %d s, see %s" % (
-                settle + seconds + 30, os.path.relpath(log_path, ROOT))
+            # Both sleeps are the measurement and not waits: into the driven
+            # stretch, then the fixed window the CPU is sampled over.
+            time.sleep(settle + 1.0)
+            j0, t0 = cpu_jiffies(proc.pid), time.time()
+            time.sleep(window)
+            j1, t1 = cpu_jiffies(proc.pid), time.time()
+            try:
+                rc = proc.wait(timeout=settle + seconds + 30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                return None, "no exit in %d s, see %s" % (
+                    settle + seconds + 30, os.path.relpath(log_path, ROOT))
+        finally:
+            # A kill or a closed terminal runs no finally of its own: the
+            # program goes with this one, not on into the next round.
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
     cpu = None
     if j0 is not None and j1 is not None and t1 > t0:
@@ -552,6 +576,13 @@ def measure_border(b, variant, seconds):
 
 
 def main():
+    # A kill or a closed terminal runs no `finally` by default: the program
+    # up on the desk or the machine would outlive the sweep. Made an exit,
+    # so each measure's finally stops it.
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, lambda n, _f: sys.exit(128 + n))
     ap = argparse.ArgumentParser(
         description="Frame pacing across every Fenestal environment that "
                     "runs here")
@@ -729,13 +760,25 @@ def main():
                       asked=b.gpu if b else places[target].partition(":")[2],
                       **ledger.bound(b), **ledger.wine(b), **what)
 
+    # A column whose program started and then failed -- exited, hung, said
+    # no rate -- is not a skip, and the sweep must not exit 0 for it: a
+    # crash and a machine that is not there are not the same answer.
+    failed = {
+        target: why
+        for target, why in {**skipped, **unheld}.items()
+        if failed_after_start(why)
+    }
     if skipped or unheld:
         print()
         for target, why in skipped.items():
-            print("%s: skipped -- %s" % (target, why))
+            if target not in failed:
+                print("%s: skipped -- %s" % (target, why))
         for target, why in unheld.items():
-            print("%s: no border row -- %s" % (target, why))
-    return 0
+            if target not in failed:
+                print("%s: no border row -- %s" % (target, why))
+        for target, why in failed.items():
+            print("%s: FAILED after it started -- %s" % (target, why))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

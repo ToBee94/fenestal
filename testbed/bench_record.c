@@ -701,6 +701,7 @@ void bench_result_free(BenchResult *r)
 	for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
 		bench_series_free(all[i]);
 	free(r->log);
-	r->log = NULL;
+	r->log     = NULL;
 	r->log_len = 0;
+	r->log_cap = 0;
 }

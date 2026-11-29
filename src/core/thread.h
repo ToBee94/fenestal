@@ -97,6 +97,11 @@ static inline bool fnl_cond_wait_for(FnlCond *c, FnlMutex *m, double seconds)
 {
 	if (!(seconds > 0.0))
 		seconds = 0.0;
+	/* Bounded above as well: a caller's period can be an infinity
+	 * (FNL_MAX_FPS below 1e-308 is one), and the casts below take only
+	 * values in the integer range. */
+	if (seconds > 3600.0)
+		seconds = 3600.0;
 	HANDLE h[2] = { c->wake, c->timer };
 	DWORD  n = 1;
 	DWORD  ms = (DWORD)(seconds * 1e3 + 0.5);
@@ -275,6 +280,10 @@ static inline bool fnl_cond_wait_for(FnlCond *c, FnlMutex *m, double seconds)
 {
 	if (!(seconds > 0.0))
 		seconds = 0.0;
+	/* Bounded above: a caller's period can be an infinity, and the casts
+	 * below take only values in the integer range. */
+	if (seconds > 3600.0)
+		seconds = 3600.0;
 	const struct timespec rel = {
 		.tv_sec  = (time_t)seconds,
 		.tv_nsec = (long)((seconds - (double)(time_t)seconds) * 1e9),
@@ -302,6 +311,10 @@ static inline bool fnl_cond_wait_for(FnlCond *c, FnlMutex *m, double seconds)
 {
 	if (!(seconds > 0.0))
 		seconds = 0.0;
+	/* Bounded above: a caller's period can be an infinity, and the casts
+	 * below take only values in the integer range. */
+	if (seconds > 3600.0)
+		seconds = 3600.0;
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 

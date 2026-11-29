@@ -206,9 +206,13 @@ int main(void)
 	/* Its own lines are the output, so the library's INFO ones are dropped. */
 	fnl_set_log_level(FNL_LOG_WARN);
 	const char *want = getenv("FNL_QUIT_KEY");
-	State s          = {
-		0, 0, 0, 0.0, "", "", fnl_key_from_name(want && want[0] ? want : "q"), 0
-	};
+	/* A name the key table does not know parses to FNL_KEY_UNKNOWN, which
+	 * every unnamed media or extra key also is: quitting on it would make a
+	 * typo quit on any odd key, so the default stands instead. */
+	FnlKey quit = fnl_key_from_name(want && want[0] ? want : "q");
+	if (quit == FNL_KEY_UNKNOWN)
+		quit = FNL_KEY_Q;
+	State s = { 0, 0, 0, 0.0, "", "", quit, 0 };
 	struct Ticker t = { app, &s, 1 };
 #ifdef _WIN32
 	HANDLE th         = CreateThread(NULL, 0, ticker_thread, &t, 0, NULL);

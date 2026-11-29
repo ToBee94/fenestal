@@ -440,6 +440,15 @@ void fnl_set_scene_motion_px(FnlApp *app, float dx_px, float dy_px)
 	if (!a)
 		return;
 
+	/* A figure that is not finite is no motion: it is compared with `==` in
+	 * the draw state (a NaN pair would never compare equal, and the window
+	 * would never come to rest), and the TAAU resolve would reproject by
+	 * it. The caller's own arithmetic is where a division by zero comes
+	 * from, so it is turned aside here and not downstream. */
+	if (!isfinite(dx_px))
+		dx_px = 0.0f;
+	if (!isfinite(dy_px))
+		dy_px = 0.0f;
 	/* Under the lock and as a pair, for the reason fnl_set_scene_size_px()
 	 * gives: the two halves of a vector have to cross to the render thread
 	 * together, and a reprojection pointed by half of one is worse than none.

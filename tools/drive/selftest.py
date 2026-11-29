@@ -28,6 +28,7 @@
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -82,14 +83,19 @@ def run(target, backend, renderer, variant, test):
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, env=env)
     try:
-        _, err = proc.communicate(timeout=6)
-    except subprocess.TimeoutExpired:
-        proc.terminate()
         try:
-            _, err = proc.communicate(timeout=10)
+            _, err = proc.communicate(timeout=6)
         except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                _, err = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                _, err = proc.communicate()
+    finally:
+        if proc.poll() is None:
             proc.kill()
-            _, err = proc.communicate()
+            proc.wait()
     log = err.decode('utf-8', 'replace')
     want = EXPECT[test]
     if target.startswith('win64') and test == 'ubsan':
@@ -111,6 +117,12 @@ def wine_settle():
 
 
 def main():
+    # A kill or a closed terminal runs no `finally` by default: a probe
+    # program would outlive the test. Made an exit, so run()'s own end runs.
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, lambda n, _f: sys.exit(128 + n))
     failed = 0
     for target, backend, renderer, variant, tests in TREES:
         for test in tests:

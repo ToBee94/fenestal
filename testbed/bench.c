@@ -273,12 +273,22 @@ static void bench_log(void *ud, FnlLogLevel lvl, const char *msg)
 		const size_t len =
 			(size_t)n < sizeof line ? (size_t)n : sizeof line - 1;
 		if (r->log_len + len < LOG_KEEP_MAX) {
-			char *p = realloc(r->log, r->log_len + len + 1);
-			if (p) {
-				memcpy(p + r->log_len, line, len);
+			/* Grown geometrically: a line at a time to exactly its length
+			 * is a realloc, and a copy, per log line of the run. */
+			if (r->log_len + len + 1 > r->log_cap) {
+				size_t cap = r->log_cap ? r->log_cap : 256;
+				while (cap < r->log_len + len + 1)
+					cap *= 2;
+				char *p = realloc(r->log, cap);
+				if (p) {
+					r->log     = p;
+					r->log_cap = cap;
+				}
+			}
+			if (r->log_len + len + 1 <= r->log_cap) {
+				memcpy(r->log + r->log_len, line, len);
 				r->log_len += len;
-				p[r->log_len] = '\0';
-				r->log = p;
+				r->log[r->log_len] = '\0';
 			}
 		}
 	}
@@ -602,6 +612,20 @@ static void run_event(FnlApp *app, const FnlEvent *ev, int ph, uint64_t frame)
 		if (counting)
 			invalid("the window moved to another GPU");
 		break;
+	/* A hand on the titlebar's own controls changes what the scene is
+	 * sampled or scaled at under the measure, as a resize does. */
+	case FNL_EVENT_ANTIALIAS:
+		if (counting)
+			invalid("the antialiasing mode changed");
+		break;
+	case FNL_EVENT_SCENE_SIZE:
+		if (counting)
+			invalid("the scene's resolution changed");
+		break;
+	case FNL_EVENT_COLOR:
+		if (counting)
+			invalid("the output's colour changed");
+		break;
 	case FNL_EVENT_LOST: invalid("events were lost"); break;
 	default: break;
 	}
@@ -837,9 +861,12 @@ static void env_for_run(const BenchConfig *c)
 	else
 		set_env("FNL_RENDERER", bench_opt_enum_name(c, OPT_RENDERER));
 	/* The library's default is vsync off and capped; a row measures one or
-	 * the other, and an unsynced one is flat out. */
+	 * the other, and an unsynced one is flat out. The row's word is the
+	 * one that counts: an FNL_VSYNC in the environment belongs to whatever
+	 * started this process, and a row that says synced under it would
+	 * present unsynchronised and say otherwise. */
 	const bool vsynced = bench_opt_bool(c, OPT_VSYNC);
-	set_env("FNL_VSYNC", vsynced ? (g_env.vsync ? g_env.vsync : "1") : "0");
+	set_env("FNL_VSYNC", vsynced ? "1" : "0");
 	set_env("FNL_MAX_FPS", vsynced ? g_env.maxfps : "0");
 	/* The tuning fixtures the descriptor no longer carries, set or cleared
 	 * for every run since one process makes several. */
@@ -891,13 +918,31 @@ static FnlAntialias antialias_of(int aa)
  * does nothing, so one option may be passed to every run of a sweep. */
 static void request_mode(FnlApp *app, const char *text)
 {
-	int w = 0, h = 0;
-	double hz = 0.0;
-	if (sscanf(text, "%dx%d@%lf", &w, &h, &hz) < 2 || w <= 0 || h <= 0) {
+	/* Parsed by hand and bounded: sscanf's %d and a double-to-unsigned cast
+	 * are undefined for the values a hand at the panel can type. */
+	char *end = NULL;
+	const long w = strtol(text, &end, 10);
+	if (end == text || (*end != 'x' && *end != 'X')) {
 		fprintf(stderr, "bench: mode %s is not WxH or WxH@Hz\n", text);
 		return;
 	}
-	FnlMode m = { w, h, hz > 0.0 ? (unsigned)(hz * 1000.0 + 0.5) : 0 };
+	const long h = strtol(end + 1, &end, 10);
+	double hz = 0.0;
+	if (*end == '@') {
+		hz = strtod(end + 1, &end);
+		/* NaN fails the first test, as it should. */
+		if (!(hz >= 0.0 && hz <= 1000.0)) {
+			fprintf(stderr, "bench: mode %s has no refresh that Hz can be\n",
+					text);
+			return;
+		}
+	}
+	if (*end || w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+		fprintf(stderr, "bench: mode %s is not WxH or WxH@Hz\n", text);
+		return;
+	}
+	FnlMode m = { (int)w, (int)h,
+				  hz > 0.0 ? (unsigned)(hz * 1000.0 + 0.5) : 0 };
 
 	if (m.refresh_mhz == 0) {
 		FnlMode got;
@@ -1094,6 +1139,9 @@ static bool run_once(const FnlInitDesc *base, const FnlCallbacks *scene,
 							  strstr(pm, "interval 0");
 		if (!vsync && !says_off)
 			note("vsync was asked off and the present mode is still "
+				 "synchronised");
+		else if (vsync && says_off)
+			note("vsync was asked on and the present mode is not "
 				 "synchronised");
 	}
 	return true;

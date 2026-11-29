@@ -32,16 +32,13 @@
 
 /* Taller than the library's bar, visibly, to show that the geometry follows. */
 #define BAR_H        44
-/* The width below which the button strip would be drawn over the title. Handed
- * to fnl_titlebar_custom() as the window's floor, because the library cannot
- * measure a bar it does not draw. */
-#define BAR_MIN_W    260
 
 #define BTN_W        34
 #define BTN_H        24
 #define BTN_GAP       4
 #define BTN_MARGIN    8
 #define TITLE_X      16
+#define TITLE_TEXT   "fenestal-testbed \xe2\x80\x94 custom bar"
 
 static const FnlColor COL_BAR_ON   = { 0.10f, 0.11f, 0.16f, 1.0f };
 static const FnlColor COL_BAR_OFF  = { 0.08f, 0.08f, 0.10f, 1.0f };
@@ -55,16 +52,28 @@ static const FnlColor COL_CLOSE    = { 0.80f, 0.25f, 0.25f, 1.0f };
  * the draw and the hit test index the same list. */
 enum { BTN_CLOSE, BTN_MAX, BTN_MIN, BTN_FULL, BTN_COUNT };
 
-/* Which button the pointer is over, or -1. Written by whichever window's
- * drain saw the motion and read by every window's draw: atomic, since two
- * render threads are looking at it. */
+/* Which button the pointer is over, and the window it is over in: a window
+ * that did not see the motion has nothing hovered, so the pair is read
+ * together and a second window cannot light the first's button. Atomic,
+ * since two render threads are looking at it. */
+static _Atomic(FnlApp *) hovered_app;
 static _Atomic int hovered = -1;
 static bool        enabled = false; /* --custom-titlebar was passed */
 
 void testbed_titlebar_custom_enable(void) { enabled = true; }
 bool testbed_titlebar_custom_enabled(void) { return enabled; }
 int  testbed_titlebar_custom_height(void) { return BAR_H; }
-int  testbed_titlebar_custom_min_width(void) { return BAR_MIN_W; }
+/* The width below which the button strip would be drawn over the title: the
+ * title's own width plus the strip, measured rather than guessed. Handed to
+ * fnl_titlebar_custom() as the window's floor, because the library cannot
+ * measure a bar it does not draw; asked after fnl_init(), which loads the
+ * glyph table the measure needs. */
+int testbed_titlebar_custom_min_width(void)
+{
+	const int strip = BTN_MARGIN + BTN_COUNT * BTN_W +
+					  (BTN_COUNT - 1) * BTN_GAP;
+	return TITLE_X + fnl_text_width(TITLE_TEXT, FNL_TEXT_UI) + BTN_GAP + strip;
+}
 
 /* Where button `i` sits, in window points, right to left from the window's
  * right edge. A pure function of the window width, so the draw and the hit
@@ -80,7 +89,7 @@ static bool button_rect(int win_w, int i, int *x, int *y, int *w, int *h)
 	/* All four or none. One at a time, the leftmost would go first and close
 	 * (i == 0, against the right edge) last, which would serve; but a bar
 	 * whose buttons come and go with its width is one more state to draw
-	 * and claim, for a case BAR_MIN_W keeps hard to reach. */
+	 * and claim, for a case the floor below keeps hard to reach. */
 	if (win_w - strip <= TITLE_X)
 		return false;
 
@@ -140,11 +149,13 @@ void testbed_titlebar_custom_draw(FnlApp *app, const FnlFrame *f)
 	fnl_overlay_rect(app, 0, 0, win_w, BAR_H, bg);
 	fnl_overlay_rect(app, 0, 0, 3, BAR_H, COL_ACCENT);
 
+	const int lit =
+		atomic_load(&hovered_app) == app ? atomic_load(&hovered) : -1;
 	for (int i = 0; i < BTN_COUNT; i++) {
 		int bx, by, bw, bh;
 		if (!button_rect(win_w, i, &bx, &by, &bw, &bh))
 			continue;
-		if (i == atomic_load(&hovered))
+		if (i == lit)
 			fnl_overlay_rect(app, bx, by, bw, bh,
 							 i == BTN_CLOSE ? COL_CLOSE : COL_HOVER);
 		/* Claimed beside the rectangle it was drawn at, so the two cannot
@@ -154,8 +165,7 @@ void testbed_titlebar_custom_draw(FnlApp *app, const FnlFrame *f)
 	}
 
 	fnl_overlay_text(app, TITLE_X, (BAR_H - fnl_text_height(FNL_TEXT_UI)) / 2,
-					 FNL_TEXT_UI, text,
-					 "fenestal-testbed \xe2\x80\x94 custom bar");
+					 FNL_TEXT_UI, text, TITLE_TEXT);
 
 	for (int i = 0; i < BTN_COUNT; i++) {
 		int bx, by, bw, bh;
@@ -191,7 +201,8 @@ void testbed_titlebar_custom_event(FnlApp *app, const FnlEvent *ev)
 	 * state: the button that asked for fullscreen was under the pointer, and
 	 * the hand it set would otherwise sit over the whole scene. */
 	if (fnl_is_fullscreen(app)) {
-		if (atomic_load(&hovered) >= 0) {
+		if (atomic_load(&hovered_app) == app &&
+			atomic_load(&hovered) >= 0) {
 			atomic_store(&hovered, -1);
 			fnl_set_cursor(app, FNL_CURSOR_DEFAULT);
 		}
@@ -200,7 +211,11 @@ void testbed_titlebar_custom_event(FnlApp *app, const FnlEvent *ev)
 
 	if (ev->type == FNL_EVENT_MOTION) {
 		const int now = button_at(app, ev->motion.x, ev->motion.y);
-		const int was = atomic_exchange(&hovered, now);
+		const int was = atomic_load(&hovered_app) == app
+							? atomic_load(&hovered)
+							: -1;
+		atomic_store(&hovered, now);
+		atomic_store(&hovered_app, app);
 		/* The library cannot see that this changed, so without the
 		 * invalidate the frame would not re-record and the highlight would
 		 * not appear. */

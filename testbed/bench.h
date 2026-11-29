@@ -316,6 +316,7 @@ typedef struct {
 	/* the library's log while the window was open */
 	char  *log;
 	size_t log_len;
+	size_t log_cap;   /* what `log` has room for, grown geometrically */
 } BenchResult;
 
 #define BENCH_LFRAME_COLUMNS 12  /* see bench_record.c's LFRAME_NAMES */

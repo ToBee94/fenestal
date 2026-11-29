@@ -239,31 +239,49 @@ class Native(Desk):
         self.srv.bind(("127.0.0.1", 0))
         self.srv.listen(1)
         self.port = self.srv.getsockname()[1]
-        self.relay_port = _free_port()
-        fwd = []
-        for p in (self.port, self.relay_port):
-            fwd += ["-R", "127.0.0.1:%d:127.0.0.1:%d" % (p, p)]
         # To a file and not a pipe: nobody reads it unless the connection
         # fails, and ssh has warnings of its own to fill a pipe with.
         self.said = os.path.join(self.dir, "ssh.err")
-        with open(self.said, "w") as err:
-            self.link = subprocess.Popen(
-                ["ssh", "-M", "-S", self.ctl, "-N"] + SSH_OPTS
-                + ["-o", "ExitOnForwardFailure=yes",
-                   "-o", "ServerAliveInterval=15"] + fwd + [self.host],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=err)
+        # The relay's port is chosen here and bound on the machine: one
+        # something there already holds is ssh refusing the forward, which
+        # is not the laptop being off. Tried afresh, as bare_driver's
+        # forward is.
+        for attempt in range(3):
+            self.relay_port = _free_port()
+            fwd = []
+            for p in (self.port, self.relay_port):
+                fwd += ["-R", "127.0.0.1:%d:127.0.0.1:%d" % (p, p)]
+            with open(self.said, "w") as err:
+                self.link = subprocess.Popen(
+                    ["ssh", "-M", "-S", self.ctl, "-N"] + SSH_OPTS
+                    + ["-o", "ExitOnForwardFailure=yes",
+                       "-o", "ServerAliveInterval=15"] + fwd + [self.host],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=err)
+            if self._await_link():
+                return
+            said = self._ssh_said().lower()
+            if attempt < 2 and (
+                    "forward" in said or "bind" in said
+                    or "address already in use" in said):
+                continue
+            raise Unreachable("no ssh to %r: %s"
+                              % (self.host, self._ssh_said()))
+        raise Unreachable("ssh to %r did not come up" % self.host)
+
+    def _await_link(self):
+        """Whether the master came up with its forwards; False where ssh
+        exited instead (its own words are in the error file)."""
         # Until the master answers on its socket, which it opens after it
         # has asked for the forwards: a command sent through it then is
         # behind them on the wire, and finds the ports there.
         end = time.time() + 15.0
         while time.time() < end:
             if self.link.poll() is not None:
-                raise Unreachable("no ssh to %r: %s"
-                                  % (self.host, self._ssh_said()))
+                return False
             if os.path.exists(self.ctl) and ssh_control(
                     self.ctl, "check", self.host):
-                return
+                return True
             time.sleep(0.05)        # poll: the handshake is a round trip
         raise Unreachable("ssh to %r did not come up" % self.host)
 

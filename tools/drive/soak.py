@@ -29,6 +29,7 @@
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -57,6 +58,12 @@ def rss_kib(pid):
 
 
 def main():
+    # A kill or a closed terminal runs no `finally` by default: the program
+    # would soak on past the run. Made an exit, so its own end runs.
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            signal.signal(sig, lambda n, _f: sys.exit(128 + n))
     ap = argparse.ArgumentParser()
     ap.add_argument('target', nargs='?', default='x11-vulkan')
     ap.add_argument('--variant', default='release')
@@ -97,29 +104,35 @@ def main():
                                           str(int(seconds) + 5)],
                                 stdout=out, stderr=subprocess.STDOUT,
                                 env=env)
-        start = time.time()
-        base = None
-        samples = []
-        while proc.poll() is None and time.time() - start < seconds:
-            time.sleep(10.0)
-            try:
-                kib = rss_kib(proc.pid)
-            except OSError:
-                break
-            t = (time.time() - start) / 60.0
-            samples.append((t, kib))
-            if base is None and t >= args.warmup:
-                base = kib
-            print('%6.1f min  %8d KiB%s' % (
-                t, kib, '' if not base else
-                '  %+.1f%%' % (100.0 * (kib - base) / base)), flush=True)
-        if proc.poll() is None:
-            proc.terminate()
         try:
-            proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            start = time.time()
+            base = None
+            samples = []
+            while proc.poll() is None and time.time() - start < seconds:
+                time.sleep(10.0)
+                try:
+                    kib = rss_kib(proc.pid)
+                except OSError:
+                    break
+                t = (time.time() - start) / 60.0
+                samples.append((t, kib))
+                if base is None and t >= args.warmup:
+                    base = kib
+                print('%6.1f min  %8d KiB%s' % (
+                    t, kib, '' if not base else
+                    '  %+.1f%%' % (100.0 * (kib - base) / base)),
+                    flush=True)
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
     with open(log, errors='replace') as fh:
         text = fh.read()

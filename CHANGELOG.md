@@ -28,6 +28,15 @@ experimental in the header: no panel has shown it yet.
   and Wayland do, and reads its buttons back after a dropped input report or
   a device that went: a press whose release the kernel lost is released
   rather than held for good.
+- **KMS stamps input latency on the focused window**, not on the window its
+  pump happens to run, as the other backends do.
+- **A scene-motion vector that is not finite is taken as zero.**
+  `fnl_set_scene_motion_px()` now stores 0 for a NaN or infinite component:
+  compared with `==` in the draw state, either kept the window from ever
+  coming to rest, and the TAAU resolve reprojected by it.
+- **A Cocoa window closed with a fullscreen toggle still owed** no longer
+  leaves the run loop a delegate to call on freed state: the pending settle
+  is cancelled with the window.
 - **X11: a window opened with `positioned` is placed from the primary
   output's corner**, as the header says, and told to the window manager as the
   user's choice (`USPosition`), so it is kept; before, the root's origin was

@@ -21,7 +21,12 @@
 # same cross compiles `./build.sh` runs there: linux, linux-arm64, win64,
 # win64-msvc (clang-cl against the MSVC CRT and SDK tools/msvc_sdk.py
 # fetches) and freebsd (clang-21 and lld against tools/freebsd_sysroot.py's
-# sysroot). The fetched halves are cached, keyed on their pins. Linux runs
+# sysroot). The fetched halves are cached, keyed on their pins. Because
+# every Windows tree here is cross-compiled, the abidump that compares a
+# tree's ABI layouts against its baseline runs only in a native build: the
+# Direct3D 12 layout baselines (tools/abi/fenestal-1-d3d12*.abi) are not
+# compared by CI, and a native win64-msvc build on Windows is what checks
+# them. Linux runs
 # in Ubuntu 26.04, the release the tree is developed on, so gcc's warnings
 # are the ones a developer sees. Only the macOS tree needs a runner that is
 # not Linux: Apple's SDK is licensed to Apple's machines, so it is never

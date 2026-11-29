@@ -1575,10 +1575,14 @@ void renderer_swap(App *a)
 	FnlResult rc;
 	/* The GPUs listed again, the others first: after a move to another
 	 * kernel driver, and after a GPU came or went (app_gpu_hotplug()). */
-	const bool relist     = a->gpu_driver_moved || a->gpu_hotplug_relist;
-	a->gpu_hotplug_relist = false;
-	if (!stayed && relist)
+	const bool relist = a->gpu_driver_moved || a->gpu_hotplug_relist;
+	/* Owed until it is done: a swap that stayed drops nothing, so the next
+	 * one -- the move tried again, or the next successful swap -- relists
+	 * what this turn could not. */
+	if (!stayed && relist) {
+		a->gpu_hotplug_relist = false;
 		gpu_relist_landing(a, to);
+	}
 	if (stayed)
 		rc = fnl_fail(FNL_ERR_NO_DEVICE, "the GPU did not move");
 	else if (FNL_FAULT("renderer-move-refused"))
@@ -1723,6 +1727,17 @@ static bool gpu_in_use_soft(App *a)
 	return soft;
 }
 
+/* One listing at a time in the process: every window starts a lister after
+ * its first frame (app_gpu_list_start()), and a Vulkan listing makes an
+ * instance of its own and loads the process-wide entry table beside it
+ * (vk_load.c), which a second listing in flight would reload under the
+ * first. The lists are per window; only the listing is serialised. Static,
+ * so it outlives every window and needs no init or destroy. Taken by the
+ * lister (app_gpu_list_others()) and by the render thread's own relist
+ * (gpu_list_early()), which runs when a GPU came or went or a driver
+ * move landed. */
+static FnlMutex gpu_list_serial = FNL_MUTEX_STATIC;
+
 /* What `r` lists: what it listed before the one drawing was built where it
  * was (gpu_list_early()), or listed now -- timed and said where `timed`,
  * since listing loads that renderer's driver: what deciding among
@@ -1761,6 +1776,10 @@ static void gpu_list_early(App *a, uint32_t scenes,
 {
 	if (!BACKEND(a)->shared_driver(a))
 		return;
+	/* The process's one listing at a time: another window's lister may be
+	 * in list_gpus() now, and two Vulkan ones reload the shared entry
+	 * table under each other (gpu_list_serial's comment). */
+	fnl_mutex_lock(&gpu_list_serial);
 	for (size_t i = 0; i < RENDERER_COUNT; i++) {
 		const FnlRendererVtbl *r = RENDERERS[i];
 		bool listed              = false;
@@ -1774,6 +1793,7 @@ static void gpu_list_early(App *a, uint32_t scenes,
 		a->gpu_early_r[k] = r;
 		a->gpu_early_n    = k + 1;
 	}
+	fnl_mutex_unlock(&gpu_list_serial);
 }
 
 /* The first of cand[from..] that lists a GPU that is not software, with
@@ -3023,14 +3043,6 @@ double fnl_frame_cpu_ms(const App *a)
 {
 	return a ? cost_ms(&a->cost_cpu_us) : -1.0;
 }
-
-/* One listing at a time in the process: every window starts a lister after
- * its first frame (app_gpu_list_start()), and a Vulkan listing makes an
- * instance of its own and loads the process-wide entry table beside it
- * (vk_load.c), which a second listing in flight would reload under the
- * first. The lists are per window; only the listing is serialised. Static,
- * so it outlives every window and needs no init or destroy. */
-static FnlMutex gpu_list_serial = FNL_MUTEX_STATIC;
 
 /* Each listed by its renderer's list_gpus() (gpu_listed()), or published
  * from what it listed before the one drawing was built. On a thread of

@@ -237,7 +237,15 @@ def main():
     ap.add_argument("--status", action="store_true")
     args = ap.parse_args()
     if args.fetch or (args.path and not ready()):
-        fetch()
+        try:
+            fetch()
+        except tarfile.CompressionError:
+            # The repository's index and packages are zstd-compressed, which
+            # tarfile reads from Python 3.14. Said as one line, not a
+            # traceback, and as a failure: the sysroot was asked for.
+            sys.exit("freebsd_sysroot: this Python's tarfile cannot read "
+                     "zstd; FreeBSD 15's repository is zstd-compressed "
+                     "(Python 3.14 or later)")
     if args.path:
         print(ROOT)
         return 0

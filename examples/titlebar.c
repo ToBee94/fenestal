@@ -19,6 +19,7 @@
 
 #define BAR_H 32
 #define BTN_W 40
+#define TITLE "my own titlebar"
 /* The strip ends this far from the window's edge. The library's resize edge
  * wins over a claim at the border (fnl_titlebar_claim()), so a button flush
  * with the edge would start a resize where its outer points are. */
@@ -46,7 +47,7 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 	const int bar_h = fnl_titlebar_owned(app) ? fnl_titlebar_height(app) : 0;
 	fnl_overlay_rect(app, 0, 0, w, bar_h, bar);
 	if (bar_h > 0) {
-		fnl_overlay_text(app, 12, 8, FNL_TEXT_UI, ink, "my own titlebar");
+		fnl_overlay_text(app, 12, 8, FNL_TEXT_UI, ink, TITLE);
 		fnl_overlay_text(app, b->buttons_x + 14, 8, FNL_TEXT_UI, ink, "_");
 		fnl_overlay_text(app, b->buttons_x + BTN_W + 14, 8, FNL_TEXT_UI, ink,
 						 fnl_is_maximized(app) ? "o" : "O");
@@ -98,8 +99,13 @@ int main(void)
 	if (fnl_init(&desc, &app) < 0)
 		return 1;
 	/* Before fnl_run(): the bar is ours from the first frame. With the
-	 * library's own bar, fnl_titlebar_reserve() would lend a run of it. */
-	if (!fnl_titlebar_custom(app, BAR_H, 3 * BTN_W + 120)) {
+	 * library's own bar, fnl_titlebar_reserve() would lend a run of it.
+	 * The floor is measured for the title and the strip together, so the
+	 * one is never drawn over the other; the glyph table fnl_text_width()
+	 * reads is loaded by fnl_init(). */
+	const int floor_w = 12 + fnl_text_width(TITLE, FNL_TEXT_UI) + 8 +
+						3 * BTN_W + BTN_MARGIN;
+	if (!fnl_titlebar_custom(app, BAR_H, floor_w)) {
 		int x, y, w, h;
 		(void)fnl_titlebar_reserve(app, 100, &x, &y, &w, &h);
 	}

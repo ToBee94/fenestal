@@ -606,6 +606,10 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 		"--footprint-log", "--frame-cpu-log",   "--frame-stats-log",
 		"--reserve-log",   "--shapes",          "--freeze",
 		"--second-window", "--fps=",            "--width=",
+		/* These change the run and have no row of their own: an identity,
+		 * a bar of the caller's, the caller's cursor, the event echo. */
+		"--app-id=",       "--app-name=",       "--bare-titlebar",
+		"--cursor-image",  "--echo-events",
 	};
 
 	for (int i = 1; i < argc; i++) {
