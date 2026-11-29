@@ -157,14 +157,14 @@ static bool colour_probe(App *a, IDXGIOutput **out, float *scale, float *peak)
  * (d3d_window_buffer()); no scaling, so a resize shows the old frame's
  * pixels where they were rather than stretched; and the frame-latency
  * object, which the frame waits on before it is drawn -- one frame
- * queued, the latch as late as the
- * swapchain allows. Tearing is allowed on the swapchain where the factory
- * offers it and vsync is off, which is what lets a present without vsync tear
- * rather than wait; with vsync on the flag costs a refresh on aspire's GTX
- * 960M, 53 ms from latch to screen against 36 without it (schenker's 1050 Ti,
- * behind the Intel panel, 53 either way). DXGI fixes the flag when the
- * swapchain is made and a resize cannot move it, so a live fnl_set_vsync()
- * makes the swapchain again (d3d_swapchain_remake()). */
+ * queued, the latch as late as the swapchain allows. Tearing is allowed on
+ * the swapchain where the factory offers it and vsync is off, which is what
+ * lets a present without vsync tear rather than wait; with vsync on the flag
+ * costs a refresh on aspire's GTX 960M, 53 ms from latch to screen against
+ * 36 without it (schenker's 1050 Ti, behind the Intel panel, 53 either
+ * way). DXGI fixes the flag when the swapchain is made and a resize cannot
+ * move it, so a live fnl_set_vsync() makes the swapchain again
+ * (d3d_swapchain_remake()). */
 static FnlResult swapchain_create(App *a)
 {
 	struct RendererState *g = D3D(a);

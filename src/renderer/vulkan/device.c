@@ -971,6 +971,12 @@ static int vk_list_gpus(App *a, GpuEntry *out, int max)
 			snprintf(out[n].name, sizeof out[n].name, "%s", props.deviceName);
 			out[n].kind = device_kind(props.deviceType);
 			out[n].renderer = FNL_RENDERER_VULKAN;
+			/* A window-server device presents directly, as
+			 * pick_device() finds. KMS's answer reads the renderer's
+			 * own state (VkBridge::direct), which here is another
+			 * renderer's -- and a KMS build has Vulkan alone, so this
+			 * list is never made for it: false stands there. */
+			out[n].direct = g->bridge->direct == NULL;
 			n++;
 		}
 		vkDestroyInstance(g->instance, NULL);

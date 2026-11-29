@@ -11330,9 +11330,9 @@ without). Not the latency wait skipped while sizing, which held 60 too:
 the late latch learns from that wait, and taught by frames that skipped it
 it held nothing after -- 32 ms at rest against 19.8.
 
-**A rank file from before the removal.** Its keys of the two ways apart
-(`vulkan-D3D11|...`) are dropped as it is read (`src/core/rank.c`), so a
-cache written while both existed ranks the device once.
+**A rank file from before a GPU was one key.** Its keys of the two ways
+apart (`vulkan-D3D11|...`) are dropped as it is read (`src/core/rank.c`),
+so a figure for a way no GPU is listed by any more is never ranked on.
 
 ### macOS: Cocoa, and Metal beside Vulkan
 

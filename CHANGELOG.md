@@ -95,7 +95,7 @@ experimental in the header: no panel has shown it yet.
     `FnlWindowDesc` gains `positioned`, so 0/0 is a position.
   - `FnlVulkanSetup` (fnl_vulkan.h): an API version, instance and device
     extensions, core features and a feature chain for the scene. The Vulkan
-    instance is made at the highest version the loader has, up to 1.3, and
+    instance is made at the highest version the loader has, up to 1.4, and
     `FnlVulkanGpu::api_version` says what the device was made for.
     `VK_EXT_memory_budget` is now enabled where the device offers it, which
     the metrics panel's VRAM figure needed.
@@ -612,9 +612,11 @@ experimental in the header: no panel has shown it yet.
   driver is slow to rebuild (25 to 30 ms a size) and Windows shows a refresh
   later; Direct3D 12 in a window on a WDDM 2.1 driver stays composed (DESIGN
   *Windows: no Direct3D 11 bridge*).
-- **Vulkan's instance is made at the loader's version, up to 1.4.** It was
-  capped at 1.3. A scene naming its own version is unchanged, and the device
-  version still follows what the device reports.
+- **A ranked list weighs Vulkan's GPUs by how they present.** The Vulkan
+  renderer's background listing (grown while another renderer draws) left
+  `GpuEntry::direct` false, so its devices sorted below every other
+  renderer's in a ranking; a window-server device presents directly, as
+  Direct3D 12's and Metal's listings say.
 
 ## 0.9.0
 
