@@ -1506,11 +1506,12 @@ on aspire's HD 530, composed with buffers the window's size, 36.9 ms,
 where Direct3D 12 fullscreen is flipped without one. It is not the
 format nor the buffer count: B8G8R8A8 in R8G8B8A8's place and two
 buffers in three's, alone and together and with buffers the window's
-size, were composed too. It is the driver's model: the HD 530's is WDDM 2.1 on 31.0.101.2111 and on .2115,
-the last build Intel lists for the 6th generation (installed on aspire,
-2026-10-30: composed still), where schenker's HD 630 is WDDM 3.1 and flips
-Direct3D 12 in a window. Nothing of the library's swapchain decides it.
-Nothing was hybrid, the copy between adapters PresentMon looks for.
+size, were composed too. It is the driver's model: the HD 530's is
+WDDM 2.1 on 31.0.101.2111 and on .2115, the last build Intel lists for
+the 6th generation (installed on aspire, 2026-10-30: composed still),
+where schenker's HD 630 is WDDM 3.1 and flips Direct3D 12 in a window.
+Nothing of the library's swapchain decides it. Nothing was hybrid, the
+copy between adapters PresentMon looks for.
 
 **Where DWM composes it, Direct3D 12 keeps its own swapchain.** Nothing
 tells before the first frames whether a window will be composed -- a
@@ -5565,11 +5566,11 @@ the one Wayland uses: `app_buffer_room()` while the size changes, the
 window's own size at rest. Queried for the mode about to be used; a
 mode without the bits leaves the capability for one that has them. A
 device or a surface without them -- Intel's, in *Measured on Windows
-itself* -- recreates the swapchain at each size. Win32 presents through a
-swapchain of Vulkan's own, which is made again at each size unless the
-surface offers this (*Windows: no Direct3D 11 bridge*). A swapchain made so
-that comes back out of date or suboptimal is the driver's refusal,
-said once, and sizes recreate it from then on
+itself* -- recreates the swapchain at each size. Win32 is not this path:
+its bridge enables no surface maintenance extension, so Vulkan's own
+swapchain is made again at each size (*Windows: no Direct3D 11 bridge*).
+A swapchain made so that comes back out of date or suboptimal is the
+driver's refusal, said once, and sizes recreate it from then on
 (`FNL_FAULT=swapchain-scale-refused`). What a drag then costs is
 unmeasured.
 
@@ -6696,7 +6697,7 @@ own driver crashes -- the Vulkan layer's check with it.
 
 Under Windows, where no driver moves (2026-10-31, `1d987ac`,
 `FNL_GPU_RANK=calibrate`): five entries in 21 and 22 s, each Vulkan entry
-measured on its GPU's default way, then through DXGI. schenker: Vulkan on the
+measured on its GPU's default way, through DXGI. schenker: Vulkan on the
 GTX 1050 Ti 1,486 fps, Direct3D 12 on it 1,255, Intel's Vulkan 755,
 Intel's Direct3D 12 725, WARP 99; aspire: Vulkan on the GTX 960M 1,641,
 Direct3D 12 on it 1,408, Intel's Direct3D 12 862, Intel's Vulkan 609,

@@ -50,14 +50,18 @@ Each is written with its reproduction and wants the account that files it.
   capture is suspended, not once a motion.
 - **`fnl_gpu_current()` lagged a GPU move until the list's next publish.**
   Vulkan now publishes the pick's list and current as the pick is made
-  (`pick_device()`), and again once `choose_present()` has decided which of
-  a GPU's two entries the frames go by, so the name and the current change
-  together and `fnl_request_gpu()` no longer refuses the way back in the
-  gap. What is owed is the round that proves it: the x11 `asan` round on
+  (`pick_device()`), so the name and the current change together and
+  `fnl_request_gpu()` no longer refuses the way back in the gap. What is
+  owed is the round that proves it: the x11 `asan` round on
   schenker, whose move back failed every time before `round` waited the gap
   out (`landed_whole()` in tools/drive/round.c, kept as the client's guard).
   The cross-move path is not covered: there the list stands as it was until
   the window is on the GPU moved, by design.
+- **Vulkan's GPU list holds eight entries (`GPU_LIST_MAX`), and a pick
+  outside it publishes `cur = -1`.** A machine with nine or more devices
+  that can present, whose chosen one is the ninth or later, has
+  `fnl_gpu_current()` report none while that device draws. The fix is to
+  carry the pick's entry in the list's last slot.
 - **The first present's own time under wine on Wayland** is logged nowhere:
   one round in eight says "no frame at the new size" under load (the first
   present at a new size takes 110 to 175 ms at 4K against `size_await()`'s

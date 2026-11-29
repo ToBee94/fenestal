@@ -609,15 +609,16 @@ display's rate, as DESIGN *Ranked by measured frame rate* says it does.
   GPU and every system, the Pi's weston too, which drew 30 in the last
   set. NVIDIA's own driver on Xorg with no window manager holds 57 to 59
   and its border 55 to 57, where Intel and NVK hold 60.
-- **Windows sizes at the panel's rate now**, both renderers on all four
-  GPUs: the windows at rest are flipped onto a plane where DWM composed
-  them, Vulkan through DXGI had three buffers and Direct3D 12 queues two
-  frames while a window is sized (DESIGN *Windows: no Direct3D 11
-  bridge*). Vulkan
-  on the Intel GPUs, which fell to 33-43 fps at three quarters of a core
-  in the last set, holds 60 at under 11%, and its border went from 15-19
-  to 59-60. Direct3D 12 sizes at 3 to 14% of a core, Vulkan through DXGI
-  at 6 to 21%.
+- **Windows sized at the panel's rate then**, both renderers on all four
+  GPUs: the windows at rest were flipped onto a plane where DWM composed
+  them; Vulkan had three buffers through the DXGI bridge (DESIGN *Windows:
+  no Direct3D 11 bridge*; the bridge has since been removed, and Vulkan
+  now keeps its own swapchain, made anew at each size), and Direct3D 12
+  queues two frames while a window is sized. Vulkan on the Intel GPUs,
+  which fell to 33-43 fps at three quarters of a core in the last set,
+  held 60 at under 11% through that bridge, and its border went from
+  15-19 to 59-60. Direct3D 12 sizes at 3 to 14% of a core, Vulkan
+  through DXGI at 6 to 21%.
 - **weston on thinkpad draws at 30** with nothing asked, where DESIGN
   *KMS: no window server* measured 60 fps at 61.8% for the `draw` row,
   and at 58 to 60 under sizes.
