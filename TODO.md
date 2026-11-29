@@ -47,7 +47,15 @@ Each is written with its reproduction and wants the account that files it.
   against 0.2399 with the load op flipped to `DONT_CARE`, inside the runs'
   spread (DESIGN *A pipeline per target*), so the one render pass is kept.
   X11's refused pointer grab is retried at most once in 50 ms while a
-  capture is suspended, not once a motion.
+  capture is suspended, not once a motion. Win32's raw-input thread is kept
+  as it is: it is woken by every report to stamp `fnl_input_latency_ms()`,
+  some 8% of a core at an 8 kHz mouse, and registering only while counting
+  or captured would coarsen that figure to `GetMessageTime()`'s 16 ms tick,
+  which the header promises. The two `CLOCK_THREAD_CPUTIME_ID` calls a
+  frame that back `fnl_frame_cpu_ms()`, the 256-byte GPU name
+  `events_post_state()` copies every turn, and a resting window's wake at
+  the display period (0.2 to 0.5% of a core, DESIGN *At rest*) are the same
+  kind: measured, and below what a change would repay.
 - **`fnl_gpu_current()` lagged a GPU move until the list's next publish.**
   Vulkan now publishes the pick's list and current as the pick is made
   (`pick_device()`), so the name and the current change together and
@@ -101,6 +109,14 @@ Each is written with its reproduction and wants the account that files it.
 - **A move to a monitor of another scale**, which this desk has (DP-1 and
   DVI-D-1): the window must rebuild at the scale of the output it lands on, the
   one thing a same-scale pair cannot show.
+- **macOS's latch to screen, 69 to 70 ms where Direct3D 12 is 19.8 to 20.3**
+  (DESIGN *Benchmarking*'s table), and unexplained there. Cocoa invites no
+  frames: its throttle is `nextDrawable`, and `MT_DRAWABLES` is two, so the
+  CPU may be two frames ahead of the layer and WindowServer composites
+  behind that -- four frames at 60 Hz. The experiment, on the one Intel Mac:
+  `MT_DRAWABLES` at one and at three, and a presented-handler invitation in
+  `present_settle()`'s place for acquiring ahead, each read by the bench's
+  latch-to-screen row.
 - **Wine 11.0's rounds today**, against the 10.0 ones that passed: on
   `win64-vulkan` and `win64-d3d12`, a copy that reaches no other program and a
   paste that never arrives; on `win64-d3d12`, the second window's close button
@@ -138,6 +154,13 @@ Each is written with its reproduction and wants the account that files it.
   against 126 to 150 with HDMI off), all of it in the open: `open_output()`
   reads every connector and `crtcs_save()` every lit CRTC. Which outputs a KMS
   window lights is a policy question (DESIGN *KMS: no window server*).
+- **KMS's cursor plane.** Where the legacy `DRM_MODE_CURSOR` MOVE is refused
+  the display path falls back to a synchronous atomic commit that waits the
+  CRTC's flip, and the pump reads no key or button until it comes back; the
+  copy path sends a non-blocking commit of its own for every motion report,
+  up to 1 kHz. Coalescing the copy path's to one commit a read batch, and
+  keeping the display path's fallback on the mover thread, want a round on
+  schenker's KMS with `--hands`, on each kernel driver.
 
 ## The MCP port, and when the Python drivers can go
 

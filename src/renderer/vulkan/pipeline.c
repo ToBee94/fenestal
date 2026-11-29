@@ -860,20 +860,34 @@ VkCommandBuffer begin_oneshot(App *a)
 }
 
 /* Frees the buffer on every path, which is why this is not written with
- * VK_TRY: the pool lives as long as the device. */
+ * VK_TRY: the pool lives as long as the device. The wait is the submit's
+ * fence, not the queue's: a queue-wide wait holds the host's lock, and
+ * another window's submit or present waited behind a copy that was none of
+ * its business for it. The fence is made per call rather than kept, since
+ * a one-shot is a device build, a scale change or a cover's upload and
+ * never a frame. */
 FnlResult end_oneshot(App *a, VkCommandBuffer cb)
 {
-	FnlResult rc = VKR(vkEndCommandBuffer(cb));
+	FnlResult rc   = VKR(vkEndCommandBuffer(cb));
+	VkFence fence  = VK_NULL_HANDLE;
 
 	if (rc >= 0) {
-		VkSubmitInfo si = {
+		const VkFenceCreateInfo fci = {
+			.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+		};
+		rc = VKR(vkCreateFence(VK(a)->device, &fci, NULL, &fence));
+	}
+	if (rc >= 0) {
+		const VkSubmitInfo si = {
 			.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
 			.commandBufferCount = 1,
 			.pCommandBuffers = &cb,
 		};
-		rc = VKR(vk_queue_submit(a, 1, &si, VK_NULL_HANDLE));
+		rc = VKR(vk_queue_submit(a, 1, &si, fence));
 		if (rc >= 0)
-			rc = VKR(vk_queue_wait_idle(a));
+			rc = VKR(vkWaitForFences(VK(a)->device, 1, &fence, VK_TRUE,
+									 UINT64_MAX));
+		vkDestroyFence(VK(a)->device, fence, NULL);
 	}
 	vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
 	return rc;

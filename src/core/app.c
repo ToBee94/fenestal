@@ -741,9 +741,14 @@ void app_publish_output_mode(App *a, const char *name, int mode_w, int mode_h)
 }
 
 /* A backend that cannot say leaves it at zero, which keeps the spacing on
- * the period it measures. */
+ * the period it measures. A rate the last publish already said moves
+ * nothing: bumping the generation for it would wake a resting window and
+ * re-derive the ranking's display and list hash for a fact that did not
+ * change, which a forced output republish at every step of a drag does. */
 void app_publish_refresh(App *a, unsigned int mhz)
 {
+	if (fnl_atomic_load_u32(&a->out_refresh_mhz) == mhz)
+		return;
 	fnl_atomic_store_u32(&a->out_refresh_mhz, mhz);
 	display_gen_bump(a); /* the refresh rate, which the name carries */
 }

@@ -4325,6 +4325,13 @@ things:
   `vkDeviceWaitIdle()` is every queue's, so no file calls them directly:
   `vk_queue_submit()`, `vk_queue_present()`, `vk_queue_wait_idle()` and
   `vk_device_wait_idle()` (device.c) hold `VkHost::queue_lock` around them.
+  `vk_frames_idle()` is the other half: it waits this window's fences and
+  takes no lock, for every object only its own command buffers name -- a
+  rebuild, a scale change, a cover's upload -- and a one-shot waits a fence
+  of its own, so one window's work does not stall another's frames. The
+  queue's own waits are kept for what a frame does not own: the swapchain
+  the presentation engine may still hold, and the fallbacks -- a lost
+  device, the uploads table at its limit -- where no fence can answer.
 - **A GPU is not moved to while a second window is open**, or opening: a move
   rebuilds the device, and the other window's scene is the caller's to lose.
   Refused where the wish is spent (`gpu_switch_owed()`), so that
@@ -8240,7 +8247,10 @@ each platform's shape:
 
 So Windows and the Mac draw straight into the swapchain as SDR does, and only
 the formats and the layer's colour space change; Vulkan's window pass writes
-an image per swapchain image and a final pass encodes it. Under PQ the overlay
+an image per swapchain image and a final pass encodes it. The encode pass
+loads with `DONT_CARE`: its covering triangle writes every pixel a full
+viewport names, so clearing the attachment first is a full-resolution write,
+a frame's worth of bandwidth at 4K, that nothing reads. Under PQ the overlay
 is drawn into that linear image with the scene — the same palette, the same
 text shader, the same blends — and `encode.frag` is the one place ST 2084
 exists. `VK_EXT_swapchain_colorspace` must be enabled for a Vulkan surface to

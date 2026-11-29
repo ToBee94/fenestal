@@ -1806,9 +1806,19 @@ static void on_configure(App *a, const xcb_configure_notify_event_t *e,
 		p->win_w = e->width;
 		p->win_h = e->height;
 		note_normal(a, p);
-		if (resized)
+		if (resized) {
 			p->sync_configured = true;
-		p->publish_pending = true;
+			p->publish_pending = true;
+		} else {
+			/* A move carries no size: republishing it would bump the
+			 * display's generation -- which the ranking and every event
+			 * diffed from it re-read -- and force the output and its list
+			 * out, for each step of a drag. Only the output the window is
+			 * on can have changed, as when its frame moves (below). No
+			 * sync answer is lost: the request armed its own publish where
+			 * it arrived, and x11_publish_size() re-arms it while owed. */
+			x11_publish_output(a, false);
+		}
 		return;
 	}
 

@@ -615,6 +615,16 @@ static int ctl_size_count(const App *a)
 	return ctl_options(a, opts, CTL_MAX_ITEMS, &now);
 }
 
+/* The rows the box would offer of a list of `got`: what fits under the bar.
+ * The frame path takes the list once and asks this of it, rather than
+ * walking the backend's list a second time for the same answer. */
+static int ctl_output_rows(const CtlEnv *e, int got)
+{
+	const int fit =
+		ctl_rows_fit(e) < OUTPUTS_MAX ? ctl_rows_fit(e) : OUTPUTS_MAX;
+	return got < fit ? got : fit;
+}
+
 /* How many outputs the box offers. With one there is nowhere to move to,
  * and where the backend moves only a fullscreen window -- Wayland's, whose
  * bar is never shown then -- nothing the bar can move; either way the box
@@ -625,8 +635,9 @@ static int ctl_output_count(const App *a)
 		return 0;
 	const CtlEnv e = ctl_env(a);
 	char names[OUTPUTS_MAX][OUTPUT_NAME_MAX];
-	int now;
-	return ctl_outputs(a, &e, names, &now);
+	int cur;
+	const int got = BACKEND(a)->outputs(a, names, OUTPUTS_MAX, &cur);
+	return ctl_output_rows(&e, got);
 }
 
 /* Whether a checkbox can act. Vsync is a knob of the swapchain and needs
@@ -716,11 +727,9 @@ static void ctl_combo_label(const App *a, const FnlDrawState *ds, int area_w,
  * since the backend publishes the list whenever the window changes output.
  * fnl_output_name() where the list has no row for it yet: on Wayland that
  * name is every output the window covers, which the box would cut. */
-static void ctl_output_label(const App *a, char *buf, size_t n)
+static void ctl_output_label(const App *a, char (*names)[OUTPUT_NAME_MAX],
+							 int got, int cur, char *buf, size_t n)
 {
-	char names[OUTPUTS_MAX][OUTPUT_NAME_MAX];
-	int cur;
-	const int got = BACKEND(a)->outputs(a, names, OUTPUTS_MAX, &cur);
 	snprintf(buf, n, "%s",
 			 cur >= 0 && cur < got ? names[cur] : fnl_output_name(a));
 }
@@ -821,10 +830,19 @@ void ctl_draw(App *a, const FnlDrawState *ds, int win_w, int area_w, int area_h)
 									   : 0],
 					   ds->is_active && ctl_aa_count(a) > 0);
 	if (ctl_output_w(a, win_w) > 0) {
+		/* The list once, for the name and for the count: the backend's
+		 * answer is a lock and up to OUTPUTS_MAX names copied, and the
+		 * frame path asked for it twice. */
+		const CtlEnv e = ctl_env(a);
+		char names[OUTPUTS_MAX][OUTPUT_NAME_MAX];
+		int cur;
+		const int got = BACKEND(a)->outputs(a, names, OUTPUTS_MAX, &cur);
 		char on[OUTPUT_NAME_MAX];
-		ctl_output_label(a, on, sizeof on);
+		ctl_output_label(a, names, got, cur, on, sizeof on);
+		const int rows =
+			BACKEND(a)->outputs_fullscreen_only ? 0 : ctl_output_rows(&e, got);
 		ctl_draw_combo(a, ctl_output_x(a, rx), ry, ctl_output_w(a, win_w), rh,
-					   on, ds->is_active && ctl_output_count(a) > 1);
+					   on, ds->is_active && rows > 1);
 	}
 	if (ctl_gpu_w(a) > 0) {
 		char gpu[CTL_SIZE_MAX];

@@ -162,6 +162,15 @@ experimental in the header: no panel has shown it yet.
   to be and not resized to it at once; the glyph table is decoded while the
   loader is scanned; Cocoa tells the input method of a move or a resize only
   when text input is on, and works out a mouse move's point once.
+  Sixth: a Vulkan rebuild, a scale change, a cover's upload and a snap
+  buffer's growth wait for this window's frames rather than the host's
+  queue, and a one-shot waits its own fence, so one window no longer stalls
+  another's frames while it does them; an X11 move-only configure publishes
+  the output alone, not the size and the monitor list, for each step of a
+  drag; the HDR encode pass loads with `DONT_CARE`, its covering triangle
+  being every pixel; an unchanged refresh rate no longer bumps the display's
+  generation; and the titlebar's output box takes the backend's list once a
+  frame instead of twice.
 - **KMS.** A pointer move of a shape already on the cursor plane is the
   legacy `DRM_IOCTL_MODE_CURSOR` MOVE on the display path, not a synchronous
   atomic commit (its motion is 8 ms old, mean, against 17; the frame the

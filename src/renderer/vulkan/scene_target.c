@@ -631,7 +631,9 @@ static void scene_depth_make_resident(App *a)
 	if (w == 0 || h == 0 || VK(a)->scene_depth_resident)
 		return;
 	if (VK(a)->scene.image) {
-		const VkResult r = vk_queue_wait_idle(a);
+		/* This window's frames, whose command buffers are the only ones
+		 * that name the target being replaced. */
+		const VkResult r = vk_frames_idle(a);
 		if (vk_lost(a, r))
 			return;
 		/* Not VK_TRY: this returns nothing, and a drain that failed for
@@ -750,7 +752,8 @@ void scene_set_size(App *a, int w, int h)
 static bool cover_upload(App *a)
 {
 	if (VK(a)->cover.image != VK_NULL_HANDLE) {
-		const VkResult wr = vk_queue_wait_idle(a);
+		/* This window's frames sample the cover, and nothing else does. */
+		const VkResult wr = vk_frames_idle(a);
 		if (vk_lost(a, wr) || wr != VK_SUCCESS)
 			return false;
 		destroy_target_image(a, &VK(a)->cover);
@@ -860,7 +863,9 @@ void vk_cover_release(App *a)
 {
 	if (VK(a)->cover.image == VK_NULL_HANDLE && VK(a)->snap_bytes == 0)
 		return;
-	const VkResult wr = vk_queue_wait_idle(a);
+	/* This window's frames, which are the only ones that sampled the cover
+	 * or copied into the buffer. */
+	const VkResult wr = vk_frames_idle(a);
 	if (vk_lost(a, wr) || wr != VK_SUCCESS)
 		return;
 	destroy_target_image(a, &VK(a)->cover);

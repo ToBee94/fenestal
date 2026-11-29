@@ -363,17 +363,14 @@ static void draw_scene(App *a, VkCommandBuffer cb, const FnlDrawState *ds)
  * PQ code values are not (DESIGN *Colour*). */
 static void record_encode_pass(App *a, VkCommandBuffer cb, uint32_t img)
 {
-	/* The pass loads with CLEAR: a clear value is required for the one
-	 * attachment, and the colours the value holds are overwritten by the
-	 * covering triangle anyway. */
-	const VkClearValue clear = { .color = { { 0.0f, 0.0f, 0.0f, 1.0f } } };
+	/* No clear value: the pass loads with DONT_CARE (swapchain.c), and the
+	 * covering triangle below writes every pixel the full viewport and
+	 * scissor name. */
 	VkRenderPassBeginInfo rp = {
 		.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
 		.renderPass = VK(a)->encode_pass,
 		.framebuffer = VK(a)->encode_fb[img],
 		.renderArea.extent = win_vk_extent(a),
-		.clearValueCount = 1,
-		.pClearValues    = &clear,
 	};
 	vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
 	set_full_viewport(cb, win_vk_extent(a));
@@ -654,7 +651,8 @@ static bool ensure_snap_buf(App *a)
 	if (need <= VK(a)->snap_bytes)
 		return true;
 	if (VK(a)->snap_bytes) {
-		if (vk_queue_wait_idle(a) != VK_SUCCESS)
+		/* This window's frames, which are the ones that copied into it. */
+		if (vk_frames_idle(a) != VK_SUCCESS)
 			return false;
 		destroy_instance_buffers(a, 1, VK(a)->snap_buf, &VK(a)->snap_mem,
 								 VK(a)->snap_map);

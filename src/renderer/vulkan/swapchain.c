@@ -58,10 +58,14 @@ FnlResult create_render_pass(App *a)
 		return FNL_ERR_SYSTEM;
 	if (VK(a)->hdr) {
 		/* The one pass that writes the swapchain: a covering triangle
-		 * reading the window's image, into the 10-bit PQ attachment. */
+		 * reading the window's image, into the 10-bit PQ attachment. It
+		 * loads with DONT_CARE: the triangle writes every pixel the full
+		 * viewport covers -- all of them -- so a clear of the whole
+		 * attachment first is a full-resolution write nothing reads, which
+		 * at 4K is four bytes a pixel a frame of pure bandwidth. */
 		const PassDesc enc = { .samples = VK_SAMPLE_COUNT_1_BIT,
 							   .format  = VK(a)->surf_format.format,
-							   .clear   = true };
+							   .clear   = false };
 		VK(a)->encode_pass = make_render_pass(a, &enc);
 		if (VK(a)->encode_pass == VK_NULL_HANDLE)
 			return FNL_ERR_SYSTEM;
@@ -163,9 +167,11 @@ static FnlResult create_image_objects(App *a)
 {
 	/* A rebuild points the encode's sets at new images, and the API forbids
 	 * rewriting a set a pending command buffer names: idle first. HDR only,
-	 * and the first build has nothing to wait for. */
+	 * and the first build has nothing to wait for. This window's frames,
+	 * not the host's queue: the sets are named by its own command buffers,
+	 * and a queue drain here stalled another window's frames for it. */
 	if (VK(a)->hdr && VK(a)->encode_written) {
-		const VkResult wr = vk_queue_wait_idle(a);
+		const VkResult wr = vk_frames_idle(a);
 		if (vk_lost(a, wr))
 			return FNL_ERR_DEVICE_LOST;
 		VK_TRY(wr);
@@ -305,7 +311,10 @@ static FnlResult ensure_readback(App *a)
 		(need <= VK(a)->readback_bytes && n <= VK(a)->readback_n))
 		return FNL_OK;
 	if (VK(a)->readback_bytes) {
-		const VkResult wr = vk_device_wait_idle(a);
+		/* This window's frames, not the device's: the buffers are its own,
+		 * and a frame that is a retired swapchain's last still carries one
+		 * of these fences. */
+		const VkResult wr = vk_frames_idle(a);
 		if (vk_lost(a, wr))
 			return FNL_ERR_DEVICE_LOST;
 		VK_TRY(wr);
@@ -669,7 +678,10 @@ static FnlResult depth_ensure(App *a, VkExtent2D e,
 		if (r && r->depth.image == VK_NULL_HANDLE) {
 			r->depth = VK(a)->depth;
 		} else {
-			const VkResult wr = vk_queue_wait_idle(a);
+			/* This window's frames: every framebuffer that names the
+			 * image, retired ones included, was submitted with one of
+			 * its fences. */
+			const VkResult wr = vk_frames_idle(a);
 			if (vk_lost(a, wr))
 				return FNL_ERR_DEVICE_LOST;
 			VK_TRY(wr);
