@@ -217,9 +217,9 @@ static int d3d_list_gpus(App *a, GpuEntry *out, int max)
 
 /* Every adapter that makes a feature level 11_0 device and builds the
  * library's pipeline states on it, listed as the Vulkan renderer lists its
- * devices, in EnumAdapters1's order (which FnlInitDesc::
- * gpu_index counts), and the one to use: the name or the index the caller
- * asked for (FnlInitDesc::gpu_index, FNL_GPU), else the most capable
+ * devices, in EnumAdapters1's order (which a number in FNL_GPU counts),
+ * and the one to use: the name or the number the caller asked for
+ * (FNL_GPU), else the most capable
  * hardware adapter, as Vulkan's ranking takes the discrete GPU first, else
  * a software one -- WARP, which every Windows has, is what the guests draw
  * on. */

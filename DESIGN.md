@@ -1009,11 +1009,11 @@ to `/WX`: its warning set has not been gone over, and the branches in
 | `Esc` | quit |
 
 The titlebar is the library's, and so is everything in it: four window
-buttons (minimize, maximize, fullscreen, close), a resolution drop-down, four
-checkboxes — `FSAA`, `MLAA`, `TAAU`, `Fs Upsample`, in the order the pixels
-go through them — and a GPU drop-down that moves the window onto another GPU
-or renderer while it stays open, dim where there is only one, and before it,
-where the window is wide enough, an output drop-down naming the monitor the
+buttons (minimize, maximize, fullscreen, close), a resolution drop-down, the
+`VSync` and `Fs Upsample` checkboxes, an antialiasing drop-down (`No AA`,
+`FSAA`, `MLAA`, `TAAU`) and a GPU drop-down that moves the window onto another
+GPU or renderer while it stays open, dim where there is only one, and before
+it, where the window is wide enough, an output drop-down naming the monitor the
 window is on and moving it to another, dim where there is one monitor and on
 Wayland, whose clients place no window.
 Double-click to maximize, drag to move. The testbed draws none of it; see
@@ -2954,8 +2954,9 @@ truncation, the output box already given way. Wine's Wayland driver lets the
 compositor take the window to 119,
 below what the Win32 backend arms after a resize, and is declared
 (`FLOOR_UNHELD`). With no window manager (bare X11) the library resizes
-its own window in steps of 16 pixels and keeps the floor to the step,
-640 (`FLOOR_STEP`). On the Mac the borderless window is resizable, which
+its own window in steps of 16 pixels (`MANUAL_WIDTH_STEP`) and keeps the
+floor to the step: 656, from the 644 the run's floor is (`FLOOR_W` in the
+harness). On the Mac the borderless window is resizable, which
 fullscreen needs, and AppKit's own edge resize took it to 43 points: it
 holds the window's `minSize` and nothing else, which `hold_floor()` now
 sets at open, with the scale and whenever the floor moves; 683 since.
@@ -3072,7 +3073,7 @@ environment variable; scaling the font's own bitmap keeps the backend "core
 xcb and nothing beside it". Wayland's cursors are the compositor's and are
 already the scale's, Win32's and the Mac's are the system's and likewise.
 
-Every scale that arrives from outside — `FnlInitDesc::scale_override120`,
+Every scale that arrives from outside — `FNL_SCALE120` in the environment,
 `Xft.dpi` out of the root's resource database, `wp_fractional_scale`'s
 preference and `wl_output.scale` — is first held to **`SCALE120_MIN` to
 `SCALE120_MAX`** in `app.h`, which is 0.5 to 8.0. All four are somebody else's
@@ -4067,7 +4068,7 @@ or shown to be the process's by right.
 
 **One window per app, and the app is already the handle.** The header's
 scope once said it outright — "one window, created with the app" — and the API
-has been shaped for that day without saying so: **128 of the 144 `FNL_API`
+has been shaped for that day without saying so: **130 of the 146 `FNL_API`
 prototypes take an `FnlApp *`** (the door itself among them), every callback is
 handed the app it runs for, and the 16 that take none are the ones with no
 window in them at all (the version, the result and error strings, the log
@@ -7595,7 +7596,7 @@ output, and traces a late hit back along its row (`wayland_driver.py`,
 `_corner()`, `find_window()`). A window lost on weston that is not this
 is `heldpresent`'s first (`tools/probe/heldpresent.sh`).
 
-`FnlInitDesc::gpu_index` is a one-based index into that enumeration, which is
+A number in `FNL_GPU` is a one-based index into that enumeration, which is
 **not** the order `pick_device()` ranks them in (where a measured ranking is
 kept, `FNL_GPU_RANK`, the index counts the ranked list instead) — the ranking
 puts discrete ahead of integrated, and on a hybrid laptop the integrated GPU is

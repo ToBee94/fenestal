@@ -135,13 +135,13 @@ and FreeBSD; Metal, Vulkan on macOS -- and says which;
 Arguments after the target and variant go to the configure step. Clean is
 `rm -rf build`.
 
-The cross targets -- `win64`, `macos` and `linux-arm64` --
+The cross targets -- `win64`, `macos`, `freebsd` and `linux-arm64` --
 borrow the `linux` release tree's baked font, since the font tool runs
 during the build and would otherwise be compiled for the target. The
 Windows tree produces `libfenestal.dll`, `libfenestal.a` and the `.exe`
 programs, the library importing only Windows' own DLLs -- `KERNEL32`,
-the UCRT's `api-ms-win-crt-*` contracts, `USER32`, `GDI32`, `d3d12` and
-`dxgi` -- and opening
+the UCRT's `api-ms-win-crt-*` contracts, `USER32`, `GDI32`, `WS2_32`, `d3d12`
+and `dxgi` -- and opening
 `vulkan-1.dll` when it tries Vulkan. It links the Universal CRT and not
 `msvcrt.dll`: `build.sh` refuses an msvcrt-targeted mingw, and the build
 checks the import tables (tools/check-crt.cmake). The programs import
@@ -318,7 +318,8 @@ when it is given no path (`"command": "fenestal-mcp"`).
 tools are `state`, `events`, `key`, `text`, `pointer`, `capture` (a PNG of
 the frame as drawn, not as composited), `controls` (where the library's
 titlebar controls are), `window` (the knobs the titlebar drives), `log` (the
-warnings and errors it has logged) and, in a Debug tree, `fault`;
+warnings and errors it has logged), `process` (the process's CPU, memory and
+frames) and, in a Debug tree, `fault`;
 `tools/list` says what each takes. One client at a
 time, the socket is the user's alone, and nothing is open unless asked
 for. DESIGN *Driven from inside* has what it is and is not for.

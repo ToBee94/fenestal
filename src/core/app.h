@@ -1116,9 +1116,9 @@ _Static_assert(OVERLAY_SHAPE_OFF % FNL_ALIGNOF(ShapeInstance) == 0,
 
 /* ---- the scale, bounded ----------------------------------------------------
  * The range a surface scale may take, in 120ths, wherever one arrives from
- * outside: FnlInitDesc::scale_override120, Xft.dpi on X11, the compositor's
- * preference on Wayland, the window's DPI on Win32. Every writer takes this
- * bound.
+ * outside: FNL_SCALE120 in the environment, Xft.dpi on X11, the
+ * compositor's preference on Wayland, the window's DPI on Win32. Every
+ * writer takes this bound.
  *
  * The ceiling is --scale's own 8.0 (DESIGN *Scale*). The floor is 60 rather
  * than 120 because the library itself may arrive there:
@@ -1342,7 +1342,7 @@ struct FnlApp {
 	 * reads it. */
 	struct RendererState *renderer_state;
 
-	/* --scale=, in 120ths, or 0 for the backend's own preference. */
+	/* FNL_SCALE120, in 120ths, or 0 for the backend's own preference. */
 	int scale_override120;
 	/* FnlInitDesc::want_color, the space asked for, and whether FNL_COLOR
 	 * named it: a named space is taken or the window fails, an unnamed one

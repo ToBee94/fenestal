@@ -2662,8 +2662,8 @@ const char *fnl_gpu_short_name(const App *a)
 /* ---- the GPU list ----------------------------------------------------------
  *
  * One list over every renderer the caller has a scene for: the one the
- * window started with first, so that FnlInitDesc::gpu_index and FNL_GPU,
- * which count that renderer's own list, count this one; then the others in
+ * window started with first, so that a number in FNL_GPU, which counts that
+ * renderer's own list, counts this one; then the others in
  * the order fnl_init() tries them. The order is fixed for the window's
  * life where no ranking is kept (app_rank_sort() orders it by the display's
  * figures otherwise), so an index names the same GPU across a move to

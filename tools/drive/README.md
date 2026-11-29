@@ -193,7 +193,7 @@ kept from it, since such a build refuses a name it has not got.
 **And every environment names its renderer.** Every tree has every
 renderer of its system in each program -- `win64` Direct3D 12 and Vulkan,
 `linux` Vulkan, `macos` Metal and Vulkan -- so `win64-vulkan` and
-`win64-d3d12` (and their `-wl`, `-vm`, `-native` and bare twins), and
+`win64-d3d12` (and their `-wl`, `-native` and bare twins), and
 `macos-metal-native` and `macos-vulkan-native` are each one tree told
 `FNL_RENDERER=vulkan`, `d3d12` or `metal`. Left to itself the
 library takes the first renderer of its system's order and steps down on

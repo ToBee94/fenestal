@@ -534,9 +534,9 @@ int ctl_run_w(const App *a)
 
 /* Whether the output box is in the run of a window w wide. Where the window
  * is the output, always, and the floor holds it. Under a window server it
- * is the one control that gives way: the floor there is 625 against
- * CONTENT_MIN_W's 640, and the box's 109 on it would empty the size list
- * of 640x480 (DESIGN *The size floor*). So it joins the run where the
+ * is the one control that gives way: with the box the floor would be 753,
+ * above CONTENT_MIN_W's 700, and a size list filtered against a floor that
+ * high would be empty (DESIGN *The size floor*). So it joins the run where the
  * window has room for it beside the rest, and the floor is the run
  * without it. */
 static bool ctl_output_in(const App *a, int w)

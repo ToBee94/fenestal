@@ -535,7 +535,7 @@ function is pinned, and a check that fails if it happens again.
     experimental note if D5 cannot verify it, the push-constant-only note,
     and the Metal and D3D12 capability notes. Make `FnlMode` an
     anonymous typedef. Update README *Compatibility*, DESIGN
-    *Compatibility* and the `CHANGELOG.md` Unreleased entries.
+    *Compatibility* and the `CHANGELOG.md` 1.0.0 entries.
 19. **Update every consumer** -- examples, testbed, demos, `pace.c`,
     `lifecycle.c`, `headercheck.c`, `abidump.c`, the type manifest and
     the `.syms`/`.abi` baselines. Run `mkapidoc.py --check`: every new
@@ -677,7 +677,7 @@ need a redesign.
 
 ## 7. Decisions taken and what was done
 
-Phase 0 and Phase 1 are in the tree (see `CHANGELOG.md`, *Unreleased*). The
+Phase 0 and Phase 1 are in the tree (see `CHANGELOG.md`, *1.0.0*). The
 decisions of section 2, as executed:
 
 - **D1** the fixtures are removed from the descriptors; `FNL_SCALE120`,

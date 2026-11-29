@@ -202,8 +202,8 @@ static int mt_list_gpus(App *a, GpuEntry *out, int max)
 }
 
 /* Every device Metal lists, as the Vulkan renderer lists its devices, and
- * the one to use: the name or the index the caller asked for
- * (FnlInitDesc::gpu_index, FNL_GPU), else the one the window's display is
+ * the one to use: the name or the number the caller asked for (FNL_GPU),
+ * else the one the window's display is
  * driven by -- the layer's preferred device, which costs no copy between
  * GPUs -- else the system's default. */
 static id<MTLDevice> choose_device(App *a)

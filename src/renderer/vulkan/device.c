@@ -778,7 +778,7 @@ static FnlResult pick_device(App *a)
 
 	VkPhysicalDevice best = VK_NULL_HANDLE;
 	int best_q = -1, best_rank = -1;
-	/* FnlInitDesc::gpu_index counts the devices listed -- those that can
+	/* A number in FNL_GPU counts the devices listed -- those that can
 	 * present to the surface, or those the bridge says can draw the window
 	 * (VkBridge::can_draw) -- so it indexes the list the log prints. A
 	 * name is asked of the same list, and the first device carrying it is

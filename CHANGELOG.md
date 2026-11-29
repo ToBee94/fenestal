@@ -202,7 +202,7 @@ experimental in the header: no panel has shown it yet.
   OPENGL` is gone, `FNL_RENDERER_D3D12` is 2 and `FNL_RENDERER_METAL` is 3.
   Linux and FreeBSD builds draw with Vulkan alone; macOS has Metal and
   Vulkan, Windows Direct3D 12 and Vulkan. The ABI baselines are renamed to
-  match (`fenestal-0-metal-vulkan`).
+  match (`fenestal-1-metal-vulkan`).
 
 - **The MSVC tree builds on Linux too, and so does FreeBSD's.** Both are
   trees for a system this one is not; neither needs that system to be
@@ -248,8 +248,8 @@ experimental in the header: no panel has shown it yet.
 - **The ABI check covers the Metal and Direct3D 12 interop structs.**
   `tools/abidump` now dumps `FnlMetalGpu`, `FnlMetalSceneLayout`,
   `FnlMetalScene`, `FnlD3D12Gpu`, `FnlD3D12SceneLayout` and `FnlD3D12Scene`,
-  and the layout baseline is keyed by the renderer set (`fenestal-0`,
-  `-gl`, `-d3d12`, `-d3d12-vulkan`), so a build is held to the interop
+  and the layout baseline is keyed by the renderer set (`fenestal-1`,
+  `-d3d12`, `-d3d12-vulkan`, `-metal`), so a build is held to the interop
   headers it has and to nothing it has not.
 
 - **Win32: the process's raw mouse registration is the host's.** With
@@ -1722,7 +1722,7 @@ experimental in the header: no panel has shown it yet.
   maximized, where it moved only the window's restored rectangle and left
   the window itself where it was until a restore.
 
-## 1.1.0
+## 1.1.0 (before the renumbering)
 
 - X11: where every swapchain made at the window's size is out of date at
   once, as NVIDIA's driver can leave it after a drag on a window nobody
@@ -1802,10 +1802,12 @@ experimental in the header: no panel has shown it yet.
 - Wayland: one line at open names the optional globals the compositor did
   not offer, where it left any out.
 
-## 1.0.0
+## 1.0.0 (before the renumbering)
 
 The API is frozen for 1.x: see `fenestal.h` *stability* and DESIGN
-*Compatibility*.
+*Compatibility*. This is the 1.0.0 of the numbering the 0.9.0 section
+above replaced; the release named at the top of this file is the current
+one.
 
 - `libfenestal.a` exports the API and nothing else. It is one partially
   linked object, LTO-optimised with gcc, so a program can define its own
