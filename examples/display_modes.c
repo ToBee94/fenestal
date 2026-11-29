@@ -10,7 +10,8 @@
  *
  * Up and Down step through the modes of the monitor the window is on; Tab
  * moves the window to the next monitor. The list is printed when it
- * changes, which is what FNL_EVENT_OUTPUT and FNL_EVENT_RESIZE say.
+ * changes, which is what FNL_EVENT_OUTPUT, FNL_EVENT_OUTPUT_LIST and
+ * FNL_EVENT_RESIZE say.
  *
  * Shows: fnl_mode_count fnl_mode_get fnl_mode_current fnl_request_mode
  *        fnl_output_count fnl_output_name_at fnl_request_output
@@ -44,8 +45,11 @@ static void step_mode(FnlApp *app, int by)
  * and on Wayland the connector and then the model. */
 static void next_output(FnlApp *app)
 {
-	const int n     = fnl_output_count(app);
-	const char *on  = fnl_output_name(app);
+	const int n = fnl_output_count(app);
+	/* Copied: the name is valid only until the next call on this thread,
+	 * and the loop below asks for another. */
+	char on[128];
+	snprintf(on, sizeof on, "%s", fnl_output_name(app));
 	for (int i = 0; i < n; i++) {
 		const char *name = fnl_output_name_at(app, i);
 		const size_t len = strlen(name);
@@ -78,7 +82,8 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 	(void)ud; (void)frame;
 	FnlEvent ev;
 	while (fnl_poll_event(app, &ev)) {
-		if (ev.type == FNL_EVENT_OUTPUT || ev.type == FNL_EVENT_RESIZE)
+		if (ev.type == FNL_EVENT_OUTPUT || ev.type == FNL_EVENT_RESIZE ||
+			ev.type == FNL_EVENT_OUTPUT_LIST)
 			print_list(app);
 		if (ev.type != FNL_EVENT_KEY || !ev.key.pressed || ev.key.repeat)
 			continue;

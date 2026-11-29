@@ -18,6 +18,12 @@
 # map puts it in, which is what proves the linker applied the script (ELF
 # only: Windows exports by the .def and macOS by the export list, and both
 # rely on fnl_init()'s header check for the rest, DESIGN *Compatibility*).
+# A generated map given as a third argument is the tree's own, and then the
+# converse is checked too: every name it lists must be exported, or a
+# function the headers declare and the tree cut from the map is missing
+# from the shared object. The committed map names every interop function,
+# which a tree of one renderer does not define: only the generated one can
+# be asked this.
 # Run by the build after the shared object is made, and by build.sh.
 
 import os
@@ -101,7 +107,20 @@ def check_map(problems):
     return nodes, owner, wildcard
 
 
-def check_so(path, nodes, owner, wildcard, problems):
+def global_names(path):
+    """Every global name a map file lists, absolute path."""
+    with open(path, encoding='utf-8') as fh:
+        text = uncomment(fh.read())
+    names = set()
+    for m in re.finditer(r'\w+\s*\{(.*?)\}\s*(?:\w+\s*)?;', text, re.S):
+        g = re.search(r'global:(.*?)(?:local:|$)', m.group(1), re.S)
+        if g:
+            names.update(n for n in re.findall(r'[\w*]+', g.group(1))
+                         if '*' not in n)
+    return names
+
+
+def check_so(path, nodes, owner, wildcard, problems, expected=None):
     # GNU readelf, or the LLVM one: CMake's probe accepts either, so a host
     # with binutils absent must not fail the check it enabled.
     cmd = ['readelf', '--dyn-syms', '--wide', path]
@@ -113,6 +132,7 @@ def check_so(path, nodes, owner, wildcard, problems):
         out = subprocess.run(cmd, capture_output=True, text=True,
                              check=True).stdout
     seen = 0
+    exported = set()
     for line in out.splitlines():
         f = line.split()
         # Num: Value Size Type Bind Vis Ndx Name
@@ -120,6 +140,7 @@ def check_so(path, nodes, owner, wildcard, problems):
             continue
         m = re.match(r'(fnl_\w+)@@?(\w+)$', f[7])
         name, node = (m.group(1), m.group(2)) if m else (f[7], None)
+        exported.add(name)
         if name not in owner and wildcard is None:
             problems.append('%s is exported and not in the map' % name)
             continue
@@ -130,20 +151,27 @@ def check_so(path, nodes, owner, wildcard, problems):
         seen += 1
     if not seen:
         problems.append('%s exports no fnl_* symbol' % path)
+    if expected is not None:
+        for name in sorted(expected - exported):
+            problems.append('%s is in the generated map and not exported by '
+                            '%s' % (name, path))
     return seen
 
 
 def main():
     so = None
-    if len(sys.argv) == 3 and sys.argv[1] == '--so':
+    generated = None
+    if len(sys.argv) in (3, 4) and sys.argv[1] == '--so':
         so = sys.argv[2]
+        generated = sys.argv[3] if len(sys.argv) == 4 else None
     elif len(sys.argv) != 1:
         sys.exit(__doc__)
     problems = []
     nodes, owner, wildcard = check_map(problems)
     seen = 0
     if so and not problems:
-        seen = check_so(so, nodes, owner, wildcard, problems)
+        expected = global_names(generated) if generated else None
+        seen = check_so(so, nodes, owner, wildcard, problems, expected)
     for p in problems:
         print('check-version-map: ' + p, file=sys.stderr)
     if problems:

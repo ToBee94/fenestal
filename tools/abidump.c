@@ -6,7 +6,7 @@
  * The public ABI as text: every struct a caller and the library share, by
  * size and field offset, and every enum constant by value, with the version
  * the header declares. Run in every native build and compared against
- * tools/abi/fenestal-0.abi, so that a change to either header that moves
+ * tools/abi/fenestal-<major>.abi, so that a change to either header that moves
  * something a compiled caller depends on fails the build instead of a
  * program built against an older header.
  *

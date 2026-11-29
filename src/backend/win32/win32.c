@@ -77,7 +77,7 @@ static int resolve_scale120(const App *a, UINT dpi)
  * Wine takes a key's scancode from matching the X keymap against layouts it
  * knows, so a key it cannot place arrives with a code no keyboard sends and
  * is FNL_KEY_UNKNOWN. It also sends a modifier's release twice. */
-_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_KP_ENTER <= UINT8_MAX,
+_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_MUTE <= UINT8_MAX,
 			   "the scancode tables hold a FnlKey in a byte, 0 for none");
 
 static const uint8_t SC_PLAIN[] = {
@@ -1340,12 +1340,16 @@ static void on_size(App *a, HWND hwnd, WPARAM wp)
 	 * is one, which matters for the state fullscreen saves and restores. */
 	if (wp != SIZE_MINIMIZED)
 		a->is_maximized = (wp == SIZE_MAXIMIZED);
+	/* The fullscreen move first, where one is owed: the configure wine
+	 * applies before it is not the rectangle to publish (hold_fullscreen's
+	 * own comment says why), and the child and the size follow from the
+	 * corrected one. */
+	hold_fullscreen(a, hwnd);
 	present_follow(hwnd, a->backend_state->present);
 	publish_size(a);
 	/* Nothing bounded the resize, so this is what puts the floor back once
 	 * the pointer lets go. */
 	arm_size_floor(a, hwnd);
-	hold_fullscreen(a, hwnd);
 	capture_follow(a, hwnd);
 	/* Last: everything above is this size's, and the wait is for its
 	 * frame. */
@@ -1705,6 +1709,7 @@ static void win32_text_input_changed(App *a)
 		}
 	}
 	app_compose_set(a, NULL);
+	a->backend_state->ime_composing = false;
 }
 
 /* A wheel turn, in WHEEL_DELTA units, as the caller's scroll event. WHEEL_DELTA

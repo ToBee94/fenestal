@@ -869,14 +869,23 @@ typedef struct {
  * wider than its box: it hangs from the box's right edge and grows to the
  * left, kept inside the window. A GPU's name is wider than its box, and so
  * is a monitor's where AppKit names it ("Built-in Retina Display"). */
-static void ctl_list_hang(CtlList *l, int box_x, int box_w, int widest)
+static void ctl_list_hang(CtlList *l, int win_w, int box_x, int box_w,
+						  int widest)
 {
 	l->w = 2 * CTL_ITEM_PAD + widest * text_advance(TEXT_BODY);
 	if (l->w < box_w)
 		l->w = box_w;
 	l->x = box_x + box_w - l->w;
-	if (l->x < 0)
+	if (l->x < 0) {
+		/* Grown left from the box's right edge, held to the window: one
+		 * wider than it starts at the left edge and is no wider than the
+		 * window, which is the width the hit test reads too -- a press
+		 * anywhere across a list hanging off the edge would otherwise
+		 * pick a row it cannot be seen in. */
 		l->x = 0;
+		if (l->w > win_w)
+			l->w = win_w;
+	}
 }
 
 static bool ctl_list(const App *a, int win_w, CtlList *l)
@@ -902,13 +911,14 @@ static bool ctl_list(const App *a, int win_w, CtlList *l)
 		}
 		if (widest > CTL_GPU_ROW_MAX - 1) /* what a row is drawn from */
 			widest = CTL_GPU_ROW_MAX - 1;
-		ctl_list_hang(l, ctl_output_x(a, rx), ctl_output_w(a, win_w), widest);
+		ctl_list_hang(l, win_w, ctl_output_x(a, rx),
+					  ctl_output_w(a, win_w), widest);
 	} else if (l->which == CTL_OPEN_AA) {
 		/* No box, no list, as for the size box below. */
 		if (ctl_aa_w(a) <= 0)
 			return false;
 		l->n = ctl_aa_modes(a, l->aa, &l->now);
-		ctl_list_hang(l, ctl_aa_x(a, rx), ctl_aa_w(a),
+		ctl_list_hang(l, win_w, ctl_aa_x(a, rx), ctl_aa_w(a),
 					  (int)(sizeof CTL_AA_WIDEST - 1));
 	} else if (l->which == CTL_OPEN_GPU) {
 		/* No box, no list, as for the branches above. */
@@ -928,7 +938,8 @@ static bool ctl_list(const App *a, int win_w, CtlList *l)
 			const int c = (int)strlen(l->gpu[i]);
 			widest      = c > widest ? c : widest;
 		}
-		ctl_list_hang(l, ctl_gpu_x(a, win_w, rx), ctl_gpu_w(a), widest);
+		ctl_list_hang(l, win_w, ctl_gpu_x(a, win_w, rx), ctl_gpu_w(a),
+					  widest);
 	} else {
 		/* No box, no list: one of no width would still hold every press
 		 * (ctl_modal()) where nothing is seen. */

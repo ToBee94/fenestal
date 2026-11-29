@@ -2096,6 +2096,7 @@ if(NOT MSVC)
                 COMMAND ${_fnl_python}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-version-map.py
                         --so $<TARGET_FILE:fenestal_shared>
+                        ${FNL_GEN_DIR}/fenestal.map
                 COMMENT "Checking the shared object's symbol versions"
                 VERBATIM)
         elseif(NOT WIN32 AND NOT APPLE)

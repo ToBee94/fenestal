@@ -168,6 +168,10 @@ bool json_str(const char *v, char *dst, size_t cap)
 						v += 6;
 					}
 				}
+				/* A NUL would end every reader's string here: a string
+				 * carrying one is refused, not silently cut. */
+				if (cp == 0)
+					return false;
 				k = utf8_encode(cp, buf);
 				if (k == 0)
 					k = utf8_encode(0xfffd, buf);

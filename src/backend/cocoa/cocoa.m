@@ -74,7 +74,7 @@
  * arrives as 0x0a there and the one between left Shift and Z as 0x32, the
  * reverse of an ANSI board's. iso_swap below puts them back where FnlKey
  * names them, as SDL does. */
-_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_KP_ENTER <= UINT8_MAX,
+_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_MUTE <= UINT8_MAX,
 			   "MAC_KEYS holds a FnlKey in a byte, 0 for none");
 
 static const uint8_t MAC_KEYS[128] = {

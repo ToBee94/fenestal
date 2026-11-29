@@ -1210,9 +1210,11 @@ static void cursor_show(App *a, KmsGlyph g)
 		p->cursor_crtc ? p->cursor_crtc : p->host->outputs[p->out_cur].crtc_id;
 	if (!crtc)
 		return; /* nothing can drive the output */
-	/* Refused on this output: not asked again per motion; another CRTC is
-	 * another plane's to answer. */
-	if (p->cursor_warned && p->cursor_warned_crtc == crtc)
+	/* Refused on this output: not asked to show again per motion; another
+	 * CRTC is another plane's to answer. A hide still runs: a pointer the
+	 * output refused to show must still be taken off it. */
+	if (p->cursor_warned && p->cursor_warned_crtc == crtc &&
+		g != KMS_GLYPH_NONE)
 		return;
 	/* The CRTC's lit state, read once per CRTC and not per motion: a GETCRTC
 	 * on every mouse move is a kernel ioctl that would block the pump behind
@@ -1295,7 +1297,10 @@ static void cursor_show(App *a, KmsGlyph g)
 	/* The glyph's buffer, made once per shape and shared by both paths. */
 	if (g != KMS_GLYPH_NONE && !p->glyph_handle[g] && !glyph_make(p, g)) {
 		cursor_warn(p, crtc, "no buffer for the cursor plane");
-		p->glyph_shown = g;
+		/* Nothing was applied: the shape stays unknown, not the one that
+		 * failed, or a later show at the same place would be taken as
+		 * already done. */
+		p->glyph_shown = KMS_GLYPH_UNSET;
 		return;
 	}
 	const int cx = g != KMS_GLYPH_NONE ? px - GLYPHS[g].hot_x : 0;
@@ -1333,7 +1338,7 @@ static void cursor_show(App *a, KmsGlyph g)
 	}
 	if (drm_ioctl(p->host->card_fd, DRM_IOCTL_MODE_CURSOR, &c) < 0) {
 		cursor_warn(p, crtc, "the output took no cursor");
-		p->glyph_shown = g;
+		p->glyph_shown = KMS_GLYPH_UNSET;
 		return;
 	}
 	p->glyph_shown = g;
@@ -1428,7 +1433,9 @@ static void cursor_free(struct BackendState *p)
 	cursor_mover_stop(p);
 	if (p->host->card_fd < 0)
 		return;
-	cursor_hide(p, false);
+	/* Synchronous: the plane must have let the buffer go before the
+	 * framebuffers below are removed. */
+	cursor_hide(p, true);
 	for (int g = 0; g < KMS_GLYPH_COUNT; g++) {
 		if (p->glyph_fb[g]) {
 			uint32_t fb = p->glyph_fb[g];

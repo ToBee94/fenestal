@@ -640,7 +640,8 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 		}
 		(void)resolve_target(app, p, true);
 		if (target < 0) {
-			fprintf(stderr, "no GPU %s in the list\n", p->to_name);
+			fprintf(stderr, "no GPU %s in the list\n",
+					p->to_name ? p->to_name : "with that index");
 			p->failed = true;
 			fnl_quit(app);
 			return;

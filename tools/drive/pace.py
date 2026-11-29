@@ -139,10 +139,6 @@ RUN_FAILED = (
     "frame lines ",
     "no window from ",
     "the program on ",
-    # The exception paths name the class: a program that started and did
-    # not end is the sweep's failure, as a machine that is not there is a
-    # skip.
-    "TimeoutExpired",
 )
 
 
@@ -316,11 +312,16 @@ def measure_native(b, variant, rate, seconds, settle, window, extra):
             time.sleep(window)
             c1, t1 = desk.cpu_seconds(), time.time()
             rc = proc.wait(timeout=seconds + 30)
-    # OSError as well: a laptop's agent answers over a socket,
-    # and a dropped connection is a socket.timeout or a reset, not the
-    # RuntimeError a refusal is -- one column lost, not the sweep.
-    except (Unreachable, RuntimeError, OSError,
-            subprocess.TimeoutExpired) as e:
+    # A timeout with no program is the machine or the staging, not a
+    # failure of the measuring: only a launched program that did not end
+    # is the sweep's. OSError as well: a laptop's agent answers over a
+    # socket, and a dropped connection is a socket.timeout or a reset, not
+    # the RuntimeError a refusal is -- one column lost, not the sweep.
+    except subprocess.TimeoutExpired as e:
+        if proc is not None:
+            return None, "no exit in %s: %s" % (seconds + 30, e)
+        return None, "%s: %s" % (type(e).__name__, e)
+    except (Unreachable, RuntimeError, OSError) as e:
         return None, "%s: %s" % (type(e).__name__, e)
     finally:
         if proc and proc.poll() is None:
@@ -454,7 +455,11 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
             time.sleep(window)
             c1, t1 = cpu(), time.time()
             rc = proc.wait(timeout=seconds + 30)
-    except (D.Unreachable, RuntimeError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired as e:
+        if proc is not None:
+            return None, "no exit in %s: %s" % (seconds + 30, e)
+        return None, "%s: %s" % (type(e).__name__, e)
+    except (D.Unreachable, RuntimeError) as e:
         return None, "%s: %s" % (type(e).__name__, e)
     finally:
         if proc and proc.poll() is None:

@@ -218,8 +218,10 @@ FNL_API const char *fnl_result_str(FnlResult r); /* [any] */
 FNL_API const char *fnl_last_error(void); /* [any] */
 /* The same text, copied into your own buffer, where the one above is valid
  * only until the next Fenestal call on this thread -- one call too few to log
- * it after anything else. Returns the bytes written, terminator not counted,
- * as snprintf does; a `cap` of 0 writes nothing and returns the length. */
+ * it after anything else. Returns the length the text would have, terminator
+ * not counted, as snprintf does: the bytes written where it fits, and the
+ * would-be length where it was cut. A `cap` of 0 writes nothing and returns
+ * the length. */
 FNL_API size_t fnl_error_copy(char *dst, size_t cap); /* [any] */
 
 /* One line, no trailing newline, no ownership. Called from any thread the
@@ -504,8 +506,9 @@ typedef struct {
 /* Every descriptor's first field is its own sizeof, which is the ABI story
  * for the shared build: a caller compiled against an older header passes a
  * smaller struct, and the library reads only the fields that existed then and
- * defaults the rest. A size it does not recognise is
- * FNL_ERR_VERSION_MISMATCH. */
+ * defaults the rest. A size larger than this build's is
+ * FNL_ERR_VERSION_MISMATCH; one smaller than a field the struct must have,
+ * or not a multiple of its alignment, is FNL_ERR_INVALID_ARGUMENT. */
 
 /* ---- a second window ------------------------------------------------------
  *
@@ -959,7 +962,9 @@ typedef struct {
 	bool fullscreen, maximized;
 } FnlWindowEvent;
 typedef struct {
-	bool lost; /* the images are not drawable until FNL_EVENT_GPU */
+	/* The images are not drawable until the device is back: fnl_image_valid()
+	 * says when, and FNL_EVENT_GPU only if another device is picked. */
+	bool lost;
 } FnlImageLostEvent;
 typedef struct {
 	int claim; /* the claim's index this frame, or -1 for none */
@@ -1366,10 +1371,10 @@ typedef enum {
 	FNL_GPU_KIND_SOFTWARE   = 4, /* a rasteriser on the CPU */
 } FnlGpuKind;
 
-/* How many GPUs the list has, and which is in use: -1 with no window or no
- * device yet. A second window drawn on the host's device (Vulkan) lists the
- * same GPUs as the first -- the GPU is the host's, and a move is refused while
- * both are open. */
+/* How many GPUs the list has (0 with no window or no device yet), and which
+ * is in use (-1 in those cases). A second window drawn on the host's device
+ * (Vulkan) lists the same GPUs as the first -- the GPU is the host's, and a
+ * move is refused while both are open. */
 FNL_API int fnl_gpu_count(const FnlApp *app);   /* [any] */
 FNL_API int fnl_gpu_current(const FnlApp *app); /* [any] */
 /* An entry's name, as fnl_gpu_name() gives the one in use, and "" past the
@@ -1693,7 +1698,9 @@ FNL_API void fnl_overlay_clip(FnlApp *app, int x, int y, int w,
  * are all zero. */
 typedef struct {
 	int rects, rects_max;     /* filled rectangles, and OVERLAY_MAX_RECTS  */
-	int strokes, strokes_max; /* strokes and elbows, and OVERLAY_MAX_SHAPES */
+	/* Every shape: strokes, elbows, washes, rounded rectangles, circles and
+	 * gradients. And OVERLAY_MAX_SHAPES. */
+	int strokes, strokes_max;
 	int glyphs, glyphs_max;   /* glyphs, and TEXT_MAX_GLYPHS                */
 } FnlOverlayCounts;
 
@@ -2251,6 +2258,9 @@ typedef enum {
  * cursor as it found it. */
 FNL_API void fnl_set_cursor(FnlApp *app, FnlCursor shape); /* [any] */
 
+/* The largest side fnl_set_cursor_image() takes, in pixels. */
+#define FNL_CURSOR_IMAGE_MAX 256
+
 /* The pointer as an image of the caller's, shown where fnl_set_cursor()'s
  * shape would be and in its place: over what the caller draws, and nowhere
  * else -- the library's titlebar, its resize edges and a capture keep theirs,
@@ -2283,7 +2293,6 @@ FNL_API void fnl_set_cursor(FnlApp *app, FnlCursor shape); /* [any] */
  * Wayland or X11 server without those -- it returns false and the pointer
  * keeps fnl_set_cursor()'s shape, which a caller sets beside the image for
  * that reason. Known once the window is open. */
-#define FNL_CURSOR_IMAGE_MAX 256
 FNL_API bool fnl_set_cursor_image(FnlApp *app, const uint8_t *rgba, int w,
 								  int h, int hot_x, int hot_y,
 								  int scale120); /* [any] */

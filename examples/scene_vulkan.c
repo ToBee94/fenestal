@@ -111,25 +111,10 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 
 int main(void)
 {
-	/* What the scene needs of the device beyond the library's own, asked in
-	 * the descriptor: anisotropic filtering as a core feature, and timeline
-	 * semaphores as a feature of Vulkan 1.2's chain. Both are optional here
-	 * -- a device without them fails the window with the name in the log --
-	 * so a real program asks only for what it cannot draw without. The
-	 * setup and what it points at outlive the host: static. */
-	static const VkPhysicalDeviceFeatures features = {
-		.samplerAnisotropy = VK_TRUE,
-	};
-	static const VkPhysicalDeviceTimelineSemaphoreFeatures timeline = {
-		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES,
-		.timelineSemaphore = VK_TRUE,
-	};
-	static const FnlVulkanSetup setup = {
-		.size          = sizeof setup,
-		.api_version   = VK_API_VERSION_1_2,
-		.features      = &features,
-		.feature_chain = &timeline,
-	};
+	/* The scene here is one clear, so it asks the device for nothing beyond
+	 * the library's own: no FnlVulkanSetup. A program with a scene asks
+	 * there for the features it cannot draw without, and a device without
+	 * them fails the window with the name in the log. */
 	FnlInitDesc desc;
 	memset(&desc, 0, sizeof desc);
 	desc.size = sizeof desc;
@@ -138,7 +123,6 @@ int main(void)
 	/* The renderer the scene is written for, which a build of several
 	 * renderers must not trade for another. */
 	desc.renderer = FNL_RENDERER_VULKAN;
-	desc.vulkan_setup = &setup;
 
 	FnlApp *app;
 	if (fnl_init(&desc, &app) < 0)

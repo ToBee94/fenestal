@@ -178,7 +178,18 @@ X11KeymapAsk x11_keymap_ask(struct BackendState *p)
 
 void x11_keymap_take(struct BackendState *p, X11KeymapAsk ask)
 {
-	static const uint8_t COLUMN[8][2] = {
+	/* The core mapping's order is not one list: XKB's is G1L1 G1L2 G2L1
+	 * G2L2, then the remaining levels by level -- G1L3 G2L3 for two
+	 * three-level groups, G1L3 G1L4 G2L3 G2L4 for four. A keymap of three
+	 * columns is one group's three levels. */
+	static const uint8_t COL3[3][2] = {
+		{ 0, 0 }, { 0, 1 }, { 0, 2 },
+	};
+	static const uint8_t COL6[6][2] = {
+		{ 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 },
+		{ 0, 2 }, { 1, 2 },
+	};
+	static const uint8_t COL8[8][2] = {
 		{ 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 },
 		{ 0, 2 }, { 0, 3 }, { 1, 2 }, { 1, 3 },
 	};
@@ -207,6 +218,8 @@ void x11_keymap_take(struct BackendState *p, X11KeymapAsk ask)
 	memset(&p->keymap, 0, sizeof p->keymap);
 	p->mod_num = p->mod_level3 = p->mod_switch = 0;
 	const int per = r->keysyms_per_keycode;
+	const uint8_t (*COLUMN)[2] =
+		per == 3 ? COL3 : per == 6 ? COL6 : COL8;
 	const xcb_keysym_t *syms = xcb_get_keyboard_mapping_keysyms(r);
 	const int total = xcb_get_keyboard_mapping_keysyms_length(r);
 	/* The reply's own length decides how many rows are read, not the range

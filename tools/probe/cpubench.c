@@ -62,7 +62,8 @@ int main(void)
 		for (int t = 1; t <= 8; t *= 2) {
 			double dt = run(t);
 			printf("%d thread%s: %7.1f ms  (%.0f Melem/s total)\n", t,
-				   t == 1 ? " " : "s", dt * 1e3, 60.0 * N * t / dt / 1e6);
+				   t == 1 ? " " : "s", dt * 1e3,
+				   60.0 * 256 * N * t / dt / 1e6);
 		}
 	return 0;
 }

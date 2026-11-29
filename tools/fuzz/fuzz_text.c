@@ -50,11 +50,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		for (int max_w = 8; max_w <= 96; max_w += 11) {
 			char buf[64];
 			text_elide(buf, sizeof buf, s, max_w, (TextSize)sz);
-			const size_t n = strlen(buf);
-			if (n + 1 > sizeof buf) {
-				fprintf(stderr, "elide: overran, n %zu\n", n);
+			/* Bounded first: strlen() would be the overrun the check
+			 * exists to catch. */
+			const char *nul = memchr(buf, 0, sizeof buf);
+			if (!nul) {
+				fprintf(stderr, "elide: overran, not terminated\n");
 				abort();
 			}
+			const size_t n = (size_t)(nul - buf);
 			const int w = text_width(buf, (TextSize)sz);
 			if (w > max_w) {
 				fprintf(stderr, "elide: %d points for %d, sz %d: %s\n",

@@ -698,7 +698,10 @@ static void run_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 			drain_shown(app, false);
 			R.sample_t = now;
 			R.measure_t0 = now;
-			R.sample_frames = 0;
+			/* The first measure frame is the window's boundary and not
+			 * one of its frames: the interval rows begin with the one
+			 * after it, whose place the NAN below keeps. */
+			R.sample_frames = r->frames + 1;
 			R.sample_inputs = 0;
 			double user, sys;
 			R.sample_cpu = testbed_proc_times(&user, &sys) ? user + sys : -1.0;
@@ -952,14 +955,18 @@ static void request_mode(FnlApp *app, const char *text)
 
 	if (m.refresh_mhz == 0) {
 		FnlMode got;
+		bool found = false;
 		/* Largest first and, within a size, fastest first. */
 		for (int i = 0; fnl_mode_get(app, i, &got); i++) {
 			if (got.w_px == w && got.h_px == h) {
-				m = got;
+				m     = got;
+				found = true;
 				break;
 			}
 		}
-		if (m.refresh_mhz == 0) {
+		/* Found with no rate known is the size asked for, and the
+		 * fastest mode of it: not absent. */
+		if (!found) {
 			fprintf(stderr, "bench: the output has no %ldx%ld mode\n", w, h);
 			return;
 		}

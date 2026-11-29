@@ -95,7 +95,7 @@ main(int argc, char **argv)
 {
 	const char *want = argc > 1 ? argv[1] : "NVK";
 	const char *card = argc > 2 ? argv[2] : "/dev/dri/card1";
-	uint32_t w = argc > 4 ? (uint32_t)atoi(argv[3]) : 1920;
+	uint32_t w = argc > 3 ? (uint32_t)atoi(argv[3]) : 1920;
 	uint32_t h = argc > 4 ? (uint32_t)atoi(argv[4]) : 1080;
 	int rounds = argc > 5 ? atoi(argv[5]) : 20;
 	if (rounds < 1 || rounds > 1000)

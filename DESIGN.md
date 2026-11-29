@@ -947,13 +947,14 @@ one: a cross build cannot run the dump):
   none.
 - **The export list.** The archive's globals and the DLL's exports are the
   `FNL_API` prototypes, read out of the headers; the shared object's symbols
-  are versioned `FENESTAL_0`, one node until 1.0, when each minor release
-  that adds gets a node of its own and the wildcard goes for an explicit list
-  (`fenestal.map`). `tools/check-version-map.py` checks the map against the
-  headers, and after each ELF link that every exported `fnl_*` carries the
-  node the map gives it. Windows and macOS have no versions, and for them and
-  for a static build `fnl_init()` accepts a header whose minor is not above
-  the library's.
+  are versioned by the release that added them -- `FENESTAL_1_0` for 1.0's,
+  each later minor that adds getting a node of its own, with no wildcard and
+  an explicit list (`fenestal.map`). `tools/check-version-map.py` checks the
+  map against the headers, and after each ELF link that every exported
+  `fnl_*` carries the node the map gives it, and that every name the tree's
+  generated map lists is exported. Windows and macOS have no versions, and
+  for them and for a static build `fnl_init()` accepts a header whose minor
+  is not above the library's.
 - **The headers alone**, compiled as C11 and as C++11 through C++20, pedantic
   and warning-free (`tools/headercheck.c`).
 

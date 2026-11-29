@@ -1340,7 +1340,9 @@ static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t ax,
 	 * step. What is left is at most the count itself. */
 	if ((given > 0.0) != (v > 0))
 		given = 0.0;
-	const double most = (double)(v > 0 ? v : -v);
+	/* In double first: -INT32_MIN overflows an int. */
+	const double vv   = (double)v;
+	const double most = vv > 0.0 ? vv : -vv;
 	if (given > most)
 		given = most;
 	const double notches = (double)v - given;

@@ -209,6 +209,19 @@ void testbed_titlebar_custom_event(FnlApp *app, const FnlEvent *ev)
 		return;
 	}
 
+	/* The pointer left, or the keyboard focus did: the highlight and the
+	 * hand are this bar's, and neither outlives the pointer over it. */
+	if (ev->type == FNL_EVENT_LEAVE ||
+		(ev->type == FNL_EVENT_FOCUS && !ev->focus.focused)) {
+		if (atomic_load(&hovered_app) == app &&
+			atomic_load(&hovered) >= 0) {
+			atomic_store(&hovered, -1);
+			fnl_set_cursor(app, FNL_CURSOR_DEFAULT);
+			fnl_invalidate(app);
+		}
+		return;
+	}
+
 	if (ev->type == FNL_EVENT_MOTION) {
 		const int now = button_at(app, ev->motion.x, ev->motion.y);
 		const int was = atomic_load(&hovered_app) == app

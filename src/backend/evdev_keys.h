@@ -20,7 +20,7 @@
 
 #include "core/app.h"
 
-_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_KP_ENTER <= UINT8_MAX,
+_Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_MUTE <= UINT8_MAX,
 			   "EVDEV_KEYS stores FnlKey in a byte and reads a gap as UNKNOWN");
 
 static const uint8_t EVDEV_KEYS[128] = {

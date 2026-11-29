@@ -377,8 +377,9 @@ def flat(doc):
             if isinstance(v, dict) and "value" in v:
                 row["%s.%s" % (group, name)] = v["value"]
             elif isinstance(v, dict):
-                for part in ("mean", "p50", "p99", "max"):
-                    row["%s.%s.%s" % (group, name, part)] = v[part]
+                for part in ("min", "mean", "p50", "p95", "p99", "max"):
+                    if part in v:
+                        row["%s.%s.%s" % (group, name, part)] = v[part]
     return row
 
 

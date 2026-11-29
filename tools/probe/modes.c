@@ -57,6 +57,8 @@ int main(int argc, char **argv)
 		}
 		m.dmDisplayFrequency = (DWORD)atoi(argv[2]);
 		m.dmFields = DM_DISPLAYFREQUENCY;
+		/* The enumeration's driver data is not ours to send back. */
+		m.dmDriverExtra = 0;
 		/* No CDS_UPDATEREGISTRY: the mode is this session's and is not
 		 * what the machine comes back to. */
 		const LONG rc = ChangeDisplaySettingsExA(argv[1], &m, NULL, 0, NULL);

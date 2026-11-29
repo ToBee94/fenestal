@@ -82,7 +82,7 @@ class Screencast:
         # The process's own, as portal.c's token_make(): the portal keeps
         # the request object at <sender>/<token>, and a later run handed
         # the same unique name is refused a token an earlier one used.
-        token = "fnlcast%d-%d" % (os.getpid(), self.seq)
+        token = "fnlcast%d_%d" % (os.getpid(), self.seq)
         path = "/org/freedesktop/portal/desktop/request/%s/%s" % (self.sender,
                                                                   token)
         done = threading.Event()

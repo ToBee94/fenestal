@@ -449,16 +449,16 @@ experimental in the header: no panel has shown it yet.
   that thread, and from the callbacks as the GPU handles do.
 
 - **FreeBSD.** A native `freebsd` target: Wayland, X11 and KMS, drawn with
-  Vulkan and OpenGL. The KMS backend's DRM headers come from libdrm, its
+  Vulkan. The KMS backend's DRM headers come from libdrm, its
   input from FreeBSD's evdev, and the event loop is `poll()` and a pipe.
 - **Windows: the Universal CRT, and MSVC.** The `win64` mingw tree now
   links the UCRT and not msvcrt.dll, and refuses a compiler that targets
   msvcrt. A native `win64-msvc` target builds the same library and
   programs with cl.exe; its static archive keeps its internal symbols
   global, and the DLL exports the API alone as before.
-- **macOS universal.** `./build.sh macos-universal` builds the two
-  architecture slices and joins every library and program with `lipo` into
-  `build/macos-universal/<variant>`.
+- **macOS universal.** `./build.sh macos` builds both processors' slices
+  and joins every library and program with `lipo` into
+  `build/macos/<variant>`.
 - **HDR, and the colour of the window in the API.** `FnlInitDesc::want_color`
   asks for an extended-linear or PQ output, `FNL_COLOR` in the environment
   names one that is taken or fails, and `FnlFrame::color` /
@@ -473,7 +473,7 @@ experimental in the header: no panel has shown it yet.
   the connector's EDID carries the HDR metadata block, encoding in a last
   pass (`encode.frag`) so that nothing blends in PQ code values, and telling
   a KMS connector in `HDR_OUTPUT_METADATA` and `Colorspace` what it shows.
-  X11, OpenGL and Vulkan through DXGI present SDR.
+  X11, and Vulkan through DXGI, present SDR.
   The testbed's `--colour=<srgb|linear|pq>` sets it, and its
   grey ramp climbs above SDR white on an HDR output.
 
@@ -543,7 +543,7 @@ experimental in the header: no panel has shown it yet.
   `xcb_connection_t *`, and one destroyed and rebuilt at the same address drew
   X errors and a bogus allocation from it. The pump's connection stays the
   window's.
-- An **OpenGL** window's `EGLDisplay` is the process's, not the window's:
+- An **OpenGL** window's `EGLDisplay` was the process's, not the window's:
   every window on one window server asks EGL for the same display (X11's
   graphics connection is one now, and Wayland's display always was), so
   closing one window no longer terminates it under the others. Each window
@@ -552,7 +552,7 @@ experimental in the header: no panel has shown it yet.
   so a driver that counts initializes ends where it began. The two-window
   `x11-gl` round found it: the second window's close left the first swapping
   `EGL_NOT_INITIALIZED`.
-- The OpenGL renderer's **entry-point table is the window's**, not the
+- The OpenGL renderer's **entry-point table was the window's**, not the
   process's: `gl.Name()` resolves through the calling thread's binding to the
   window it last built, entered or destroyed (`RendererState::funcs`), so a
   second window's build on the main thread no longer rewrites the table under

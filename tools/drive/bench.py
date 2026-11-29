@@ -316,6 +316,12 @@ def run_bare(b, variant, args, log_path, with_hands=False):
                 threading.Thread(target=hands_thread, args=(h, proc),
                                  daemon=True).start()
             proc.wait(timeout=timeout_for(args))
+    # A deadline that ran out with a program launched is a failed run; one
+    # the staging or the machine's own reach hit, with none, is a skip.
+    except subprocess.TimeoutExpired as e:
+        if proc is not None:
+            return "no end within %d s" % timeout_for(args)
+        return "%s: %s" % (type(e).__name__, e)
     # Whatever it was, it is this run's: the next goes on.
     except Exception as e:
         return "%s: %s" % (type(e).__name__, e)
@@ -533,8 +539,7 @@ def main():
                 # A program that started and then hung or crashed is a
                 # failure, not a machine this harness cannot reach: both
                 # runners say a deadline that ran out, after the launch.
-                failed = (why.startswith("no end within") or
-                          why.startswith("TimeoutExpired"))
+                failed = why.startswith("no end within")
                 print("  %s -- %s" % ("failed" if failed else "skipped",
                                       why))
                 if failed:

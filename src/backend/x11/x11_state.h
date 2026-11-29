@@ -248,6 +248,7 @@ struct BackendState {
 	 * comes back, and a request that reverses one still in flight must not
 	 * compare equal to a state it has not reached yet. */
 	bool fs_asked, fs_asked_on;
+	double fs_asked_until;
 
 	/* _NET_WM_SYNC_REQUEST (x11_ext.c). The counter, or 0 without the SYNC
 	 * extension. The value the manager last asked for: its low word, and

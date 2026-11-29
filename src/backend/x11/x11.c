@@ -33,6 +33,11 @@
  * two together, so this is the bound and not the wait. */
 #define SYNC_CONFIGURE_WAIT 0.05
 
+/* How long a fullscreen request counts as in flight. A manager that refuses
+ * or loses one must not make the next same-direction ask a no-op; real ones
+ * answer in a frame or two. Seconds. */
+#define FULLSCREEN_WAIT 0.5
+
 /* How long a sync value kept for its frame's completion waits for it before
  * going anyway (x11_flush()). It was two periods at 60 Hz -- Vulkan's bound
  * for the same wait -- and measured too tight: over 145 completions on this
@@ -1103,11 +1108,14 @@ static void x11_set_fullscreen(App *a, bool on)
 		 * comes back, so a request is compared with the one in flight where
 		 * there is one: a reversal asked inside that round trip would
 		 * otherwise look like a no-op and be dropped. */
-		const bool here = p->fs_asked ? p->fs_asked_on : a->is_fullscreen;
+		const bool pending =
+			p->fs_asked && now_seconds() < p->fs_asked_until;
+		const bool here = pending ? p->fs_asked_on : a->is_fullscreen;
 		if (on == here)
 			return;
-		p->fs_asked    = true;
-		p->fs_asked_on = on;
+		p->fs_asked       = true;
+		p->fs_asked_on    = on;
+		p->fs_asked_until = now_seconds() + FULLSCREEN_WAIT;
 		wm_state_set(p, p->atom[FNL_ATOM_NET_WM_STATE_FULLSCREEN],
 					 XCB_ATOM_NONE, on);
 		/* The state is adopted when the manager's property change arrives;
