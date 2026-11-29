@@ -1097,10 +1097,17 @@ static void fit_opening(App *a, int s120)
 static void x11_set_fullscreen(App *a, bool on)
 {
 	struct BackendState *p = a->backend_state;
-	if (on == a->is_fullscreen)
-		return;
 
 	if (p->ewmh) {
+		/* The window's state moves only when the manager's property change
+		 * comes back, so a request is compared with the one in flight where
+		 * there is one: a reversal asked inside that round trip would
+		 * otherwise look like a no-op and be dropped. */
+		const bool here = p->fs_asked ? p->fs_asked_on : a->is_fullscreen;
+		if (on == here)
+			return;
+		p->fs_asked    = true;
+		p->fs_asked_on = on;
 		wm_state_set(p, p->atom[FNL_ATOM_NET_WM_STATE_FULLSCREEN],
 					 XCB_ATOM_NONE, on);
 		/* The state is adopted when the manager's property change arrives;
@@ -1108,6 +1115,8 @@ static void x11_set_fullscreen(App *a, bool on)
 		app_mark_urgent(a);
 		return;
 	}
+	if (on == a->is_fullscreen)
+		return;
 	unmanaged_state_set(a, &a->is_fullscreen, on);
 }
 
@@ -1730,6 +1739,10 @@ static void read_wm_state(App *a)
 	/* Both axes: a window maximized in one direction can still be dragged, and
 	 * the titlebar's icon should still offer to make it bigger. */
 	const bool mx = vert && horz;
+	/* The manager has reached the state last asked of it, if it matches:
+	 * the request is answered, whether or not anything else moved. */
+	if (p->fs_asked && fs == p->fs_asked_on)
+		p->fs_asked = false;
 	if (fs == a->is_fullscreen && mx == a->is_maximized &&
 		fnl_atomic_load_bool(&p->on_screen) == (p->mapped && !hidden))
 		return;

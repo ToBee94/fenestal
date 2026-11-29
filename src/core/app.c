@@ -3740,8 +3740,11 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 	a->want_color  = h->windows ? h->windows->want_color : FNL_COLOR_SRGB;
 	a->color_named = h->windows ? h->windows->color_named : false;
 	a->deco_h        = DECO_TITLEBAR_H;
-	a->late_latch    = true;
-	a->late_fixed    = false;
+	/* The first window's, as the colour below is: FnlWindowDesc has no
+	 * field for either, and the program-level ask (FnlInitDesc's
+	 * no_late_latch, FNL_LATE_LATCH_MS) is the first window's. */
+	a->late_latch = h->windows ? h->windows->late_latch : true;
+	a->late_fixed = h->windows ? h->windows->late_fixed : 0.0;
 	a->present_block = -1.0;
 	a->late_held     = -1.0;
 	a->scale_override120 = env_scale120();

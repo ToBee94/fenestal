@@ -102,7 +102,9 @@ def result(line):
     if "cells" in line:
         cells = line["cells"]
         idle = cells.get("0")
-        rates = len(cells) - ("border" in cells) - ("draw" in cells)
+        # `0` is the idle cell, read apart; `border` and `draw` are rows.
+        rates = (len(cells) - ("0" in cells) - ("border" in cells) -
+                 ("draw" in cells))
         said = "%d rate%s%s" % (rates, "" if rates == 1 else "s",
                                 ", border" if "border" in cells else "")
         if idle:

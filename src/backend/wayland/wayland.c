@@ -1329,12 +1329,20 @@ static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t ax,
 	const int i      = ax == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? 1 : 0;
 	const double now = now_seconds();
 	/* What the notch's smooth parts gave, if they came just before. */
-	const double given =
-		now - hs->wheel_credit_t[i] <= WHEEL_CREDIT_S ? hs->wheel_credit[i]
-													  : 0.0;
+	double given = now - hs->wheel_credit_t[i] <= WHEEL_CREDIT_S
+					   ? hs->wheel_credit[i]
+					   : 0.0;
 	hs->wheel_credit[i] = 0.0;
 	hs->axis_twin[i]    = true;
 	hs->axis_notch[i]   = 0.0; /* suppressed below, and its axis skipped */
+	/* Only travel the same way as the count was that notch's: a smooth part
+	 * the other way was not, and taking it off would reverse or inflate the
+	 * step. What is left is at most the count itself. */
+	if ((given > 0.0) != (v > 0))
+		given = 0.0;
+	const double most = (double)(v > 0 ? v : -v);
+	if (given > most)
+		given = most;
 	const double notches = (double)v - given;
 	if (notches > -1e-6 && notches < 1e-6)
 		return; /* the parts made the notch, to rounding */

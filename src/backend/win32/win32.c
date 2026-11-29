@@ -1415,6 +1415,21 @@ static void on_focus(App *a, bool in)
 	/* Nor does the low half of a pair cut by the move: a later lone one
 	 * must not be joined to this high one. */
 	a->backend_state->char_high = 0;
+	/* A composition does not survive it either: the context goes with the
+	 * focus, and a caller drawing the last preedit over an unfocused window
+	 * would draw something gone, as the other backends' leave clears it. */
+	if (!in) {
+		const HWND hwnd = a->backend_state->hwnd;
+		if (imm.get && hwnd) {
+			const HIMC c = imm.get(hwnd);
+			if (c) {
+				imm.notify(c, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+				imm.release(hwnd, c);
+			}
+		}
+		app_compose_set(a, NULL);
+		a->backend_state->ime_composing = false;
+	}
 	if (in)
 		seed_held_keys(a);
 	/* The confinement goes with the focus and the capture does not.
@@ -1544,8 +1559,9 @@ static bool imm_load(void)
 static void imm_string(HIMC c, DWORD which, char *out, int out_n)
 {
 	WCHAR w[256];
-	WCHAR *heap = NULL;
-	WCHAR *s    = w;
+	WCHAR *heap  = NULL;
+	WCHAR *s     = w;
+	size_t units = sizeof w / sizeof *w;
 	LONG got = imm.string(c, which, w, (DWORD)(sizeof w - sizeof *w));
 	/* A buffer too small is answered with the size needed and nothing
 	 * copied: the string is asked for again, whole, in a buffer that holds
@@ -1555,19 +1571,42 @@ static void imm_string(HIMC c, DWORD which, char *out, int out_n)
 		if (!heap) {
 			got = 0;
 		} else {
-			got = imm.string(c, which, heap, (DWORD)got);
-			s   = heap;
+			/* The second answer may be a larger requirement again --
+			 * the composition moved between the calls -- and then it
+			 * copied nothing into the block. */
+			const LONG room = got;
+			units = (size_t)got / sizeof *w + 1u;
+			got   = imm.string(c, which, heap, (DWORD)got);
+			if (got > room)
+				got = 0;
+			s = heap;
 		}
 	}
 	size_t n = got > 0 ? (size_t)got / sizeof *w : 0;
-	/* The heap has the terminator's unit of its own; the stack does not,
-	 * and a count at its end is held to what was written. */
-	const size_t cap = s == w ? sizeof w / sizeof *w : n + 1;
-	if (n >= cap)
-		n = cap - 1;
+	if (n >= units)
+		n = units - 1;
 	s[n] = 0;
-	if (!WideCharToMultiByte(CP_UTF8, 0, s, -1, out, out_n, NULL, NULL))
+	if (out_n <= 1) {
+		if (out_n == 1)
+			out[0] = '\0';
+		free(heap);
+		return;
+	}
+	/* What `out` can hold, a character at worst four bytes: a composition
+	 * past that is cut rather than the event emptied, and never between
+	 * the halves of a surrogate pair. */
+	size_t take = n;
+	const size_t most = out_n > 1 ? (size_t)(out_n - 1) / 4u : 0;
+	if (take > most)
+		take = most;
+	if (take > 0 && take < n && s[take - 1] >= 0xD800 && s[take - 1] <= 0xDBFF)
+		take--;
+	const int made = WideCharToMultiByte(CP_UTF8, 0, s, (int)take, out,
+										out_n - 1, NULL, NULL);
+	if (made <= 0)
 		out[0] = '\0';
+	else
+		out[made] = '\0';
 	free(heap);
 }
 

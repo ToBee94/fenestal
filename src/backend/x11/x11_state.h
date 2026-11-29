@@ -243,6 +243,11 @@ struct BackendState {
 	 * tear. Read once -- a compositor that comes or goes afterwards is not
 	 * followed. */
 	bool composited;
+	/* The fullscreen state last asked of an EWMH manager, and whether one
+	 * is in flight: the window's own moves only when the property change
+	 * comes back, and a request that reverses one still in flight must not
+	 * compare equal to a state it has not reached yet. */
+	bool fs_asked, fs_asked_on;
 
 	/* _NET_WM_SYNC_REQUEST (x11_ext.c). The counter, or 0 without the SYNC
 	 * extension. The value the manager last asked for: its low word, and

@@ -139,6 +139,10 @@ RUN_FAILED = (
     "frame lines ",
     "no window from ",
     "the program on ",
+    # The exception paths name the class: a program that started and did
+    # not end is the sweep's failure, as a machine that is not there is a
+    # skip.
+    "TimeoutExpired",
 )
 
 

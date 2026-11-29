@@ -375,8 +375,12 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		.sharingMode   = VK_SHARING_MODE_EXCLUSIVE,
 		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
 	};
-	if (VKR(vkCreateImage(VK(a)->device, &ici, NULL, &o->image)) < 0)
+	/* Made aside and taken on success: the fields are the teardown's, and a
+	 * refused create's out parameter may be anything. */
+	VkImage image = VK_NULL_HANDLE;
+	if (VKR(vkCreateImage(VK(a)->device, &ici, NULL, &image)) < 0)
 		goto fail;
+	o->image = image;
 
 	VkMemoryRequirements req;
 	vkGetImageMemoryRequirements(VK(a)->device, o->image, &req);
@@ -389,8 +393,10 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		.allocationSize  = req.size,
 		.memoryTypeIndex = type,
 	};
-	if (VKR(vkAllocateMemory(VK(a)->device, &mai, NULL, &o->mem)) < 0)
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	if (VKR(vkAllocateMemory(VK(a)->device, &mai, NULL, &mem)) < 0)
 		goto fail;
+	o->mem = mem;
 	if (VKR(vkBindImageMemory(VK(a)->device, o->image, o->mem, 0)) < 0)
 		goto fail;
 
@@ -497,8 +503,9 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 	return true;
 
 fail:
-	/* The handles a failed call wrote are undefined, and every one was nulled
-	 * by calloc(): destroying them is safe on any prefix. */
+	/* A handle is the field's only once the call that made it succeeded, so
+	 * a failed create left nothing undefined here: destroying a prefix of
+	 * what was made is safe. */
 	vkDestroyImageView(VK(a)->device, o->view, NULL);
 	vkDestroyImage(VK(a)->device, o->image, NULL);
 	vkFreeMemory(VK(a)->device, o->mem, NULL);

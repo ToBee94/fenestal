@@ -1730,12 +1730,13 @@ bool app_taau_follows(const App *a, uint64_t last, bool written)
 	return written && (a->presents == last + 1 || !moved);
 }
 
-static bool draw_state_update(App *a, const Latch *l)
+static bool draw_state_update(App *a, const Latch *l, bool *stale)
 {
 	/* A caller image was destroyed inside the frame that recorded it (see
 	 * fnl_image_destroy()): that recording named it and was submitted, and
 	 * the renderers have let its device object go since. Every image
 	 * records afresh from this turn, so no later frame resubmits it. */
+	*stale = a->records_stale;
 	if (a->records_stale) {
 		a->records_stale = false;
 		a->record_gen++;
@@ -2439,7 +2440,8 @@ void *render_loop(void *arg)
 		if (a->resting)
 			app_metrics_sample(a, a->latch_time);
 
-		const bool moved = draw_state_update(a, &l);
+		bool stale       = false;
+		const bool moved = draw_state_update(a, &l, &stale);
 
 		/* After the rebuild and before draw_frame: the one point in the turn
 		 * where the extent, margin, scale and latched state agree, and ahead
@@ -2460,13 +2462,12 @@ void *render_loop(void *arg)
 
 		const bool changed = rebuild || scene_rebuild || l.cfg_pending ||
 							 urgent || a->record_gen != a->shown_gen;
-		/* A recording that went stale -- an image destroyed inside it, a
-		 * veil's snapshot -- is a frame like any other, and its cost
-		 * belongs in the means: not the frame drawn only to show the
-		 * figures that `figures` below names. */
+		/* Every reason to draw beyond the figures: a draw state that moved,
+		 * a pending event, a rebuild. The figure fields are left out of
+		 * `moved` (draw_state_update()), so their move reaches `changed`
+		 * alone -- which is the `figures` below. */
 		const bool other = rebuild || scene_rebuild || l.cfg_pending ||
-						   urgent || moved || events ||
-						   a->record_gen != a->shown_gen;
+						   urgent || moved || events;
 		/* A resting window that draws for the figures alone: one that shows
 		 * them moved -- the metrics panel's process figures among them, at
 		 * most once a METRICS_WINDOW -- or a sample a caller keeps them
@@ -2480,7 +2481,12 @@ void *render_loop(void *arg)
 		 * a publish of their own owed, and their times in the means: not
 		 * where a resting window draws only to show them, unless that is
 		 * what it was asked to keep doing. */
-		if (other || sampling)
+		/* A recording gone stale -- an image destroyed inside it -- is a
+		 * frame like any other, and its cost belongs in the means, though
+		 * it is drawn at rest and so is a figures frame for the rest's
+		 * purposes. A figure frame is the panel measuring itself and is
+		 * left out. */
+		if (other || sampling || (figures && stale))
 			a->cost_counts = true;
 		else if (figures)
 			a->cost_counts = false;

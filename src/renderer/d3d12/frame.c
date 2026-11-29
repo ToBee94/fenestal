@@ -745,15 +745,20 @@ static bool via11_remake(App *a)
 static void shown_stamp(App *a, uint64_t index, double at)
 {
 	struct RendererState *g = D3D(a);
-	UINT number;
-	if (FAILED(IDXGISwapChain3_GetLastPresentCount(g->swapchain, &number)))
-		return;
-	app_present_numbered(a, index, number, at);
-	bool ask = true;
+	bool busy = false, ask = true;
 	if (g->shown_ready) {
 		fnl_mutex_lock(&g->shown_lock);
-		ask = !g->no_stats && !g->shown_busy;
+		busy = g->shown_busy;
+		ask  = !g->no_stats && !busy;
 		fnl_mutex_unlock(&g->shown_lock);
+	}
+	/* Neither query while the waiter is asking: the count too, as the
+	 * comment above says. */
+	if (!busy) {
+		UINT number;
+		if (SUCCEEDED(IDXGISwapChain3_GetLastPresentCount(g->swapchain,
+														  &number)))
+			app_present_numbered(a, index, number, at);
 	}
 	DXGI_FRAME_STATISTICS st;
 	LARGE_INTEGER freq;

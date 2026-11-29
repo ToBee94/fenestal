@@ -415,8 +415,13 @@ FnlResult create_text_pipeline(App *a)
 	/* The two modules are this function's, so the layout is not built through
 	 * VK_TRY: every child of a device must be destroyed before it, and a
 	 * module leaked here is one destroy_device_objects() cannot reach. */
-	FnlResult rc = VKR(vkCreatePipelineLayout(VK(a)->device, &lci, NULL,
-											  &VK(a)->text_layout));
+	/* Made aside and taken on success, as every handle is: a refused
+	 * create's out parameter may be anything, and the teardown destroys
+	 * what it finds. */
+	VkPipelineLayout tl = VK_NULL_HANDLE;
+	FnlResult rc = VKR(vkCreatePipelineLayout(VK(a)->device, &lci, NULL, &tl));
+	if (rc >= 0)
+		VK(a)->text_layout = tl;
 	if (rc >= 0) {
 		const VkVertexInputAttributeDescription va[3] = {
 			{ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,

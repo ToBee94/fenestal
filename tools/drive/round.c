@@ -333,7 +333,11 @@ static int g_patience = 1;
 
 static double patience(void)
 {
-	return (double)g_patience;
+	/* --timeout stretches every wait, not only one call's reply: a wait is
+	 * a fifth of it (five seconds, the default, is one), and a checker's
+	 * three of those. */
+	const int base = g_timeout_s > 5 ? g_timeout_s / 5 : 1;
+	return (double)(base * g_patience);
 }
 
 static const char *state_json(void)
@@ -565,6 +569,23 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 		}
 		check("the window is on the pinned output", pinned, g_output);
 	}
+}
+
+/* The sanitizers' reports, as signals.py's REPORTS: TSan's race is a
+ * WARNING, UBSan's a runtime error, and neither makes the program exit
+ * non-zero by itself, so the exit status alone would pass them. */
+static const char *sanitizer_report(const char *log)
+{
+	static const char *const REPORTS[] = {
+		"ERROR: AddressSanitizer", "WARNING: ThreadSanitizer",
+		"runtime error:", "assertion failed", "LeakSanitizer",
+	};
+	for (size_t i = 0; i < sizeof REPORTS / sizeof REPORTS[0]; i++) {
+		const char *at = strstr(log, REPORTS[i]);
+		if (at)
+			return at;
+	}
+	return NULL;
 }
 
 static void section_keys(Port *p)
@@ -908,7 +929,7 @@ static void section_leaving(Prog *pr, Port *p)
 	}
 	check("exits on Escape", pr->ended && pr->rc == 0, "");
 	lines_read(pr);
-	const char *bad = pr->lines.p ? strstr(pr->lines.p, "ERROR:") : NULL;
+	const char *bad = pr->lines.p ? sanitizer_report(pr->lines.p) : NULL;
 	check("no sanitizer report in the log", bad == NULL, bad ? bad : "");
 }
 
@@ -2562,8 +2583,10 @@ int main(int argc, char **argv)
 							 log_path);
 
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);
+	/* A round that never ran -- the agent did not answer, the port was
+	 * never opened -- is a skipped line, not a pass of no checks. */
 	ledger_record(env_name ? env_name : backend, variant, now_s() - t_start,
-				  NULL);
+				  rc == 2 && g_checks == 0 ? "the round could not run" : NULL);
 	if (g_failed)
 		printf("%s", g_fails.p ? g_fails.p : "");
 	return rc;

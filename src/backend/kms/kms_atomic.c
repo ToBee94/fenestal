@@ -196,6 +196,11 @@ static bool at_crtc_read(int fd, AtCrtc *c, const uint32_t *planes, int nplane,
 			continue;
 		if (!(gp.possible_crtcs & (1u << crtc_index)))
 			continue;
+		/* A plane another CRTC is lighting is not this one's to take: the
+		 * CRTCs are read in the card's own order, and an off one ahead of
+		 * the console-lit one would otherwise claim its plane. */
+		if (gp.crtc_id != 0 && gp.crtc_id != c->crtc_id)
+			continue;
 		if (gp.crtc_id == c->crtc_id)
 			bound = planes[i];
 		else if (!any)
@@ -240,6 +245,10 @@ static bool at_crtc_read(int fd, AtCrtc *c, const uint32_t *planes, int nplane,
 		if (at_ioctl(fd, DRM_IOCTL_MODE_GETPLANE, &gp) < 0)
 			continue;
 		if (!(gp.possible_crtcs & (1u << crtc_index)))
+			continue;
+		/* Bound elsewhere: the cursor plane another CRTC shows is not this
+		 * one's to take, as for the primary above. */
+		if (gp.crtc_id != 0 && gp.crtc_id != c->crtc_id)
 			continue;
 		if (gp.crtc_id == c->crtc_id) {
 			cib = planes[i];

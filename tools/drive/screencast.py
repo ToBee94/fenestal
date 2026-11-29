@@ -79,7 +79,10 @@ class Screencast:
         """As wayland_driver.Portal._request(): subscribed before the call,
         the main loop pumped until the Response."""
         self.seq += 1
-        token = "fnlcast%d" % self.seq
+        # The process's own, as portal.c's token_make(): the portal keeps
+        # the request object at <sender>/<token>, and a later run handed
+        # the same unique name is refused a token an earlier one used.
+        token = "fnlcast%d-%d" % (os.getpid(), self.seq)
         path = "/org/freedesktop/portal/desktop/request/%s/%s" % (self.sender,
                                                                   token)
         done = threading.Event()
@@ -94,13 +97,15 @@ class Screencast:
             path=path)
         opts = dict(options or {})
         opts["handle_token"] = token
-        call(*args, opts)
-        ctx = GLib.MainContext.default()
-        deadline = time.time() + timeout
-        while not done.is_set() and time.time() < deadline:
-            ctx.iteration(False)
-            time.sleep(0.01)        # poll
-        match.remove()
+        try:
+            call(*args, opts)
+            ctx = GLib.MainContext.default()
+            deadline = time.time() + timeout
+            while not done.is_set() and time.time() < deadline:
+                ctx.iteration(False)
+                time.sleep(0.01)        # poll
+        finally:
+            match.remove()
         if not done.is_set():
             raise CastUnavailable("the portal did not answer in %.0f s -- a "
                                   "consent dialog is probably waiting"
@@ -117,8 +122,9 @@ class Screencast:
                 "dialog. Grant it once:\n"
                 "    python3 tools/drive/screencast.py --consent")
         wait = 120.0 if not saved else 20.0
-        res = self._request(self.cast.CreateSession, timeout=wait,
-                            options={"session_handle_token": "fnlcastsess"})
+        res = self._request(
+            self.cast.CreateSession, timeout=wait,
+            options={"session_handle_token": "fnlcastsess%d" % os.getpid()})
         self.session = res["session_handle"]
         opts = {"types": dbus.UInt32(SOURCE_MONITOR),
                 "multiple": True,

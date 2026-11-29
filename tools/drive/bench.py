@@ -530,10 +530,23 @@ def main():
                                   "--bench-mode=%dx%d" % size]
             why = run(what, args.variant, extra, log_path, args.hands)
             if why:
-                print("  skipped -- %s" % why)
-                ledger.record("bench", ledger.place(name), args.variant,
-                              skipped=why, **ledger.bound(what),
-                              **ledger.wine(what))
+                # A program that started and then hung or crashed is a
+                # failure, not a machine this harness cannot reach: both
+                # runners say a deadline that ran out, after the launch.
+                failed = (why.startswith("no end within") or
+                          why.startswith("TimeoutExpired"))
+                print("  %s -- %s" % ("failed" if failed else "skipped",
+                                      why))
+                if failed:
+                    bad += 1
+                    ledger.record("bench", ledger.place(name), args.variant,
+                                  status="failed", why=why,
+                                  **ledger.bound(what),
+                                  **ledger.wine(what))
+                else:
+                    ledger.record("bench", ledger.place(name), args.variant,
+                                  skipped=why, **ledger.bound(what),
+                                  **ledger.wine(what))
                 continue
             docs = records(log_path)
             if not docs:
