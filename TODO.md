@@ -45,17 +45,16 @@ Each is written with its reproduction and wants the account that files it.
   a refused pointer grab on every motion while a capture is suspended, and pays
   three round trips for the default cursor before the opening waits on a
   scaled desktop.
-- **`fnl_gpu_current()` lags a GPU move until the list's next publish.** The
-  state names the device in use as soon as it is built (`fnl_gpu_name()`),
-  while `gpu_list_cur` -- the state's `current` flags and
-  `fnl_request_gpu()`'s guard -- follows at the inventory's merge. A client
-  that moves a window away and asks for the way back in that gap is refused
-  silently: the row it asks for is the one the library still believes
-  current. Measured under `asan` on schenker's X11 (2026-11-28), seconds
-  long there and shorter than a poll on every other tree and backend; the
-  x11 asan round failed its move back every time until `round` waited the
-  gap out (`landed_whole()` in tools/drive/round.c). The library should
-  publish the current with the device, not a merge later.
+- **`fnl_gpu_current()` lagged a GPU move until the list's next publish.**
+  Vulkan now publishes the pick's list and current as the pick is made
+  (`pick_device()`), and again once `choose_present()` has decided which of
+  a GPU's two entries the frames go by, so the name and the current change
+  together and `fnl_request_gpu()` no longer refuses the way back in the
+  gap. What is owed is the round that proves it: the x11 `asan` round on
+  schenker, whose move back failed every time before `round` waited the gap
+  out (`landed_whole()` in tools/drive/round.c, kept as the client's guard).
+  The cross-move path is not covered: there the list stands as it was until
+  the window is on the GPU moved, by design.
 - **The first present's own time under wine on Wayland** is logged nowhere:
   one round in eight says "no frame at the new size" under load (the first
   present at a new size takes 110 to 175 ms at 4K against `size_await()`'s

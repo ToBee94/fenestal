@@ -326,10 +326,12 @@ struct RendererState {
 	 * ask (present_dxgi.c). */
 	bool                  dxgi_tear, dxgi_tear_ok;
 	void                 *dxgi_state;
-	/* The GPU list pick_device() drew up, published once choose_present
-	 * has decided how the frames go (create_device_objects()): the entry in
-	 * use is then the plain one or the one beside it that goes through
-	 * DXGI. `pick_via` is what the entry chosen by index said, 1 through
+	/* The GPU list pick_device() drew up, published as it is made and
+	 * again once choose_present has decided how the frames go
+	 * (create_device_objects()): the entry in use is then the plain one or
+	 * the one beside it that goes through DXGI, so that a client sees the
+	 * GPU moved to and the list's current change together and not a second
+	 * apart. `pick_via` is what the entry chosen by index said, 1 through
 	 * DXGI and 0 not, and -1 where nothing was chosen by index, which
 	 * leaves it to choose_present. */
 	GpuEntry              pick_list[GPU_LIST_MAX];

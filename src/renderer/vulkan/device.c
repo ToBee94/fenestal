@@ -937,6 +937,15 @@ static FnlResult pick_device(App *a)
 										   : (counts & VK_SAMPLE_COUNT_2_BIT)
 											   ? VK_SAMPLE_COUNT_2_BIT
 										 : VK_SAMPLE_COUNT_1_BIT);
+	/* The list and the GPU in use, published as the pick is made rather
+	 * than when the device is up: the build takes a second or more -- a
+	 * few under a checker -- and a client reading the state between the two
+	 * saw the new GPU's name beside the old list's current, a move from it
+	 * then refused as "already there". Which of a GPU's two entries the
+	 * frames go by, plain or through DXGI, is known only once the device
+	 * exists, and that is published again (create_device_objects()). */
+	if (VK(a)->pick_publish)
+		app_gpu_list_publish(a, VK(a)->pick_list, VK(a)->pick_n, best_i);
 	return FNL_OK;
 }
 
