@@ -54,8 +54,12 @@ FnlResult create_overlay_pipelines(App *a)
 		.pushConstantRangeCount = 1,
 		.pPushConstantRanges    = &pcr
 	};
-	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &lci, NULL,
-								  &VK(a)->overlay_layout));
+	/* Every create here is made aside and taken on success: a refused
+	 * create's out parameter may be anything, and the teardown destroys
+	 * what it finds. */
+	VkPipelineLayout layout = VK_NULL_HANDLE;
+	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &lci, NULL, &layout));
+	VK(a)->overlay_layout = layout;
 
 	VkShaderModule rv = make_shader(a, rect_vert_spv, sizeof rect_vert_spv);
 	VkShaderModule rf = make_shader(a, rect_frag_spv, sizeof rect_frag_spv);
@@ -111,8 +115,9 @@ FnlResult create_overlay_pipelines(App *a)
 		.bindingCount = 1,
 		.pBindings    = &ib
 	};
-	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &islci, NULL,
-									   &VK(a)->image_set_layout));
+	VkDescriptorSetLayout iset = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &islci, NULL, &iset));
+	VK(a)->image_set_layout = iset;
 
 	VkPushConstantRange ipcr = { .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
 								 .offset     = 0,
@@ -124,8 +129,9 @@ FnlResult create_overlay_pipelines(App *a)
 		.pushConstantRangeCount = 1,
 		.pPushConstantRanges    = &ipcr
 	};
-	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &ilci, NULL,
-								  &VK(a)->image_layout));
+	VkPipelineLayout ilayout = VK_NULL_HANDLE;
+	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &ilci, NULL, &ilayout));
+	VK(a)->image_layout = ilayout;
 
 	/* LINEAR and CLAMP_TO_EDGE, as the scene's fetch: an image scaled into a
 	 * rectangle larger than it is filtered, and one smaller does not wrap. */
@@ -139,7 +145,9 @@ FnlResult create_overlay_pipelines(App *a)
 		.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
 		.borderColor  = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
 	};
-	VK_TRY(vkCreateSampler(VK(a)->device, &isci, NULL, &VK(a)->image_sampler));
+	VkSampler isampler = VK_NULL_HANDLE;
+	VK_TRY(vkCreateSampler(VK(a)->device, &isci, NULL, &isampler));
+	VK(a)->image_sampler = isampler;
 
 	/* Freeable, because an image may be destroyed while others live. */
 	VkDescriptorPoolSize ips        = { .type =
@@ -152,8 +160,9 @@ FnlResult create_overlay_pipelines(App *a)
 		.poolSizeCount = 1,
 		.pPoolSizes    = &ips
 	};
-	VK_TRY(
-		vkCreateDescriptorPool(VK(a)->device, &ipci, NULL, &VK(a)->image_pool));
+	VkDescriptorPool ipool = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorPool(VK(a)->device, &ipci, NULL, &ipool));
+	VK(a)->image_pool = ipool;
 
 	VkShaderModule iv  = make_shader(a, image_vert_spv, sizeof image_vert_spv);
 	VkShaderModule ifr = make_shader(a, image_frag_spv, sizeof image_frag_spv);

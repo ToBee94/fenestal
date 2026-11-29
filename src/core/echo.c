@@ -200,18 +200,26 @@ static const char *button_name(FnlButton b)
 /* The window's state is appended to every line: a harness that has just
  * pressed F11 would otherwise be asking at a different moment. */
 static void echo(const App *app, const char *fmt, ...) FNL_PRINTF(2, 3);
+static void one_line(char *s);
 static void echo(const App *app, const char *fmt, ...)
 {
 	va_list ap;
 	int cw = 0, ch = 0, ow = 0, oh = 0;
-	const char *out;
 	fnl_content_size_px(app, &cw, &ch);
 	fnl_output_size_pt(app, &ow, &oh);
 	/* The output the window is on, which is the only way anything outside the
 	 * process can tell that a window has crossed to another monitor. Name and
 	 * size both: the name says *which* monitor, the size is what a size picker
-	 * filters against and what maximizing has to land on. */
-	out = fnl_output_name(app);
+	 * filters against and what maximizing has to land on. The name is
+	 * somebody else's text -- a monitor another client named -- so it is cut
+	 * to one line first, as the event's own echo cuts it, or it could end
+	 * every line early with a line of its own. */
+	char out[OUTPUT_NAME_MAX] = "?";
+	const char *name = fnl_output_name(app);
+	if (name && *name) {
+		snprintf(out, sizeof out, "%s", name);
+		one_line(out);
+	}
 
 	/* Built whole and written once: stderr is unbuffered, and a line from the
 	 * render thread's log must not land inside one the reader parses by
@@ -227,8 +235,8 @@ static void echo(const App *app, const char *fmt, ...)
 	w = snprintf(line + n, sizeof line - n,
 				 " | area %dx%d fs %d max %d cap %d scale %d out %s %dx%d", cw,
 				 ch, (int)fnl_is_fullscreen(app), (int)fnl_is_maximized(app),
-				 (int)fnl_is_pointer_captured(app), fnl_scale120(app),
-				 out && *out ? out : "?", ow, oh);
+				 (int)fnl_is_pointer_captured(app), fnl_scale120(app), out, ow,
+				 oh);
 	if (w > 0)
 		n += (size_t)w < sizeof line - n ? (size_t)w : sizeof line - n - 1;
 	/* n is at most sizeof line - 1 here, so the newline always has room. */

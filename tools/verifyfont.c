@@ -218,6 +218,10 @@ int main(int argc, char **argv)
 				(int)lcd);
 		return 2;
 	}
+	/* The filter's skirt, where the library has one: harmony rendering
+	 * (Unimplemented_Feature above) adds none, and giving back a pixel
+	 * there would hide a glyph that overruns its pen step by one. */
+	const double skirt = lcd ? 0.0 : (double)LCD_PAD;
 
 	/* Glyph index -> code point: the range table read backwards. */
 	uint32_t *cp_of = xmalloc((size_t)FONT_GLYPH_COUNT * sizeof *cp_of);
@@ -287,7 +291,8 @@ int main(int argc, char **argv)
 	{
 		const double upem = face->units_per_EM
 						  ? (double)face->units_per_EM : 1000.0;
-		if (FT_Load_Char(face, 'M', FT_LOAD_NO_SCALE) != 0) {
+		if (FT_Get_Char_Index(face, 'M') == 0 ||
+			FT_Load_Char(face, 'M', FT_LOAD_NO_SCALE) != 0) {
 			fprintf(stderr, "FAIL: face 0 has no 'M' to take the advance "
 							"from\n");
 			metric_bad++;
@@ -624,8 +629,8 @@ int main(int argc, char **argv)
 
 				/* 5. The filter's one-pixel skirt either side is not ink;
 				 * counting it would flag every glyph. */
-				double ink_left  = c.left + (double)LCD_PAD;
-				double right = c.left + (double)c.w - LCD_PAD;
+				double ink_left  = c.left + skirt;
+				double right = c.left + (double)c.w - skirt;
 				if (fixed_step)
 					fitted++;
 				if (fixed_step && (ink_left < 0.0 || right > adv_px)) {

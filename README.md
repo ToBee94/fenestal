@@ -32,7 +32,7 @@ and the client titlebar are composited over whatever was recorded.
 
 ```
   backend    window, input, outputs, scale, timing, wake-up   5 backends
-  renderer   device, swapchain, targets, loss recovery        4 renderers
+  renderer   device, swapchain, targets, loss recovery        3 renderers
   frame      pacing, late latch, render scale, AA modes       1 policy
 > your scene a command buffer, inside a pass, viewport set    per graphics API
   overlay    text, rectangles, strokes, client decorations    platform-agnostic
@@ -67,7 +67,8 @@ MSVC), and:
 
 | Dependency | Provides |
 |---|---|
-| `wayland-client` + `wayland-scanner` | the Wayland connection's headers; the protocol XML is vendored in `protocols/` |
+| `pkg-config` | finds wayland-client, xcb, freetype2 and, on FreeBSD, libdrm; every non-MSVC configure asks for it |
+| `wayland-client` + `wayland-scanner` | the Wayland connection's headers and the core protocol's `wayland.xml`, from the package's own data directory; the extension XMLs are vendored in `protocols/`, so no `wayland-protocols` package is needed |
 | `xcb` | the X11 connection's headers -- core protocol only |
 | Linux's own headers (`linux-libc-dev`) | the KMS backend's DRM and evdev ioctls; nothing linked |
 | `libdrm` (FreeBSD) | the KMS backend's DRM headers; FreeBSD's libdrm names them under `libdrm/`, and the build makes the `drm/` spelling |
@@ -177,7 +178,8 @@ by rescanning on a deadline. `TODO.md` *FreeBSD* has what is owed.
 
 Optimised builds are hardened (`-DFNL_HARDEN=OFF` to leave that out), and
 on x86-64 target `x86-64-v2` (`-DFNL_NATIVE_ARCH=ON` for the build
-machine's own CPU).
+machine's own CPU). MSVC's tree is the exception: MSVC has no `-march`, so
+`win64-msvc` is baseline x86-64 and `FNL_NATIVE_ARCH` does nothing there.
 
 ## Using it from another project
 

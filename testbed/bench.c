@@ -256,14 +256,20 @@ static void bench_log(void *ud, FnlLogLevel lvl, const char *msg)
 			   stderr);
 	fflush(stderr);
 
-	/* A calibration ends on one of two lines: "calibrated on" once it has
-	 * figures to keep, or "the window left", which is all it says when the
-	 * window moved before the first entry was measured (rank.c, finish()). */
+	/* A calibration's ends, by the lines rank.c says them with: "calibrated
+	 * on" once it has figures to keep, and one of four reasons it ended
+	 * with what it had -- another window, the display left, nothing drawn,
+	 * a list that did not settle. A finish with nothing measured says
+	 * nothing itself, so the reason line is the only end there is. */
 	if (strstr(msg, "GPU rank: calibrating")) {
 		atomic_store(&R.calibrating, true);
 		atomic_store(&R.calibrated, true);
-	} else if (strstr(msg, "GPU rank:") && (strstr(msg, "calibrated on") ||
-				strstr(msg, "the window left"))) {
+	} else if (strstr(msg, "GPU rank:") &&
+			   (strstr(msg, "calibrated on") ||
+				strstr(msg, "the window left") ||
+				strstr(msg, "calibration ended") ||
+				strstr(msg, "drew nothing") ||
+				strstr(msg, "did not settle"))) {
 		atomic_store(&R.calibrating, false);
 	}
 
@@ -954,7 +960,7 @@ static void request_mode(FnlApp *app, const char *text)
 			}
 		}
 		if (m.refresh_mhz == 0) {
-			fprintf(stderr, "bench: the output has no %dx%d mode\n", w, h);
+			fprintf(stderr, "bench: the output has no %ldx%ld mode\n", w, h);
 			return;
 		}
 	}
@@ -1151,7 +1157,8 @@ static bool run_once(const FnlInitDesc *base, const FnlCallbacks *scene,
 
 static BenchAction panel_once(const FnlInitDesc *base,
 							  const FnlCallbacks *scene, BenchConfig *c,
-							  const BenchResult *result, const char *written)
+							  const BenchResult *result, const char *written,
+							  bool *failed)
 {
 	/* The library's own defaults, but for the backend and renderer the
 	 * run will use, so the panel is shown where the run will be. */
@@ -1167,6 +1174,7 @@ static BenchAction panel_once(const FnlInitDesc *base,
 	if (rc < 0) {
 		fprintf(stderr, "bench: %s: %s\n", fnl_result_str(rc),
 				fnl_last_error());
+		*failed = true;
 		return PANEL_QUIT;
 	}
 	/* F5 starts the run here (bench_panel.c), so it is not the library's
@@ -1183,7 +1191,14 @@ static BenchAction panel_once(const FnlInitDesc *base,
 	FnlCallbacks cb = *scene;
 	cb.ud = &p;
 	cb.on_overlay = bench_panel_overlay;
-	fnl_run(app, &cb);
+	/* A run that failed is the program's failure, not a window closed
+	 * without a decision: the record's exit status must say so. */
+	const FnlResult ran = fnl_run(app, &cb);
+	if (ran < 0) {
+		fprintf(stderr, "bench: %s: %s\n", fnl_result_str(ran),
+				fnl_last_error());
+		*failed = true;
+	}
 	fnl_shutdown(app);
 	/* A window closed without a decision is a quit. */
 	return p.action == PANEL_NONE ? PANEL_QUIT : p.action;
@@ -1293,10 +1308,11 @@ int testbed_bench_main(const FnlInitDesc *base, const FnlCallbacks *scene,
 	int status = r ? 0 : 1;
 	char written[1024] = "";
 	bool have_result = false;
+	bool panel_failed = false;
 	BenchAction next = setup ? PANEL_BACK : PANEL_START;
 	while (r && next != PANEL_QUIT) {
 		if (next == PANEL_BACK) {
-			next = panel_once(base, scene, c, NULL, "");
+			next = panel_once(base, scene, c, NULL, "", &panel_failed);
 			continue;
 		}
 		/* PANEL_START or PANEL_RERUN: the runs of one series. */
@@ -1333,8 +1349,13 @@ int testbed_bench_main(const FnlInitDesc *base, const FnlCallbacks *scene,
 		}
 		if (bench_opt_bool(c, OPT_QUIT) || stopped)
 			break;
-		next = panel_once(base, scene, c, have_result ? r : NULL, written);
+		next = panel_once(base, scene, c, have_result ? r : NULL, written,
+						  &panel_failed);
 	}
+	/* A panel that did not open, or a run of it that failed: 1, as a run
+	 * that could not start. */
+	if (panel_failed)
+		status = 1;
 
 	if (r) {
 		bench_result_free(r);

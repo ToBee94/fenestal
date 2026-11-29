@@ -411,16 +411,18 @@ void text_elide(char *dst, size_t cap, const char *src, int max_w, TextSize sz)
 {
 	if (!dst || cap == 0)
 		return;
-	dst[0] = '\0';
-	if (!src || !src[0] || max_w <= 0)
+	if (!src || !src[0] || max_w <= 0) {
+		dst[0] = '\0';
 		return;
+	}
+	/* Nothing is cleared before the copy: dst may be src, and the copy
+	 * below writes each byte where it already was. */
 
-	/* The dots and the terminator come out of the same buffer, so a cut leaves
-	 * room for both; a buffer of four bytes or fewer ends without them. */
-	const size_t dots_n = cap > 4 ? 3 : 0;
-	const size_t lim    = cap - dots_n - 1;
-	size_t n            = 0;
-	while (src[n] && src[n] != '\n' && src[n] != '\r' && n < lim) {
+	/* The whole line first: a string that fits both the buffer and the
+	 * width is copied as it stands, and the dots are room taken only where
+	 * a cut leaves them. */
+	size_t n = 0;
+	while (src[n] && src[n] != '\n' && src[n] != '\r' && n + 1 < cap) {
 		dst[n] = src[n];
 		n++;
 	}
@@ -436,8 +438,22 @@ void text_elide(char *dst, size_t cap, const char *src, int max_w, TextSize sz)
 	dst[n]         = '\0';
 	if (!cut && text_width(dst, sz) <= max_w)
 		return;
+
+	/* The dots and the terminator come out of the same buffer, so a cut
+	 * leaves room for both; a buffer of four bytes or fewer ends without
+	 * them. */
+	const size_t dots_n = cap > 4 ? 3 : 0;
+	const size_t lim    = cap - dots_n - 1;
 	if (dots_n == 0)
 		return; /* truncated, and no room to say it was cut */
+	if (n > lim) {
+		/* A line too wide for the box that also filled the buffer: the
+		 * dots take the room the last whole code point can give. */
+		n = lim;
+		while (n > 0 && ((unsigned char)src[n] & 0xc0) == 0x80)
+			n--;
+		dst[n] = '\0';
+	}
 	if (text_width("...", sz) > max_w) {
 		dst[0] = '\0'; /* not even the dots fit */
 		return;

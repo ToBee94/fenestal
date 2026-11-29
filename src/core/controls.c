@@ -911,6 +911,9 @@ static bool ctl_list(const App *a, int win_w, CtlList *l)
 		ctl_list_hang(l, ctl_aa_x(a, rx), ctl_aa_w(a),
 					  (int)(sizeof CTL_AA_WIDEST - 1));
 	} else if (l->which == CTL_OPEN_GPU) {
+		/* No box, no list, as for the branches above. */
+		if (ctl_gpu_w(a) <= 0)
+			return false;
 		const CtlEnv e = ctl_env(a);
 		l->n = l->gpu_n = ctl_gpus(a, &e, l->gpu, &l->now);
 		/* The ranking measured again, where it is the library's to

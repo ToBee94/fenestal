@@ -337,8 +337,11 @@ static FnlResult create_descriptor(App *a)
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
 		.bindingCount = 1, .pBindings = &b,
 	};
-	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &lci, NULL,
-										 &VK(a)->text_set_layout));
+	/* Made aside and taken on success throughout: a refused create's out
+	 * parameter may be anything, and the teardown destroys what it finds. */
+	VkDescriptorSetLayout tset = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &lci, NULL, &tset));
+	VK(a)->text_set_layout = tset;
 
 	VkDescriptorPoolSize ps = {
 		.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -347,15 +350,18 @@ static FnlResult create_descriptor(App *a)
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
 		.maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps,
 	};
-	VK_TRY(vkCreateDescriptorPool(VK(a)->device, &pci, NULL,
-								  &VK(a)->text_pool));
+	VkDescriptorPool tp = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorPool(VK(a)->device, &pci, NULL, &tp));
+	VK(a)->text_pool = tp;
 
 	VkDescriptorSetAllocateInfo dai = {
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
 		.descriptorPool = VK(a)->text_pool,
 		.descriptorSetCount = 1, .pSetLayouts = &VK(a)->text_set_layout,
 	};
-	VK_TRY(vkAllocateDescriptorSets(VK(a)->device, &dai, &VK(a)->text_set));
+	VkDescriptorSet ts = VK_NULL_HANDLE;
+	VK_TRY(vkAllocateDescriptorSets(VK(a)->device, &dai, &ts));
+	VK(a)->text_set = ts;
 
 	/* Nearest: the atlas was baked for exactly the pixel grid these quads land
 	 * on, so filtering would only blur the rasteriser's answer. */
@@ -369,7 +375,9 @@ static FnlResult create_descriptor(App *a)
 		.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
 		.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK,
 	};
-	VK_TRY(vkCreateSampler(VK(a)->device, &sci, NULL, &VK(a)->font_sampler));
+	VkSampler fs = VK_NULL_HANDLE;
+	VK_TRY(vkCreateSampler(VK(a)->device, &sci, NULL, &fs));
+	VK(a)->font_sampler = fs;
 	return FNL_OK;
 }
 

@@ -1869,7 +1869,12 @@ foreach(_h fenestal.h ${_fnl_interop})
     # From the start of a line, where every prototype puts it: unanchored,
     # `#  define FNL_API` matches too and runs on into the next prototype.
     # A newline rather than file(STRINGS), so a prototype may still wrap.
-    string(REGEX MATCHALL "\nFNL_API[^;(]*\\(" _protos "${_text}")
+    # An optional FNL_DEPRECATED("...") between FNL_API and the return type
+    # is a macro call of its own: left in, the match stops at its '(' and the
+    # prototype's name is never read.
+    string(REGEX MATCHALL
+        "\nFNL_API( FNL_DEPRECATED\\(\"[^\"]*\"\\))?[^;(]*\\(" _protos
+        "${_text}")
     foreach(_proto IN LISTS _protos)
         if(_proto MATCHES "(fnl_[a-z0-9_]+)[ \t\r\n]*\\($")
             list(APPEND FNL_API_SYMBOLS ${CMAKE_MATCH_1})

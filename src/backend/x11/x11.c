@@ -739,11 +739,17 @@ static bool cursor_image_show(App *a)
 {
 	struct BackendState *p = a->backend_state;
 	if (!p->image_cursor || p->image_cursor_gen != a->cursor_image_gen) {
+		/* An image the server refused is not asked for again: the answer
+		 * belongs to that image, and a new one is a new generation. */
+		if (p->image_failed_gen == a->cursor_image_gen)
+			return false;
 		const xcb_cursor_t cur = x11_render_cursor(p, a->cursor_image);
 		if (!cur) {
 			/* No format is an answer for good; a failed copy is not. */
 			if (!p->render_argb)
 				fnl_atomic_store_bool(&a->cursor_image_ok, false);
+			else
+				p->image_failed_gen = a->cursor_image_gen;
 			return false;
 		}
 		if (p->image_cursor)
@@ -1770,10 +1776,17 @@ static void on_configure(App *a, const xcb_configure_notify_event_t *e,
 			p->win_x   = p->parent_x + e->x;
 			p->win_y   = p->parent_y + e->y;
 		}
+		/* Only the configure that moves the size answers a sync request: a
+		 * move-only one before it would release the counter with a frame
+		 * at the size the window still has, which is the artifact the
+		 * handshake exists to prevent. */
+		const bool resized =
+			e->width != p->win_w || e->height != p->win_h;
 		p->win_w = e->width;
 		p->win_h = e->height;
 		note_normal(a, p);
-		p->sync_configured = true;
+		if (resized)
+			p->sync_configured = true;
 		p->publish_pending = true;
 		return;
 	}

@@ -1544,15 +1544,31 @@ static bool imm_load(void)
 static void imm_string(HIMC c, DWORD which, char *out, int out_n)
 {
 	WCHAR w[256];
-	const LONG got = imm.string(c, which, w, (DWORD)(sizeof w - sizeof *w));
-	/* A buffer too small is answered with the size needed, not the size
-	 * copied: the count is held to what the buffer is. */
+	WCHAR *heap = NULL;
+	WCHAR *s    = w;
+	LONG got = imm.string(c, which, w, (DWORD)(sizeof w - sizeof *w));
+	/* A buffer too small is answered with the size needed and nothing
+	 * copied: the string is asked for again, whole, in a buffer that holds
+	 * it. Reading the stack's as it stood would type whatever was there. */
+	if (got > (LONG)(sizeof w - sizeof *w)) {
+		heap = malloc((size_t)got + sizeof *heap);
+		if (!heap) {
+			got = 0;
+		} else {
+			got = imm.string(c, which, heap, (DWORD)got);
+			s   = heap;
+		}
+	}
 	size_t n = got > 0 ? (size_t)got / sizeof *w : 0;
-	if (n >= sizeof w / sizeof *w)
-		n = sizeof w / sizeof *w - 1;
-	w[n] = 0;
-	if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, out_n, NULL, NULL))
+	/* The heap has the terminator's unit of its own; the stack does not,
+	 * and a count at its end is held to what was written. */
+	const size_t cap = s == w ? sizeof w / sizeof *w : n + 1;
+	if (n >= cap)
+		n = cap - 1;
+	s[n] = 0;
+	if (!WideCharToMultiByte(CP_UTF8, 0, s, -1, out, out_n, NULL, NULL))
 		out[0] = '\0';
+	free(heap);
 }
 
 /* WM_IME_COMPOSITION: what was committed is typed, then the composition
@@ -3091,7 +3107,12 @@ static void win32_clipboard_set(App *a)
 	WCHAR *wide  = wn > 0 ? malloc((size_t)wn * sizeof *wide) : NULL;
 	if (!wide)
 		return;
-	MultiByteToWideChar(CP_UTF8, 0, a->clip_out, -1, wide, wn);
+	/* The count was this conversion's: one that did not come back with it
+	 * leaves the block's contents nobody's to read, let alone copy. */
+	if (MultiByteToWideChar(CP_UTF8, 0, a->clip_out, -1, wide, wn) != wn) {
+		free(wide);
+		return;
+	}
 	/* Counted on what was converted, so the block is sized from the units
 	 * the copy below actually reads. wn includes the terminator. */
 	size_t bare = 0;
@@ -3143,8 +3164,15 @@ static void win32_clipboard_request(App *a)
 				n = WideCharToMultiByte(CP_UTF8, 0, w, (int)wn, NULL, 0, NULL,
 										NULL);
 			out = n > 0 ? malloc((size_t)n + 1) : NULL;
-			if (out)
-				WideCharToMultiByte(CP_UTF8, 0, w, (int)wn, out, n, NULL, NULL);
+			if (out &&
+				WideCharToMultiByte(CP_UTF8, 0, w, (int)wn, out, n, NULL,
+									NULL) != n) {
+				/* The size was this conversion's, and it did not come
+				 * back with it: no text rather than the block's. */
+				free(out);
+				out = NULL;
+				n   = 0;
+			}
 			GlobalUnlock(h);
 			/* CRLF to LF, in place: it only ever shortens. */
 			int k = 0;

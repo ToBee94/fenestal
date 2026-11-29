@@ -30,6 +30,18 @@ experimental in the header: no panel has shown it yet.
   rather than held for good.
 - **KMS stamps input latency on the focused window**, not on the window its
   pump happens to run, as the other backends do.
+- **A second run with no callbacks has none.** `fnl_start(app, NULL)` -- and
+  so the second `fnl_run()` after one has returned -- clears the callbacks
+  the first run was given; it kept them, and could call a `ud` the caller had
+  released.
+- **`fnl_text_elide()` works in place.** With `dst` the same buffer as
+  `src`, as its comment promised, the string is elided rather than emptied;
+  it was cleared before it was read.
+- **The speaker keys are named on every backend.** `FNL_KEY_VOLUME_DOWN`,
+  `FNL_KEY_VOLUME_UP` and `FNL_KEY_MUTE` come from the evdev key codes KMS,
+  Wayland and X11 share, from Win32's E0 scancodes, and from Cocoa's
+  system-defined media-key events, rather than being `FNL_KEY_UNKNOWN`;
+  `fnl_key_name()` prints them and `fnl_key_from_name()` reads them back.
 - **A scene-motion vector that is not finite is taken as zero.**
   `fnl_set_scene_motion_px()` now stores 0 for a NaN or infinite component:
   compared with `==` in the draw state, either kept the window from ever

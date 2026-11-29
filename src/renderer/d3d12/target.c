@@ -308,7 +308,13 @@ FnlResult d3d_window_images(App *a)
 				return rr;
 			}
 		}
-		const HRESULT hr = born || flags_moved || missing
+		/* After a remake the buffers are the room's already -- but not the
+		 * Direct3D 11 bridge's: DXGI made that swapchain the window's
+		 * (width 0), so its buffers are still the resize's to give, or the
+		 * copy is refused once the window grows within the room. */
+		const bool at_room =
+			born || ((flags_moved || missing) && !g->via11_on);
+		const HRESULT hr = at_room
 							   ? S_OK
 							   : IDXGISwapChain3_ResizeBuffers(
 									 g->swapchain, D3D_BUFFERS, (UINT)b.w,

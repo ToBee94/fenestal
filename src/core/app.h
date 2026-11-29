@@ -840,8 +840,9 @@ typedef struct {
 	 * same turn as the two below, so the three cost one re-record. */
 	int fps;
 	/* What fnl_frame_gpu_ms() and fnl_frame_cpu_ms() report, in
-	 * microseconds, for fps's reason. Published at most once a COST_WINDOW
-	 * while frames are drawn, and once more when the window comes to rest
+	 * microseconds, for fps's reason. Published once with each frame-rate
+	 * window (FPS_WINDOW) while frames are drawn, and once more when the
+	 * window comes to rest
 	 * (app_cost_publish()), so they cost no more re-records than fps. */
 	uint32_t cost_gpu_us, cost_cpu_us;
 	/* What one frame costs the render thread in all, in microseconds: its

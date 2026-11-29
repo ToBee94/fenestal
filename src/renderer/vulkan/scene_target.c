@@ -83,7 +83,9 @@ FnlResult create_scene_objects(App *a)
 		.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
 		.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
 	};
-	VK_TRY(vkCreateSampler(VK(a)->device, &sci, NULL, &VK(a)->scene_sampler));
+	VkSampler ss = VK_NULL_HANDLE;
+	VK_TRY(vkCreateSampler(VK(a)->device, &sci, NULL, &ss));
+	VK(a)->scene_sampler = ss;
 
 	/* The TAAU resolve reads one depth texel, and depth formats are not
 	 * required to filter linearly: sampling one through scene_sampler is
@@ -108,8 +110,9 @@ FnlResult create_scene_objects(App *a)
 		.bindingCount = 1,
 		.pBindings    = &b,
 	};
-	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &dlci, NULL,
-										 &VK(a)->blit_set_layout));
+	VkDescriptorSetLayout bsl = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &dlci, NULL, &bsl));
+	VK(a)->blit_set_layout = bsl;
 
 	/* TAAU's resolve reads two images through one set: the scene this frame
 	 * drew and the history it is mixed with. Its own layout rather than the
@@ -136,8 +139,9 @@ FnlResult create_scene_objects(App *a)
 		.bindingCount = 3,
 		.pBindings    = tb,
 	};
-	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &tdlci, NULL,
-									   &VK(a)->taau_set_layout));
+	VkDescriptorSetLayout tsl = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorSetLayout(VK(a)->device, &tdlci, NULL, &tsl));
+	VK(a)->taau_set_layout = tsl;
 
 	/* Seven sets for the life of the device: the fetch's three, one a frame
 	 * slot reading TAAU's resolve, and the resolve's own one per frame slot -- each
@@ -159,8 +163,9 @@ FnlResult create_scene_objects(App *a)
 		.poolSizeCount = 1,
 		.pPoolSizes    = &ps,
 	};
-	VK_TRY(
-		vkCreateDescriptorPool(VK(a)->device, &pci, NULL, &VK(a)->blit_pool));
+	VkDescriptorPool bp = VK_NULL_HANDLE;
+	VK_TRY(vkCreateDescriptorPool(VK(a)->device, &pci, NULL, &bp));
+	VK(a)->blit_pool = bp;
 
 	VkDescriptorSetLayout set_layouts[7] = {
 		VK(a)->blit_set_layout, VK(a)->blit_set_layout, VK(a)->blit_set_layout,
@@ -198,8 +203,10 @@ FnlResult create_scene_objects(App *a)
 			.descriptorSetCount = OVERLAY_MAX_IMAGES,
 			.pSetLayouts        = el,
 		};
-		VK_TRY(vkAllocateDescriptorSets(VK(a)->device, &eai,
-										VK(a)->encode_set));
+		VkDescriptorSet esets[OVERLAY_MAX_IMAGES];
+		VK_TRY(vkAllocateDescriptorSets(VK(a)->device, &eai, esets));
+		for (int i = 0; i < OVERLAY_MAX_IMAGES; i++)
+			VK(a)->encode_set[i] = esets[i];
 	}
 
 	VkPipelineLayoutCreateInfo blci = {
@@ -207,8 +214,9 @@ FnlResult create_scene_objects(App *a)
 		.setLayoutCount = 1,
 		.pSetLayouts    = &VK(a)->blit_set_layout
 	};
-	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &blci, NULL,
-								  &VK(a)->blit_layout));
+	VkPipelineLayout bl = VK_NULL_HANDLE;
+	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &blci, NULL, &bl));
+	VK(a)->blit_layout = bl;
 
 	/* The resolve's own: its two samplers, and the push block it is told the
 	 * frame's offset and its history's weight through -- the fetch's layout
@@ -225,8 +233,9 @@ FnlResult create_scene_objects(App *a)
 		.pushConstantRangeCount = 1,
 		.pPushConstantRanges    = &pr,
 	};
-	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &tlci, NULL,
-								  &VK(a)->taau_layout));
+	VkPipelineLayout tl = VK_NULL_HANDLE;
+	VK_TRY(vkCreatePipelineLayout(VK(a)->device, &tlci, NULL, &tl));
+	VK(a)->taau_layout = tl;
 
 	VkShaderModule vert =
 		make_shader(a, fullscreen_vert_spv, sizeof fullscreen_vert_spv);

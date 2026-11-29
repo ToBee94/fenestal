@@ -67,7 +67,16 @@ static void ticker_run(struct Ticker *t)
 		const struct timespec half = { 0, 500000000 };
 		nanosleep(&half, NULL);
 #endif
-		fnl_post(t->app, tick, t->s);
+		/* A full queue is the frame's -- it drains one at its start -- and
+		 * false asks for the post again rather than losing the tick. */
+		while (t->run && !fnl_post(t->app, tick, t->s)) {
+#ifdef _WIN32
+			Sleep(10);
+#else
+			const struct timespec pause = { 0, 10000000 };
+			nanosleep(&pause, NULL);
+#endif
+		}
 	}
 }
 
@@ -172,12 +181,12 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 							count);
 		/* A wash under the line, so a colour with alpha is a wash and not
 		 * the hole an opaque write makes: the library blends this one over
-		 * what is under it, as fnl_overlay_rect() cannot. Flushed, so the
-		 * line's glyphs land on top of it. */
+		 * what is under it, as fnl_overlay_rect() cannot. The line's
+		 * glyphs are one draw issued after every rectangle, so they land
+		 * on top without a flush. */
 		const FnlColor wash = { 1.0f, 1.0f, 1.0f, 0.15f };
 		fnl_overlay_rect_blend(app, 16, 48 + 2 * fnl_text_line(FNL_TEXT_BODY),
 							   w_pt - 32, fnl_text_line(FNL_TEXT_BODY), wash);
-		fnl_overlay_flush(app);
 	}
 
 	/* The pointer's marker, over the wash drawn above: everything appended

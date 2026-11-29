@@ -4,7 +4,7 @@
 #
 # Bake X11's keysym names into src/backend/keysym_table.h.
 #
-#   python3 tools/mkkeysyms.py [/usr/include/X11/keysymdef.h]
+#   python3 tools/mkkeysyms.py [--force] [/usr/include/X11/keysymdef.h]
 #
 # Run by hand, and its output is tracked: made during the build, a header
 # from x11proto would be a build dependency of the *Wayland* backend. The
@@ -12,7 +12,9 @@
 # name the header lacks reads as nothing, so generate from the newest
 # header to hand (last: xorgproto 2026.1's, from an Arch machine, which
 # names SSHARP and rightsingleanglequotemark where Debian's 2025.1 writes
-# U1E9E and U203A).
+# U1E9E and U203A). An older header would therefore rewrite the tracked
+# table with names dropped, and nothing would say so; the run refuses that,
+# naming them, unless --force asks for it.
 #
 # keysymdef.h holds the whole correspondence in its comments, one "U+xxxx" per
 # keysym that has one; src/backend/keymap.h says what the table is for.
@@ -129,7 +131,9 @@ def compose_rows(text):
 
 
 def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else '/usr/include/X11/keysymdef.h'
+    force = '--force' in sys.argv[1:]
+    rest = [a for a in sys.argv[1:] if a != '--force']
+    src = rest[0] if rest else '/usr/include/X11/keysymdef.h'
     with open(src, encoding='utf-8') as f:
         text = f.read()
 
@@ -187,6 +191,22 @@ def main():
             continue
         rows[name] = (sym, ucs)
 
+    # The tracked table may have been made from a newer header than this
+    # one. Writing it now would drop those names silently, and a keymap
+    # that spells one would then read as no keysym and type nothing.
+    if os.path.exists(OUT) and not force:
+        with open(OUT, encoding='utf-8') as f:
+            old = f.read()
+        a = old.index('static const KeysymName KEYSYM_BY_NAME[] = {')
+        b = old.index('};', a)
+        lost = sorted(set(re.findall(r'\},\s*/\* (\w+) \*/', old[a:b]))
+                      - set(rows))
+        if lost:
+            raise SystemExit(
+                'mkkeysyms: %s lacks %d names the tracked table has (%s); '
+                'it was made from a newer keysymdef.h. Generate from one at '
+                'least as new, or pass --force.'
+                % (src, len(lost), ', '.join(lost[:8])))
     # keysym_to_ucs() answers three ranges without a table -- Latin-1 and
     # the Unicode keysyms as themselves, the function block outside the
     # keypad as nothing -- so the value table leaves them out, and each is

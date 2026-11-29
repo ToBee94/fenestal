@@ -53,7 +53,8 @@ Requires CMake ≥ 3.18, a C11 compiler, and:
 
 | Dependency | Provides |
 |---|---|
-| `wayland-client` + `wayland-scanner` | the Wayland display connection's headers, and the core protocol's XML; protocol stubs are generated from the vendored XML in `protocols/`, so no `wayland-protocols` package is needed. Opened at run time, not linked |
+| `pkg-config` | finds wayland-client, xcb, freetype2 and, on FreeBSD, libdrm: every non-MSVC configure asks for it |
+| `wayland-client` + `wayland-scanner` | the Wayland display connection's headers, and the core protocol's `wayland.xml` from the package's own data directory; protocol stubs are generated from that and from the vendored extension XML in `protocols/`, so no `wayland-protocols` package is needed. Opened at run time, not linked |
 | `xcb` | the X11 display connection's headers — core protocol only, no `xcb-randr`, `xcb-xkb`, `xcb-icccm` or `xcb-cursor`. Opened at run time |
 | Vulkan loader + headers | `find_package(Vulkan)`: the headers, which reach a consumer through `fenestal::static`; the library opens the loader at run time and hands it to a caller's scene (`FnlVulkanGpu`) |
 | `glslangValidator` | compiles `shaders/*` to SPIR-V, embedded as C arrays at build time |
@@ -134,8 +135,10 @@ every x86-64 processor since about 2009, so a binary built on any machine
 runs on every machine the project is driven on -- this Sandy Bridge desktop,
 the laptops, the guests. `-DFNL_NATIVE_ARCH=ON` builds for the processor
 doing the build instead, whose binary may not run on an older one; `build.sh`
-passes it `OFF` for release, and a command-line `-D` wins. It was the
-default, and what it bought is nothing that shows: two `pace.py` sweeps each
+passes it `OFF` for release, and a command-line `-D` wins. MSVC has no
+`-march`, so the MSVC trees are the exception: `win64-msvc` is baseline
+x86-64, and `FNL_NATIVE_ARCH` does nothing there. Native was the default,
+and what it bought is nothing that shows: two `pace.py` sweeps each
 way on this desktop, CPU per environment averaged over the pair, every cell
 at 60 fps in both:
 
@@ -3432,9 +3435,10 @@ carries (`App::ev_born`): the newest alone would read short by however
 long the queue held the rest.
 
 **Published as the costs are.** The mean over the inputs handed over since
-the last figure, published with the cost figures' window -- once a
-`COST_WINDOW` while frames are drawn, at once where there was none, and
-at rest after one (`events_latency_publish()`) -- into the draw state, so a
+the last figure, published with the cost figures' window -- the frame-rate
+window (`FPS_WINDOW`, 0.333 s) while frames are drawn, at once where there
+was none, and at rest after a `COST_WINDOW`
+(`events_latency_publish()`) -- into the draw state, so a
 change re-records the frame that shows it; kept while no input arrives. A
 re-record for it alone is a figures frame, as theirs is, and owes no
 other. `--frame-times` logs each figure, `input 8.58 ms over 13 inputs, 13

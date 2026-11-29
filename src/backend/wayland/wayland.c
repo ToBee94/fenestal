@@ -473,8 +473,10 @@ static void kb_keymap(void *d, struct wl_keyboard *kb, uint32_t fmt, int fd,
 						strerror(errno));
 		}
 		if (map != MAP_FAILED) {
-			parsed = true;
-			if (!keymap_parse_xkb(&hs->keymap, map, size))
+			/* Only a keymap that parsed is one to keep: a refusal
+			 * leaves the file's to be cleared, as the log says. */
+			parsed = keymap_parse_xkb(&hs->keymap, map, size);
+			if (!parsed)
 				fnl_log(FNL_LOG_WARN, "the compositor's keymap could not be "
 									  "read; text entry will type nothing");
 			munmap(map, size);
@@ -1170,6 +1172,11 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial,
 		a = hs ? hs->ptr_window : NULL;
 	if (!a)
 		return;
+	/* A leave for a window that is not the pointer's has been answered by
+	 * the enter that took it (ptr_enter()); acting on it would clear the
+	 * other window's inside state and release its drag. */
+	if (hs->ptr_window && hs->ptr_window != a)
+		return;
 	hs->current_shape  = 0;
 	hs->pointer_inside = false;
 	if (hs->ptr_window == a)
@@ -1250,8 +1257,18 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t ax,
 		return;
 	const int i = ax == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? 1 : 0;
 	loop_input_ms(a, t);
-	if (hs->axis_twin[i])
-		return; /* the count in this frame is this event's, already given */
+	if (hs->axis_twin[i]) {
+		/* The count came in this frame's axis_discrete, which has no
+		 * time of its own: it is posted here, where the stamp is, and
+		 * not when the count arrived. */
+		hs->axis_twin[i] = false;
+		if (hs->axis_notch[i] > -1e-6 && hs->axis_notch[i] < 1e-6)
+			return;
+		app_pointer_scroll(a, win_pt(a, a->ptr_x), win_pt(a, a->ptr_y),
+						   i ? hs->axis_notch[i] : 0.0,
+						   i ? 0.0 : hs->axis_notch[i]);
+		return;
+	}
 	const double notches = wl_fixed_to_double(v) / WL_AXIS_PER_NOTCH;
 	if (hs->axis_source == WL_POINTER_AXIS_SOURCE_WHEEL) {
 		/* A fresh run of parts starts the credit afresh, so one that was
@@ -1270,8 +1287,21 @@ static void ptr_frame(void *d, struct wl_pointer *p)
 	(void)p;
 	struct BackendHostState *hs = hs_of(d);
 	if (hs) {
+		/* A count the protocol says its axis event follows: where it did
+		 * not, the notch is posted here rather than lost, without a
+		 * stamp, which is all a count has. */
+		App *a = hs->ptr_window;
+		for (int i = 0; a && i < 2; i++) {
+			const double n = hs->axis_notch[i];
+			if (!hs->axis_twin[i] || (n > -1e-6 && n < 1e-6))
+				continue;
+			app_pointer_scroll(a, win_pt(a, a->ptr_x),
+							   win_pt(a, a->ptr_y), i ? n : 0.0,
+							   i ? 0.0 : n);
+		}
 		hs->axis_source  = -1;
 		hs->axis_twin[0] = hs->axis_twin[1] = false;
+		hs->axis_notch[0] = hs->axis_notch[1] = 0.0;
 	}
 }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s)
@@ -1304,11 +1334,13 @@ static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t ax,
 													  : 0.0;
 	hs->wheel_credit[i] = 0.0;
 	hs->axis_twin[i]    = true;
+	hs->axis_notch[i]   = 0.0; /* suppressed below, and its axis skipped */
 	const double notches = (double)v - given;
 	if (notches > -1e-6 && notches < 1e-6)
 		return; /* the parts made the notch, to rounding */
-	app_pointer_scroll(a, win_pt(a, a->ptr_x), win_pt(a, a->ptr_y),
-					   i ? notches : 0.0, i ? 0.0 : notches);
+	hs->axis_notch[i] = notches;
+	/* Posted by the axis event that follows in this frame, which is the
+	 * one carrying a time (ptr_axis()). */
 }
 static const struct wl_pointer_listener pointer_listener = {
 	.enter         = ptr_enter,
@@ -3430,7 +3462,11 @@ static void wl_window_close(App *a)
 		ti_drop(hs);
 
 	if (hs->kb_window == a) {
-		hs->kb_window = NULL;
+		/* No leave comes with a close: the repeat it may have armed
+		 * would go to whichever window has the keyboard next. */
+		key_repeat_stop(hs);
+		hs->kb_window  = NULL;
+		hs->kb_focused = false;
 		ti_apply(hs);
 	}
 	if (hs->ptr_window == a) {

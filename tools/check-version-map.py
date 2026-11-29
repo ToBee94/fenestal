@@ -47,7 +47,10 @@ def api_names():
     names = []
     for h in HEADERS:
         text = '\n' + uncomment(read('include/fenestal/' + h))
-        for proto in re.findall(r'\nFNL_API[^;(]*\(', text):
+        # A deprecated one carries FNL_DEPRECATED("...") after FNL_API, whose
+        # '(' would otherwise end the match.
+        for proto in re.findall(
+                r'\nFNL_API(?: FNL_DEPRECATED\("[^"]*"\))?[^;(]*\(', text):
             m = re.search(r'(fnl_[a-z0-9_]+)\s*\($', proto)
             if m:
                 names.append(m.group(1))

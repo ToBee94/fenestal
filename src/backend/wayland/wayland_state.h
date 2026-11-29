@@ -115,6 +115,9 @@ struct BackendHostState {
 	double wheel_credit[2];
 	double wheel_credit_t[2];
 	bool axis_twin[2];
+	/* The count axis_discrete gave, posted from its axis event instead:
+	 * the count carries no time, and that event does. */
+	double axis_notch[2];
 	/* A cursor may only be set with the serial of an enter still in force:
 	 * `pointer_serial`, while `pointer_inside`. */
 	bool pointer_inside;

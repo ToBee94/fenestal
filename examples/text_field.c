@@ -79,9 +79,14 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 			}
 			break;
 		case FNL_EVENT_CLIPBOARD: {
-			/* The length is in the event; the text is fetched. */
+			/* The length is in the event; the text is fetched. A line
+			 * break is not a glyph in a one-line field -- drawn whole it
+			 * is U+FFFD -- so each becomes the space the field can hold. */
 			char buf[256];
 			const size_t n = fnl_clipboard_text(app, buf, sizeof buf);
+			for (size_t i = 0; i < n && i < sizeof buf; i++)
+				if (buf[i] == '\r' || buf[i] == '\n' || buf[i] == '\t')
+					buf[i] = ' ';
 			append(f, buf, n < sizeof buf ? n : strlen(buf));
 			break;
 		}

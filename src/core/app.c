@@ -3215,7 +3215,9 @@ static void gpu_choice(App *a, const FnlInitDesc *d)
 	a->gpu_index   = 0;
 	a->gpu_want[0] = '\0';
 	if (d->gpu_name && d->gpu_name[0]) {
-		snprintf(a->gpu_want, sizeof a->gpu_want, "%s", d->gpu_name);
+		/* Cut on a character boundary, as every descriptor string is
+		 * (fenestal.h *stability*). */
+		text_copy(a->gpu_want, sizeof a->gpu_want, d->gpu_name);
 		return;
 	}
 	const char *v = getenv("FNL_GPU");
@@ -3228,7 +3230,7 @@ static void gpu_choice(App *a, const FnlInitDesc *d)
 	if (!*end && n >= 1 && n <= 8)
 		a->gpu_index = (int)n;
 	else if (*end || n > 8)
-		snprintf(a->gpu_want, sizeof a->gpu_want, "%s", v);
+		text_copy(a->gpu_want, sizeof a->gpu_want, v);
 }
 
 /* The output's colour a program asks for: FnlInitDesc::want_color, then
@@ -3766,7 +3768,8 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 	a->gpu_index    = 0;
 	a->gpu_want[0]  = '\0';
 	if (d.gpu_name && d.gpu_name[0]) {
-		snprintf(a->gpu_want, sizeof a->gpu_want, "%s", d.gpu_name);
+		/* On a character boundary, as every descriptor string is. */
+		text_copy(a->gpu_want, sizeof a->gpu_want, d.gpu_name);
 	} else {
 		const char *v = getenv("FNL_GPU");
 		if (v && v[0]) {
@@ -3775,7 +3778,7 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 			if (!*end && n >= 1 && n <= 8)
 				a->gpu_index = (int)n;
 			else if (*end || n > 8)
-				snprintf(a->gpu_want, sizeof a->gpu_want, "%s", v);
+				text_copy(a->gpu_want, sizeof a->gpu_want, v);
 		}
 	}
 	app_frame_cost_reset(a);
@@ -4063,7 +4066,10 @@ FnlResult fnl_start(App *a, const FnlCallbacks *cb)
 
 	/* Copied, not referenced: the render thread reads these every frame, and
 	 * the caller's FnlCallbacks may be a local. The three size tests are
-	 * fnl_init()'s, for its reasons. */
+	 * fnl_init()'s, for its reasons. NULL is no callbacks and not the last
+	 * run's: a second run would otherwise call the first's on_record with
+	 * this run's ud. */
+	FnlCallbacks c = { 0 };
 	if (cb) {
 		if (cb->size > sizeof *cb)
 			return fnl_fail(FNL_ERR_VERSION_MISMATCH,
@@ -4080,13 +4086,12 @@ FnlResult fnl_start(App *a, const FnlCallbacks *cb)
 							"this struct has ever had; set it to sizeof "
 							"(FnlCallbacks)",
 							cb->size);
-		/* Into a zeroed copy before it is the window's: a second run's
+		/* Into the zeroed copy before it is the window's: a second run's
 		 * smaller descriptor would otherwise leave the first run's pointers
 		 * standing past its end, called with this run's ud. */
-		FnlCallbacks c = { 0 };
 		memcpy(&c, cb, cb->size);
-		a->cb = c;
 	}
+	a->cb = c;
 
 	/* Every window the host lists, each on its own render thread. A host with
 	 * one window is what a caller with one window sees; a host with several

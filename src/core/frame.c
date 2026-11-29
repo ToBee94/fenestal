@@ -2441,23 +2441,32 @@ void *render_loop(void *arg)
 
 		const bool moved = draw_state_update(a, &l);
 
-		/* A pending event is a reason to record (see events_pending). Gated
-		 * on a callback that could drain it, or the first event would
-		 * re-record every frame for good. */
-		const bool events =
-			(a->cb.on_overlay || a->cb.on_record) && events_pending(a);
-		if (events)
-			a->record_gen++;
-
 		/* After the rebuild and before draw_frame: the one point in the turn
 		 * where the extent, margin, scale and latched state agree, and ahead
 		 * of on_overlay. */
 		app_publish_window(a, &a->last_draw);
 
+		/* A pending event is a reason to record (see events_pending), and
+		 * asked after the window's state is published: the notifications
+		 * are diffed and queued there, and one asked before them would not
+		 * be a reason to draw this turn -- the loop would rest, and only
+		 * its next turn would see the queue. Gated on a callback that could
+		 * drain it, or the first event would re-record every frame for
+		 * good. */
+		const bool events =
+			(a->cb.on_overlay || a->cb.on_record) && events_pending(a);
+		if (events)
+			a->record_gen++;
+
 		const bool changed = rebuild || scene_rebuild || l.cfg_pending ||
 							 urgent || a->record_gen != a->shown_gen;
+		/* A recording that went stale -- an image destroyed inside it, a
+		 * veil's snapshot -- is a frame like any other, and its cost
+		 * belongs in the means: not the frame drawn only to show the
+		 * figures that `figures` below names. */
 		const bool other = rebuild || scene_rebuild || l.cfg_pending ||
-						   urgent || moved || events;
+						   urgent || moved || events ||
+						   a->record_gen != a->shown_gen;
 		/* A resting window that draws for the figures alone: one that shows
 		 * them moved -- the metrics panel's process figures among them, at
 		 * most once a METRICS_WINDOW -- or a sample a caller keeps them

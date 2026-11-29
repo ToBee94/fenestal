@@ -52,6 +52,17 @@ function(fnl_abi_read file prefix)
     set(${prefix}__major "${_file_major}" PARENT_SCOPE)
 endfunction()
 
+# The structs the header freezes: the library fills them into storage the
+# caller declared, and neither a `size` nor a `stride` tells an older caller
+# apart, so a field appended would write past what a 1.0 caller reserved.
+# fenestal.h *stability* names them; FnlFrame is the library's own and is
+# passed by pointer, which is why it is not here.
+set(_fnl_frozen
+    FnlEvent FnlMode FnlOutputColor FnlOverlayCounts FnlColor
+    FnlVulkanGpu FnlD3D12Gpu FnlMetalGpu
+    FnlVulkanSceneLayout FnlD3D12SceneLayout FnlMetalSceneLayout
+    FnlD3D12Scene FnlMetalScene)
+
 function(fnl_abi_additions now_file base_file)
     fnl_abi_read(${now_file} now)
     fnl_abi_read(${base_file} base)
@@ -68,9 +79,13 @@ function(fnl_abi_additions now_file base_file)
         if(NOT DEFINED now__${_k})
             list(APPEND _bad "removed or renamed: ${_kind} ${_name}")
         elseif(_kind STREQUAL "sizeof")
-            if(_name STREQUAL "FnlEvent")
+            if(_name IN_LIST _fnl_frozen)
                 if(NOT now__${_k} EQUAL base__${_k})
-                    list(APPEND _bad "FnlEvent changed size (${base__${_k}} to ${now__${_k}}): it is the caller's storage and may not grow")
+                    string(CONCAT _frozen_bad
+                           "${_name} changed size "
+                           "(${base__${_k}} to ${now__${_k}}): "
+                           "the caller's storage is frozen")
+                    list(APPEND _bad "${_frozen_bad}")
                 endif()
             elseif(now__${_k} LESS base__${_k})
                 list(APPEND _bad "${_name} shrank (${base__${_k}} to ${now__${_k}})")

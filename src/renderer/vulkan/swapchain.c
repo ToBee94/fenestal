@@ -227,9 +227,13 @@ static FnlResult create_image_objects(App *a)
 	 * present waits on it and we cannot know which frame slot last drew it. */
 	VkSemaphoreCreateInfo sem = { .sType =
 									  VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-	for (uint32_t i = 0; i < n; i++)
-		VK_TRY(vkCreateSemaphore(VK(a)->device, &sem, NULL,
-								 &VK(a)->render_done[i]));
+	for (uint32_t i = 0; i < n; i++) {
+		/* Made aside and taken on success: a refused create's out
+		 * parameter may be anything, and the teardown destroys it. */
+		VkSemaphore done = VK_NULL_HANDLE;
+		VK_TRY(vkCreateSemaphore(VK(a)->device, &sem, NULL, &done));
+		VK(a)->render_done[i] = done;
+	}
 	return image_cmds_make(a);
 }
 

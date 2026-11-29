@@ -4304,8 +4304,17 @@ static FnlResult kms_host_open(App *a)
 	 * mode set, flip and darkening to the legacy ioctls, which is nouveau
 	 * without nouveau.atomic=1 and any driver that never took atomic. */
 	hs->atomic = kms_atomic_enable(hs->card_fd);
-	if (hs->atomic)
-		fnl_log(FNL_LOG_INFO, "KMS: atomic commits on card%d", hs->card_index);
+	if (hs->atomic) {
+		fnl_log(FNL_LOG_INFO, "KMS: atomic commits on card%d",
+				hs->card_index);
+		/* The outputs were read before the cap was asked for, and the
+		 * kernel does not list an atomic property -- CRTC_ID is one --
+		 * to a client that had not asked: read again now the name will
+		 * answer, so connector_live_crtc() has its one query. */
+		const int n = (int)fnl_atomic_load_u32(&hs->output_count);
+		for (int i = 0; i < n && i < KMS_MAX_OUTPUTS; i++)
+			output_props_read(hs->card_fd, &hs->outputs[i]);
+	}
 
 #if defined(__linux__)
 	hs->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);

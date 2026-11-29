@@ -43,7 +43,8 @@
  *     at its first call. The patch is never compared.
  *   - nothing declared here is removed or changed in meaning within a major.
  *     A function that is replaced is marked FNL_DEPRECATED, which warns, in a
- *     release before the major that removes it.
+ *     release before the major that removes it (written after `FNL_API` and
+ *     before the return type).
  *   - an enum's values are kept and new values are appended. An event type,
  *     key or cursor you do not recognise is from a newer library: ignore it.
  *     The *_COUNT members are counts, not values, and grow when one is added.
@@ -95,7 +96,10 @@
  *   [any]      safe from any thread.
  *   [overlay]  only from inside the on_overlay callback, on the thread that
  *              runs it. The overlay calls are these; outside that callback
- *              they draw nothing rather than misbehave.
+ *              they draw nothing rather than misbehave. The image calls
+ *              (fnl_image_*) are the exception: on_gpu_created and a
+ *              fnl_post() run on that thread too, and an image is made,
+ *              asked about or destroyed there.
  *
  * The library owns a render thread of its own once fnl_run() is called -- one
  * per window. It is not yours to start, stop or join, and the only thing that
@@ -640,9 +644,9 @@ typedef enum {
  * So every name below is a place, spelled as what a US keyboard prints there:
  * FNL_KEY_Q is the key right of Tab whatever the layout makes of it, and
  * FNL_KEY_INTL_BACKSLASH is the one between left Shift and Z that a US board
- * does not have at all. The list is the 104-key board plus that one; media
- * keys, F13 and up and the Japanese and Korean extras arrive as
- * FNL_KEY_UNKNOWN.
+ * does not have at all. The list is the 104-key board plus that one; F13 and
+ * up, the Japanese and Korean extras, and media keys other than the three
+ * speaker keys at the end of the list arrive as FNL_KEY_UNKNOWN.
  *
  * The values are pinned, because a caller stores them in its own config and
  * links against a shared object it did not compile. New keys are added at the
@@ -756,9 +760,10 @@ typedef enum {
 	FNL_KEY_KP_ENTER       = 105,
 
 	/* The speakers: a machine with no desktop has nobody else to answer for
-	 * them. Named where the backend hears them as keys -- evdev, so KMS and
-	 * Wayland; the systems whose media keys are a channel of their own leave
-	 * these FNL_KEY_UNKNOWN. */
+	 * them. Named wherever the backend hears them -- the evdev key codes
+	 * KMS, Wayland and X11 share; Win32's E0 scancodes; and Cocoa's
+	 * system-defined media-key events, which are not keyDown but are read
+	 * all the same. */
 	FNL_KEY_VOLUME_DOWN = 106,
 	FNL_KEY_VOLUME_UP   = 107,
 	FNL_KEY_MUTE        = 108,
@@ -796,7 +801,7 @@ typedef enum {
 	FNL_EVENT_SCALE      = 8,  /* ev.scale     -- surface scale */
 	FNL_EVENT_WINDOW     = 9,  /* ev.window    -- fullscreen/maximized */
 	FNL_EVENT_ANTIALIAS  = 10, /* ev.antialias -- FSAA/MLAA/off */
-	FNL_EVENT_SCENE_SIZE = 11, /* ev.scene     -- the render-scale pin */
+	FNL_EVENT_SCENE_SIZE = 11, /* ev.scene     -- the scene target's size */
 	FNL_EVENT_CAPTURE    = 12, /* ev.capture   -- taken, or let go */
 
 	/* The queue overflowed and this many events were dropped. Posted once,
@@ -938,9 +943,9 @@ typedef struct {
 	bool focused;
 } FnlFocusEvent;
 
-/* The presentable area, in logical points and in pixels -- the same pair
- * fnl_content_size_px() and FnlFrame report, so a layout can be rebuilt from
- * this without asking again. */
+/* The presentable area, in logical points and in pixels -- the pair
+ * fnl_content_rect_pt() and fnl_content_size_px() report, so a layout can be
+ * rebuilt from this without asking again. */
 typedef struct {
 	int w_pt, h_pt, w_px, h_px;
 } FnlResizeEvent;
@@ -963,8 +968,10 @@ typedef struct {
 	FnlAntialias aa;
 } FnlAntialiasEvent;
 
-/* The render-scale pin in pixels, or 0 by 0 once it is let go and the scene
- * is drawn straight into the window again. */
+/* The scene target's size in pixels: the render-scale pin where one is set,
+ * and otherwise the size the target is built at -- the presentable area's,
+ * with an offscreen mode on -- and 0 by 0 where the scene is drawn straight
+ * into the window. */
 typedef struct {
 	int w_px, h_px;
 } FnlSceneEvent;
@@ -1144,8 +1151,9 @@ typedef struct {
  * is the app fnl_init() hands back. A second window on the same host is
  * fnl_window_create().
  *
- * On the thread that entered main(), or FNL_ERR_INVALID_ARGUMENT. On macOS it
- * has to be: AppKit is the main thread's. */
+ * The first call makes its calling thread the library's main thread, so call
+ * it once, before any other call. On macOS it must be the process's main
+ * thread, AppKit's; a call from another is FNL_ERR_INVALID_ARGUMENT. */
 FNL_API FnlResult fnl_init(const FnlInitDesc *desc, FnlApp **out); /* [main] */
 
 /* A second window on `sibling`'s host. Returns the window's app in `*out`, or
@@ -1544,9 +1552,10 @@ FNL_API void fnl_overlay_rect(FnlApp *app, int x, int y, int w, int h,
  *
  * It is drawn with the strokes -- the shape pipeline's box form -- so a
  * caller who wants a soft panel under a border draws both and needs no
- * second pipeline for either. Everything appended before it is issued first,
- * as fnl_overlay_flush() does, so it lands on top of what it washes rather
- * than under it.
+ * second pipeline for either. The filled rectangles are a stream of their
+ * own, drawn before the shapes, so a wash lands over every filled rectangle
+ * whatever order they were appended in, without a flush; among the shapes
+ * and the strokes it keeps the order it was appended in.
  *
  * [overlay]. */
 FNL_API void fnl_overlay_rect_blend(FnlApp *app, int x, int y, int w, int h,
@@ -1957,9 +1966,10 @@ FNL_API int fnl_fps(const FnlApp *app); /* [any] */
  * which is the render thread's rate including the work of its turn around
  * the frame, and not these two figures' larger alone, that having read 1.4
  * times what was drawn flat out.
- * Refreshed five times a second while frames are drawn, as fnl_fps() is,
- * and once more when the window comes to rest; like fnl_fps()'s, a change
- * re-records the frame, so a caller drawing them needs no fnl_invalidate().
+ * Refreshed with fnl_fps()'s window -- three times a second while frames
+ * are drawn -- and once more when the window comes to rest; like
+ * fnl_fps()'s, a change re-records the frame, so a caller drawing them
+ * needs no fnl_invalidate().
  * Since 0.9. */
 FNL_API double fnl_frame_gpu_ms(const FnlApp *app); /* [any] */
 FNL_API double fnl_frame_cpu_ms(const FnlApp *app); /* [any] */
@@ -1969,7 +1979,7 @@ FNL_API double fnl_frame_cpu_ms(const FnlApp *app); /* [any] */
  * stamp on it, or the device's, where the library shares its clock, and
  * from when the library read it where not -- to when fnl_poll_event()
  * hands it over. The mean over the inputs handed over since it was last
- * refreshed -- a fifth of a second while frames are drawn, and longer at
+ * refreshed -- a third of a second while frames are drawn, and longer at
  * rest -- in milliseconds, kept while none are; -1 before the first. A
  * motion that coalesced counts each movement in it, and a repeat, a
  * character typed or a notification none. Refreshed as fnl_frame_gpu_ms()
@@ -2085,7 +2095,8 @@ FNL_API bool fnl_frame_stats(const FnlApp *app, FnlFrameStats *out); /* [any] */
 /* One drawn frame, as the totals above count it: its phases in
  * milliseconds, the presents before it (FnlFrame::index), and when its
  * state was latched, in seconds since the window opened (FnlFrame::time's
- * clock). `rebuild` is a swapchain made or retired in its turn. `gpu_ms`
+ * clock). `rebuild` is a swapchain made or retired, or a scene target
+ * rebuilt, in its turn. `gpu_ms`
  * is the GPU's time on the frame by the renderer's timestamps, which are
  * read frames after it was drawn; -1 where none was read. */
 typedef struct {

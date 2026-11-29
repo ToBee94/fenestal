@@ -25,6 +25,11 @@
 
 static const MTLClearColor BLACK = { 0.0, 0.0, 0.0, 1.0 };
 
+/* The one span Metal's GPU time is reported as, here and not in each of the
+ * two functions that report a sample: parts_gpu() keeps its sums by the
+ * array's identity, and a copy per call site would start them over. */
+static const char *const GPU_SPAN_NAMES[] = { "span" };
+
 /* ---- what this frame's scene is drawn into --------------------------------
  * Asked of the objects, as on Vulkan: mt_scene_set_size() and
  * mt_scene_ensure_aa() give up rather than fail. */
@@ -422,10 +427,9 @@ static bool wait_slot(App *a, uint32_t slot)
 	 * completion handler, which could run after the App is gone. */
 	if (cb.status == MTLCommandBufferStatusCompleted &&
 		!g->slot_untimed[slot] && cb.GPUEndTime > cb.GPUStartTime) {
-		static const char *const NAMES[] = { "span" };
 		const double s = cb.GPUEndTime - cb.GPUStartTime;
 		app_gpu_time(a, s, g->slot_index[slot]);
-		parts_gpu(a, NAMES, &s, 1);
+		parts_gpu(a, GPU_SPAN_NAMES, &s, 1);
 	}
 	return !mt_cb_lost(a, cb);
 }
@@ -442,10 +446,9 @@ void mt_gpu_time_poll(App *a)
 			continue;
 		g->slot_cb[i] = nil;
 		if (!g->slot_untimed[i] && cb.GPUEndTime > cb.GPUStartTime) {
-			static const char *const NAMES[] = { "span" };
 			const double s = cb.GPUEndTime - cb.GPUStartTime;
 			app_gpu_time(a, s, g->slot_index[i]);
-			parts_gpu(a, NAMES, &s, 1);
+			parts_gpu(a, GPU_SPAN_NAMES, &s, 1);
 		}
 	}
 }

@@ -39,15 +39,15 @@ Each is written with its reproduction and wants the account that files it.
 - **Optimisations measured and not taken:** Win32's `seed_held_keys()` asks
   about 230 scancodes per focus gain; Cocoa runs `update_scale()` twice for one
   backing change and `screens_named()` is O(n^2) per forced publish; KMS
-  re-enumerates the CRTCs five times per mode set; X11 asks a whole property
-  before checking its limit, re-reads `_NET_WM_STATE` inside dispatch, and pays
-  three round trips for the default cursor before the opening waits on a
-  scaled desktop. The window image's depth is cleared on Vulkan for frames
-  whose scene is offscreen, which Direct3D 12 and Metal skip: measured on
-  Vulkan at 0.2412 ms a frame against 0.2399 with the load op flipped to
-  `DONT_CARE`, inside the runs' spread (DESIGN *A pipeline per target*), so
-  the one render pass is kept. X11's refused pointer grab is retried at most
-  once in 50 ms while a capture is suspended, not once a motion.
+  re-enumerates the CRTCs five times per mode set; X11 re-reads
+  `_NET_WM_STATE` inside dispatch, and pays three round trips for the default
+  cursor before the opening waits on a scaled desktop. The window image's
+  depth is cleared on Vulkan for frames whose scene is offscreen, which
+  Direct3D 12 and Metal skip: measured on Vulkan at 0.2412 ms a frame
+  against 0.2399 with the load op flipped to `DONT_CARE`, inside the runs'
+  spread (DESIGN *A pipeline per target*), so the one render pass is kept.
+  X11's refused pointer grab is retried at most once in 50 ms while a
+  capture is suspended, not once a motion.
 - **`fnl_gpu_current()` lagged a GPU move until the list's next publish.**
   Vulkan now publishes the pick's list and current as the pick is made
   (`pick_device()`), and again once `choose_present()` has decided which of
@@ -62,6 +62,35 @@ Each is written with its reproduction and wants the account that files it.
   one round in eight says "no frame at the new size" under load (the first
   present at a new size takes 110 to 175 ms at 4K against `size_await()`'s
   250).
+- **`App::presents` is read off the render thread by the MCP port.** Its
+  `process` tool reports the count with no lock and no atomic, where every
+  other cross-thread figure the port reports is published atomically
+  (`fnl_fps()`); the field is the render thread's. The counter is monotonic
+  and 64-bit, so the figure is stale at worst, but a TSan run that drove the
+  port would report it. A mirror atomic, or the count published with the
+  frame's cost figures, is the fix.
+- **HDR's encode pass samples the whole window's image into the window's
+  rectangle** when the swapchain image is larger than the window (a resize
+  drag on Wayland's viewport or X11's scaling): the encode framebuffer and
+  viewport are the window's extent, the image is the buffer's, and the
+  covering triangle's uv runs over all of it. HDR only, and only while
+  `sc_extent != a->extent`; the uv wants scaling by the two extents' ratio,
+  through a push block the encode's layout does not have yet.
+- **Wayland's `registry_remove` answers for outputs alone.** A compositor
+  that removes a seat, a presentation or a cursor-shape global leaves the
+  proxies stale, and the next request on one is a protocol error that drops
+  the connection; handling it wants the seat's teardown, which is a
+  different thing from an output's. Rare on a desktop.
+- **X11's scaled cursor assumes the server's bitmaps are LSBFirst with a
+  32-bit scanline pad.** The setup's `bitmap_format_bit_order` and
+  `bitmap_format_scanline_pad` are never read, so a server reporting
+  otherwise draws a cursor at a scale other than 100% mirrored or garbled;
+  every server measured is LSBFirst and 32.
+- **Vulkan's GPU list is cut at nine entries, and a pick past the ninth
+  publishes `cur = -1`.** A device that shares with Direct3D 11 takes two
+  entries, so five such devices are needed for the chosen one to fall
+  outside; the figure is right but `fnl_gpu_current()` reports none. The fix
+  is to carry the pick's entry in the list's last slot.
 
 ## Checks that can be run here and have not been
 

@@ -181,6 +181,37 @@ static bool cache_dir(char *out, size_t size)
 #define RANK_VERSION "v2"
 #define RANK_HEAD "# fenestal GPU ranking " RANK_VERSION ":"
 
+/* A figure with either decimal mark. The file's mark is the locale's that
+ * wrote it, and a run under another must still read it: strtod() stops at a
+ * mark it does not know, and a row unread is a figure measured again. */
+static bool rank_figure(const char *s, double *out, size_t *used)
+{
+	size_t i      = s[0] == '-' ? 1 : 0;
+	bool neg      = s[0] == '-';
+	double v      = 0.0;
+	size_t digits = 0;
+	while (s[i] >= '0' && s[i] <= '9') {
+		v = v * 10.0 + (double)(s[i] - '0');
+		i++;
+		digits++;
+	}
+	if (s[i] == '.' || s[i] == ',') {
+		double scale = 0.1;
+		i++;
+		while (s[i] >= '0' && s[i] <= '9') {
+			v += (double)(s[i] - '0') * scale;
+			scale *= 0.1;
+			i++;
+			digits++;
+		}
+	}
+	if (!digits)
+		return false;
+	*out  = neg ? -v : v;
+	*used = i;
+	return true;
+}
+
 /* The ranking file: one line a figure, "<fps>\t<display>\t<key>", 0 for an
  * entry that would not draw there, after a line saying what it is and its
  * version. A line of another shape is skipped, which is how a file from
@@ -211,12 +242,12 @@ static void rank_load(App *a)
 		if (!t2)
 			continue;
 		*t1 = *t2 = '\0';
-		char *end;
-		const double fps = strtod(line, &end);
-		/* A figure, and a finite one: strtod() takes "inf", which would
-		 * rank first for good. */
-		if (end == line || *end || !(fps >= 0.0 && fps < 1e9) || !t1[1] ||
-			!t2[1])
+		double fps;
+		size_t used;
+		/* A figure, and a finite one: a number of 1e9 or more is none,
+		 * and would rank first for good. */
+		if (!rank_figure(line, &fps, &used) || line[used] ||
+			!(fps >= 0.0 && fps < 1e9) || !t1[1] || !t2[1])
 			continue;
 		/* A way ranked apart, from before a GPU was one key: never asked
 		 * for again, and not to be opened on. Files of that time hold it

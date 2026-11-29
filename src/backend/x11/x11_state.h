@@ -211,6 +211,9 @@ struct BackendState {
 	 * asked on the first image (`render_asked`), 0 where there is none. */
 	xcb_cursor_t image_cursor;
 	uint32_t image_cursor_gen;
+	/* The generation the server refused to make a cursor of: asked once,
+	 * and not again for that image. */
+	uint32_t image_failed_gen;
 	bool render_asked;
 	uint32_t render_argb;
 

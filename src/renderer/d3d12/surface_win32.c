@@ -246,6 +246,13 @@ UINT d3d_swapchain_flags(const App *a)
 FnlResult d3d_swapchain_remake(App *a)
 {
 	struct RendererState *g = D3D(a);
+	/* The frame-latency object is the old swapchain's, and the bridge's
+	 * call overwrites it: closed here as every teardown closes it, or a
+	 * live vsync change leaks one handle a toggle. */
+	if (g->frame_wait) {
+		CloseHandle(g->frame_wait);
+		g->frame_wait = NULL;
+	}
 	D3D_RELEASE(g->swapchain);
 	return d3d_bridge_swapchain(a, false);
 }

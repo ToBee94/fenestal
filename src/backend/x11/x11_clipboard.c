@@ -96,11 +96,16 @@ static void clip_read(App *a)
 {
 	struct BackendState *p = a->backend_state;
 	/* Deleted as it is read: under INCR that is the acknowledgement the owner
-	 * waits on before it sends the next. */
+	 * waits on before it sends the next. The length is CLIP_MAX's and not
+	 * the protocol's maximum: the property is another program's to size,
+	 * and asking for all of it would have libxcb allocate and copy it
+	 * before the bound below could refuse it. `bytes_after` says one was
+	 * cut off there, and a piece is never half-kept. */
 	xcb_get_property_reply_t *r = xcb_get_property_reply(
 		p->conn,
 		xcb_get_property(p->conn, 1, p->window, clip_prop(p),
-						 XCB_GET_PROPERTY_TYPE_ANY, 0, 0x1fffffffu),
+						 XCB_GET_PROPERTY_TYPE_ANY, 0,
+						 (uint32_t)(CLIP_MAX / 4) + 1),
 		NULL);
 	if (!r) {
 		clip_finish(a, NULL, 0);
@@ -127,16 +132,17 @@ static void clip_read(App *a)
 			p->clip_over = true;
 	} else if (!p->clip_incr) {
 		/* The bound before it is handed on, and not only on the INCR branch:
-		 * the request asked for 0x1fffffff words, so a one-piece answer is
-		 * whatever another program's property holds, and CLIP_MAX is the
-		 * ceiling clip_linux.h exists to impose on it. */
-		if (len > CLIP_MAX)
+		 * a one-piece answer is whatever another program's property holds,
+		 * and CLIP_MAX is the ceiling clip_linux.h exists to impose on it.
+		 * `bytes_after` is a property the request's length cut short. */
+		if (len > CLIP_MAX || r->bytes_after)
 			clip_finish(a, NULL, 0);
 		else
 			clip_finish(a, data, len);
 	} else if (len == 0) {
 		clip_finish(a, p->clip_over ? NULL : p->clip.buf, p->clip.len);
-	} else if (!p->clip_over && len <= CLIP_MAX - p->clip.len &&
+	} else if (!p->clip_over && !r->bytes_after &&
+			   len <= CLIP_MAX - p->clip.len &&
 			   clip_in_room(&p->clip, len)) {
 		/* The limit before the room: a piece past it is never kept, so the
 		 * buffer is never grown for one. */

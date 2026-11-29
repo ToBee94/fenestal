@@ -1671,7 +1671,12 @@ static FnlResult create_command_pool(App *a)
 		.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
 		.queueFamilyIndex = VK(a)->queue_family,
 	};
-	VK_TRY(vkCreateCommandPool(VK(a)->device, &pci, NULL, &VK(a)->cmd_pool));
+	/* Made aside and taken on success: a driver may leave anything in the
+	 * out parameter of a refused create, and the teardown destroys what it
+	 * finds. */
+	VkCommandPool pool = VK_NULL_HANDLE;
+	VK_TRY(vkCreateCommandPool(VK(a)->device, &pci, NULL, &pool));
+	VK(a)->cmd_pool = pool;
 	return FNL_OK;
 }
 
@@ -1684,9 +1689,14 @@ static FnlResult create_sync(App *a)
 		.flags = VK_FENCE_CREATE_SIGNALED_BIT,   /* first wait must not block */
 	};
 	for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-		VK_TRY(vkCreateSemaphore(VK(a)->device, &sci, NULL,
-								 &VK(a)->img_available[i]));
-		VK_TRY(vkCreateFence(VK(a)->device, &fci, NULL, &VK(a)->in_flight[i]));
+		/* Aside first, as the pool: a refused create's out parameter is
+		 * the driver's to leave undefined. */
+		VkSemaphore sem   = VK_NULL_HANDLE;
+		VkFence     fence = VK_NULL_HANDLE;
+		VK_TRY(vkCreateSemaphore(VK(a)->device, &sci, NULL, &sem));
+		VK(a)->img_available[i] = sem;
+		VK_TRY(vkCreateFence(VK(a)->device, &fci, NULL, &fence));
+		VK(a)->in_flight[i] = fence;
 		VK(a)->slot_serial[i] = 0;
 	}
 	return FNL_OK;

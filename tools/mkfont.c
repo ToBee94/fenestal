@@ -270,8 +270,11 @@ int main(int argc, char **argv)
 
 	/* Face 0 is monospaced, so any glyph carries the advance -- and a face
 	 * without 'M' is no face to lay text out with: a guessed advance would
-	 * bake a pen step every line then disagrees with. */
-	if (FT_Load_Char(face, 'M', FT_LOAD_NO_SCALE) != 0) {
+	 * bake a pen step every line then disagrees with. The index is asked
+	 * for first because FT_Load_Char loads .notdef, without error, for a
+	 * code point the cmap does not map. */
+	if (FT_Get_Char_Index(face, 'M') == 0 ||
+		FT_Load_Char(face, 'M', FT_LOAD_NO_SCALE) != 0) {
 		fprintf(stderr, "mkfont: %s has no 'M' to take the advance from\n",
 				argv[1]);
 		return 1;

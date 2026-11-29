@@ -117,9 +117,10 @@ static bool ext_present(struct BackendState *p, xcb_extension_t *ext)
  * The two iovecs before the one handed over are libxcb's: xcbext.h says in as
  * many words that indices -1 and -2 of the array must be valid, which is why
  * this is a three-element array with the payload at the end. */
-static unsigned int ext_send(struct BackendState *p, xcb_extension_t *ext,
-							 uint8_t opcode, const void *payload,
-							 size_t bytes, bool wants_reply)
+static unsigned int ext_send_flags(struct BackendState *p,
+								   xcb_extension_t *ext, uint8_t opcode,
+								   const void *payload, size_t bytes,
+								   bool wants_reply, int flags)
 {
 	uint8_t buf[32];
 	if (bytes + 4 > sizeof buf)
@@ -137,8 +138,15 @@ static unsigned int ext_send(struct BackendState *p, xcb_extension_t *ext,
 		.opcode = opcode,
 		.isvoid = wants_reply ? 0u : 1u,
 	};
-	const unsigned int seq = xcb_send_request(p->conn, 0, vec + 2, &req);
-	return wants_reply ? seq : 0;
+	const unsigned int seq = xcb_send_request(p->conn, flags, vec + 2, &req);
+	return wants_reply || (flags & XCB_REQUEST_CHECKED) ? seq : 0;
+}
+
+static unsigned int ext_send(struct BackendState *p, xcb_extension_t *ext,
+							 uint8_t opcode, const void *payload,
+							 size_t bytes, bool wants_reply)
+{
+	return ext_send_flags(p, ext, opcode, payload, bytes, wants_reply, 0);
 }
 
 /* The reply to ext_send(), which the caller frees. NULL on any error, which
@@ -266,20 +274,34 @@ xcb_cursor_t x11_render_cursor(struct BackendState *p, const CursorImage *img)
 					  (uint16_t)img->w, (uint16_t)n, 0, (int16_t)y, 0, 32,
 					  (uint32_t)(cnt * 4u), (const uint8_t *)rows);
 	}
-	const bool drawn = rows != NULL;
+	bool drawn = rows != NULL;
 	free(rows);
 	xcb_free_gc(p->conn, gc);
 
+	unsigned int created = 0;
 	if (drawn) {
 		const uint32_t mk[4] = { pic, pix, p->render_argb, 0 };
 		ext_send(p, &render_ext, RENDER_CREATE_PICTURE, mk, sizeof mk, false);
 		const RenderCreateCursor cc = { cur, pic, (uint16_t)img->hot_x,
 										(uint16_t)img->hot_y };
-		ext_send(p, &render_ext, RENDER_CREATE_CURSOR, &cc, sizeof cc, false);
+		/* Checked, and answered: a server that refuses the cursor would
+		 * otherwise be handed a resource that does not exist, and every
+		 * ChangeWindowAttributes after it would error. One round trip,
+		 * paid where an image is made, which is rare. */
+		created = ext_send_flags(p, &render_ext, RENDER_CREATE_CURSOR,
+								 &cc, sizeof cc, false, XCB_REQUEST_CHECKED);
 		ext_send(p, &render_ext, RENDER_FREE_PICTURE, &pic, sizeof pic,
 				 false);
 	}
 	xcb_free_pixmap(p->conn, pix);
+	if (created) {
+		const xcb_void_cookie_t ck = { created };
+		xcb_generic_error_t *err   = xcb_request_check(p->conn, ck);
+		if (err) {
+			free(err);
+			drawn = false;
+		}
+	}
 	return drawn ? cur : XCB_NONE;
 }
 

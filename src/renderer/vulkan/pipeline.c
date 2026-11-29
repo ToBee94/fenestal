@@ -166,9 +166,11 @@ FnlResult create_pipeline_cache(App *a)
 		.initialDataSize = initial_size,
 		.pInitialData = initial,
 	};
-	/* The read-back block is this function's, so no VK_TRY. */
-	VkResult pc = vkCreatePipelineCache(VK(a)->device, &ci, NULL,
-										&VK(a)->pipeline_cache);
+	/* The read-back block is this function's, so no VK_TRY. Made aside and
+	 * taken on success, as every handle is: a refused create's out
+	 * parameter may be anything, and the teardown destroys it. */
+	VkPipelineCache cache = VK_NULL_HANDLE;
+	VkResult pc = vkCreatePipelineCache(VK(a)->device, &ci, NULL, &cache);
 	if (pc != VK_SUCCESS && initial_size > 0) {
 		/* A persisted cache the driver will not take -- another driver
 		 * version's, or a header this one reads as damaged -- would
@@ -182,9 +184,10 @@ FnlResult create_pipeline_cache(App *a)
 		VK(a)->cache_loaded_hash = 0;
 		ci.initialDataSize       = 0;
 		ci.pInitialData          = NULL;
-		pc = vkCreatePipelineCache(VK(a)->device, &ci, NULL,
-								   &VK(a)->pipeline_cache);
+		cache = VK_NULL_HANDLE;
+		pc = vkCreatePipelineCache(VK(a)->device, &ci, NULL, &cache);
 	}
+	VK(a)->pipeline_cache = pc == VK_SUCCESS ? cache : VK_NULL_HANDLE;
 	free(initial);
 	return VKR(pc);
 }

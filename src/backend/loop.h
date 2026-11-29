@@ -23,6 +23,8 @@
 
 #include "core/app.h"
 
+#include <limits.h>
+
 /* What a wait found on a descriptor. The four are Linux's EPOLLIN/OUT/ERR/
  * HUP as FreeBSD's poll reports them; a backend tests the ones it cares
  * about. */
@@ -79,7 +81,15 @@ static inline int loop_wait_ms(double a, double b)
 	}
 	if (!any)
 		return -1;
-	return left > 0.0 ? (int)(left * 1e3) + 1 : 0;
+	if (left <= 0.0)
+		return 0;
+	/* A deadline further off than an int can name -- a compositor's repeat
+	 * delay is an int32 of milliseconds, up to 2.1e6 s -- is waited for an
+	 * int's worth at a time: the conversion is not the wire's to
+	 * overflow. */
+	if (left >= 2147483.647) /* INT_MAX milliseconds, in seconds */
+		return INT_MAX;
+	return (int)(left * 1e3) + 1;
 }
 
 /* An input's stamp, on CLOCK_MONOTONIC in microseconds -- the clock the

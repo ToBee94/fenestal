@@ -104,14 +104,25 @@ def main():
     for kind in ('FnlEventType', 'FnlButton'):
         problems += ['src/core/echo.c does not name %s %s' % (kind, v)
                      for v in enum(header, kind) if v not in echo]
-    for backend in ('src/backend/wayland/wayland.c',
-                    'src/backend/x11/x11.c',
-                    'src/backend/win32/win32.c',
-                    'src/backend/kms/kms.c',
-                    'src/backend/cocoa/cocoa.m'):
-        have = names(backend)
+    # The mapping itself, read from the table that does it: a name anywhere
+    # in the file may be a comment or a use of the default, and a row
+    # deleted from the table would still pass that.
+    for backend, table in (
+            ('src/backend/wayland/wayland.c',
+             'static const uint32_t CALLER_SHAPES[] = {'),
+            ('src/backend/x11/x11.c',
+             'static const X11Cursor CALLER_CURSORS[] = {'),
+            ('src/backend/win32/win32.c',
+             'static const WORD CALLER_CURSORS[] = {'),
+            ('src/backend/kms/kms.c',
+             'static const KmsGlyph CALLER_GLYPHS[] = {')):
+        have = block(backend, table)
         problems += ['%s does not map FnlCursor %s' % (backend, v)
                      for v in enum(header, 'FnlCursor') if v not in have]
+    # Cocoa maps them with a switch, whose cases are the file's only naming.
+    have = names('src/backend/cocoa/cocoa.m')
+    problems += ['src/backend/cocoa/cocoa.m does not map FnlCursor %s' % v
+                 for v in enum(header, 'FnlCursor') if v not in have]
 
     app_h = read('src/core/app.h')
     i = app_h.index('static inline bool fnl_draw_state_eq(')

@@ -138,10 +138,16 @@ static FnlResult via11_open(App *a)
 		hr = ID3D12Device_CreateSharedHandle(
 			g->device, (ID3D12DeviceChild *)v->drawn, NULL, GENERIC_ALL,
 			NULL, &h);
-	if (SUCCEEDED(hr)) {
+	if (FAILED(hr))
+		h = NULL; /* nothing was made, and the out parameter is not to be */
+	if (SUCCEEDED(hr))
 		hr = ID3D11Device5_OpenSharedFence(v->dev, h, &IID_ID3D11Fence,
 										   (void **)&v->drawn11);
+	/* Closed whatever the open's answer: the handle is this side's once
+	 * created, and a refused open is no reason to hold it. */
+	if (h) {
 		CloseHandle(h);
+		h = NULL;
 	}
 	if (SUCCEEDED(hr))
 		hr = ID3D11Device5_CreateFence(v->dev, 0, D3D11_FENCE_FLAG_SHARED,
@@ -150,10 +156,14 @@ static FnlResult via11_open(App *a)
 	if (SUCCEEDED(hr))
 		hr = ID3D11Fence_CreateSharedHandle(v->copied11, NULL, GENERIC_ALL,
 											NULL, &h);
-	if (SUCCEEDED(hr)) {
+	if (FAILED(hr))
+		h = NULL;
+	if (SUCCEEDED(hr))
 		hr = ID3D12Device_OpenSharedHandle(g->device, h, &IID_ID3D12Fence,
 										   (void **)&v->copied);
+	if (h) {
 		CloseHandle(h);
+		h = NULL;
 	}
 	if (FAILED(hr))
 		return d3d_fail(FNL_ERR_SYSTEM, "the D3D11 present's fences", hr);

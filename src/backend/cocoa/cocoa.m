@@ -1636,9 +1636,9 @@ static void app_launch(void)
 static FnlResult cocoa_host_open(App *a)
 {
 	if (!NSThread.isMainThread)
-		return fnl_fail(FNL_ERR_NO_DISPLAY, "AppKit runs on the process's "
-						"main thread only, and fnl_init() was called on "
-						"another");
+		return fnl_fail(FNL_ERR_INVALID_ARGUMENT,
+						"AppKit runs on the process's main thread only, and "
+						"fnl_init() was called on another");
 	struct BackendHostState *hs = calloc(1, sizeof *hs);
 	if (!hs)
 		return fnl_fail(FNL_ERR_OUT_OF_MEMORY,
