@@ -355,31 +355,39 @@ void mcp_frame(const App *a, const void *px, int w, int h, size_t pitch,
 			   bool bgra)
 {
 	Mcp *m = a->mcp;
+	/* Asked under the lock, copied outside it: a 4K frame is 33 MB, and the
+	 * pump's own event echo and the port's thread both take m->lock --
+	 * neither is to wait behind the copy. The frame is the render thread's
+	 * until it returns, so what is copied is the frame asked about. */
 	fnl_mutex_lock(&m->lock);
-	if (m->shot == SHOT_WANT) {
-		/* Copied tight here, and turned into a picture on the port's
-		 * thread: the render thread pays a copy and no more. */
-		unsigned char *copy = NULL;
-		const size_t row    = w > 0 ? (size_t)w * 4u : 0;
-		if (px && row && h > 0 && pitch >= row &&
-			(size_t)h <= SIZE_MAX / row)
-			copy = malloc(row * (size_t)h);
-		if (copy) {
-			for (int y = 0; y < h; y++)
-				memcpy(copy + (size_t)y * row,
-					   (const unsigned char *)px + (size_t)y * pitch, row);
-			free(m->shot_px);
-			m->shot_px   = copy;
-			m->shot_w    = w;
-			m->shot_h    = h;
-			m->shot_bgra = bgra;
-			m->shot      = SHOT_DONE;
-		} else {
-			m->shot = SHOT_NONE;
-		}
-		fnl_cond_signal(&m->cond);
-	}
+	const bool want = m->shot == SHOT_WANT;
 	fnl_mutex_unlock(&m->lock);
+	if (!want)
+		return;
+	unsigned char *copy = NULL;
+	const size_t row    = w > 0 ? (size_t)w * 4u : 0;
+	if (px && row && h > 0 && pitch >= row && (size_t)h <= SIZE_MAX / row)
+		copy = malloc(row * (size_t)h);
+	if (copy)
+		for (int y = 0; y < h; y++)
+			memcpy(copy + (size_t)y * row,
+				   (const unsigned char *)px + (size_t)y * pitch, row);
+
+	fnl_mutex_lock(&m->lock);
+	if (m->shot == SHOT_WANT && copy) {
+		free(m->shot_px);
+		m->shot_px   = copy;
+		m->shot_w    = w;
+		m->shot_h    = h;
+		m->shot_bgra = bgra;
+		m->shot      = SHOT_DONE;
+		copy         = NULL;
+	} else if (m->shot == SHOT_WANT) {
+		m->shot = SHOT_NONE;
+	}
+	fnl_cond_signal(&m->cond);
+	fnl_mutex_unlock(&m->lock);
+	free(copy);
 }
 
 void mcp_frame_declined(const App *a)
@@ -898,7 +906,9 @@ static unsigned char *shrink(const unsigned char *px, int w, bool bgra, int x0,
 		for (int ox = 0; ox < W; ox++) {
 			const int xa = x0 + ox * f,
 					  xb = xa + f < x0 + cw ? xa + f : x0 + cw;
-			uint32_t sum[3] = { 0, 0, 0 }, cnt = 0;
+			/* A block is the whole frame when it is shrunk to one pixel:
+			 * 8K's 33 million pixels at 255 sum past 32 bits. */
+			uint64_t sum[3] = { 0, 0, 0 }, cnt = 0;
 			for (int y = ya; y < yb; y++)
 				for (int x = xa; x < xb; x++) {
 					const unsigned char *s = px + ((size_t)y * w + x) * 4u;
@@ -1136,8 +1146,11 @@ static void state_lists(Sb *s, App *a)
 		FnlMode md;
 		if (!fnl_mode_get(a, i, &md))
 			continue;
-		sb_f(s, "%s{\"w\":%d,\"h\":%d,\"hz\":", s->p[s->n - 1] == '[' ? "" : ",",
-			 md.w_px, md.h_px);
+		/* A builder that failed owns no buffer: the comma is decided on one
+		 * that exists, and the whole message is answered as out of memory. */
+		const char *sep =
+			s->p && s->n > 0 && s->p[s->n - 1] == '[' ? "" : ",";
+		sb_f(s, "%s{\"w\":%d,\"h\":%d,\"hz\":", sep, md.w_px, md.h_px);
 		sb_num(s, md.refresh_mhz / 1000.0);
 		sb_key(s, "current");
 		sb_bool(s, have_cur && md.w_px == cur.w_px && md.h_px == cur.h_px &&
@@ -1631,16 +1644,33 @@ static bool tool_pointer(Mcp *m, const char *args, Sb *c)
 			const In mv = { .kind = IN_MOTION,
 							.x = x + (tx - x) * i / steps,
 							.y = y + (ty - y) * i / steps };
-			if ((err = submit(m, &mv, 1, NULL)))
+			if ((err = submit(m, &mv, 1, NULL))) {
+				/* The press was delivered: let go of it before the error
+				 * goes back, or the program holds it while the client
+				 * stays connected. One that could not be let go is left
+				 * tracked, for release_all() when the client goes. */
+				const In up = { .kind = IN_BUTTON,
+								.code = (int)b,
+								.x = x,
+								.y = y };
+				if (!submit(m, &up, 1, NULL))
+					m->button_held &= ~(1u << (unsigned)b);
 				return say(c, "%s", err);
+			}
 			pause_s(m, 0.017);
 		}
 		n = 0;
 		in[n++] = (In){ .kind = IN_BUTTON, .code = (int)b, .x = tx, .y = ty };
 		for (int i = nm - 1; i >= 0; i--)
 			in[n++] = (In){ .kind = IN_KEY, .code = (int)mods[i] };
-		if ((err = submit(m, in, n, NULL)))
+		if ((err = submit(m, in, n, NULL))) {
+			/* As above: the press went, the release did not. */
+			const In up = { .kind = IN_BUTTON, .code = (int)b, .x = tx,
+							.y = ty };
+			if (!submit(m, &up, 1, NULL))
+				m->button_held &= ~(1u << (unsigned)b);
 			return say(c, "%s", err);
+		}
 		m->button_held &= ~(1u << (unsigned)b);
 		m->press_s = now_seconds();
 		m->ptr_x = tx;
@@ -2152,10 +2182,10 @@ static const struct {
 	  "\"required\":[\"x\",\"y\",\"w\",\"h\"]}}}" },
 	{ "controls", tool_controls,
 	  "The library's own titlebar: each window button and control (the "
-	  "antialiasing boxes, the output, GPU and size drop-downs) with its "
-	  "rectangle in window points, whether it acts and a box's tick, and "
-	  "the rows of a drop-down while one is open. Click the middle of a "
-	  "rectangle.",
+	  "vsync and fs_upsample checkboxes, and the antialiasing, output, GPU "
+	  "and size drop-downs) with its rectangle in window points, whether it "
+	  "acts and a checkbox's tick, and the rows of a drop-down while one is "
+	  "open. Click the middle of a rectangle.",
 	  "{\"type\":\"object\",\"properties\":{}}" },
 	{ "window", tool_window,
 	  "The window's own knobs, as the titlebar and a caller drive them: "

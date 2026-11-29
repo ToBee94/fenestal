@@ -345,6 +345,11 @@ int text_width(const char *s, TextSize sz)
 	WidthMemo *m;
 	if (n == WIDTH_MEMO_KEY)
 		return text_width_uncached(s, sz);
+	/* Nothing decoded yet -- a caller before fnl_init(), which cell_row()
+	 * has just reported. Not an answer to keep: the table loads once, and a
+	 * memo of this 0 would outlive it and read 0 for the thread's life. */
+	if (!cell_table)
+		return text_width_uncached(s, sz);
 
 	/* One slot, hash-tagged and compared in full: a collision is a miss, so a
 	 * wrong answer is never returned, and the table is bounded however many

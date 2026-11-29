@@ -1738,8 +1738,26 @@ static FnlResult cocoa_open(App *a)
 		deco_default_window_pt(a, s120, &w_pt, &h_pt);
 		NSSize sz = NSMakeSize(from_pt(a, w_pt), from_pt(a, h_pt));
 		const NSSize least = floor_size(a);
-		if (screen) {
-			const NSSize room = screen.visibleFrame.size;
+		/* A position puts the window on the screen that point lands on, and
+		 * the size is fitted to that screen's room, as Win32 fits to the
+		 * monitor of the point; without one, to the main screen's. The
+		 * position itself is still measured from the primary's corner, which
+		 * is the main screen's, where AppKit puts its global origin. */
+		NSScreen *fit = screen;
+		if (a->init_positioned && screen) {
+			const NSRect sc = screen.frame;
+			const NSPoint at = NSMakePoint(from_pt(a, a->init_x_pt),
+										   sc.origin.y + sc.size.height -
+											   from_pt(a, a->init_y_pt));
+			NSArray<NSScreen *> *screens = NSScreen.screens;
+			for (NSUInteger i = 0; i < screens.count; i++)
+				if (NSPointInRect(at, screens[i].frame)) {
+					fit = screens[i];
+					break;
+				}
+		}
+		if (fit) {
+			const NSSize room = fit.visibleFrame.size;
 			sz.width = fmin(sz.width, room.width);
 			sz.height = fmin(sz.height, room.height);
 		}
@@ -2210,6 +2228,13 @@ static void cocoa_begin_move(App *a)
 		if (!e || !(NSEvent.pressedMouseButtons & 1))
 			return;
 		[WIN(a->backend_state) performWindowDragWithEvent:e];
+		/* AppKit's drag keeps the release, as the resize loop's does: the
+		 * caller saw the press and is owed the up, or a drag-to-look stayed
+		 * held until the pointer next moved. */
+		const NSPoint end =
+			[VIEW(p) convertPoint:WIN(p).mouseLocationOutsideOfEventStream
+						  fromView:nil];
+		left_release(a, NSMakePoint(to_pt(a, end.x), to_pt(a, end.y)));
 	}
 }
 

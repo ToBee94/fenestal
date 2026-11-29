@@ -4,24 +4,30 @@ What each release changed for a program that uses Fenestal. `DESIGN.md` is
 why; `fenestal.h` is the API, and its *stability* block says what is
 promised: before 1.0, nothing between minor releases.
 
-## Unreleased
-
-- **The pointer can be a picture of the caller's.** `fnl_set_cursor_image()`
-  (new, 1.1) takes straight RGBA, a hotspot and the scale it was drawn for,
-  and puts it where `fnl_set_cursor()`'s shape would be; NULL puts the shape
-  back. It returns whether the backend shows it: Wayland with
-  `wp_cursor_shape_v1`, X11 with RENDER; KMS, Win32 and Cocoa keep the
-  shape. The testbed's `--cursor-image` sets one. The shared object's new
-  node is `FENESTAL_1_1`.
-
 ## 1.0.0
 
 The API and the ABI are stable from this release: `fenestal.h` *stability*
 is the promise, only additions are made within 1.x, the shared object's
 symbols are versioned (`FENESTAL_1_0`) and its soname is `libfenestal.so.1`.
-Everything below was changed on the way, and is source-breaking against 0.9.
-HDR is marked experimental in the header: no panel has shown it yet.
+The changes below are against 0.9; some are source-breaking. HDR is marked
+experimental in the header: no panel has shown it yet.
 
+- **The pointer can be a picture of the caller's.** `fnl_set_cursor_image()`
+  takes straight RGBA, a hotspot and the scale it was drawn for, and puts it
+  where `fnl_set_cursor()`'s shape would be; NULL puts the shape back. It
+  returns whether the backend shows it: Wayland with `wp_cursor_shape_v1`,
+  X11 with RENDER; KMS, Win32 and Cocoa keep the shape. The testbed's
+  `--cursor-image` sets one.
+- **A drag on a Cocoa window's titlebar ends with a release.** AppKit's drag
+  keeps the mouse-up from the view, so the caller's press stayed held until
+  the pointer next moved; the release is now posted as the drag returns, as a
+  resize's already was.
+- **A positioned Cocoa window is sized for the screen its position lands on**,
+  as Win32 sizes for the point's monitor, and not for the main screen.
+- **KMS drops a held accent when the focus moves to another window**, as X11
+  and Wayland do, and reads its buttons back after a dropped input report or
+  a device that went: a press whose release the kernel lost is released
+  rather than held for good.
 - **X11: a window opened with `positioned` is placed from the primary
   output's corner**, as the header says, and told to the window manager as the
   user's choice (`USPosition`), so it is kept; before, the root's origin was

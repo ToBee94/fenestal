@@ -1732,8 +1732,14 @@ static void focus_set(App *a, App *win)
 		cursor_show(hs->focus, KMS_GLYPH_NONE);
 		/* What it holds is the host's, not either window's: the window
 		 * that takes the focus is seeded below, so a key held across the
-		 * move is released there and not left held here for good. */
+		 * move is released there and not left held here for good. The
+		 * held accent is the host's too, and is dropped as X11's and
+		 * Wayland's focus loss drops theirs: a dead key typed here must
+		 * not compose the next window's first letter, nor stay shown on
+		 * the window that lost the keyboard. */
 		app_keys_clear(hs->focus);
+		hs->compose.dead = 0;
+		app_compose_set(hs->focus, NULL);
 		app_publish_focus(hs->focus, false);
 		app_post_focus(hs->focus, false);
 	}
@@ -2117,12 +2123,73 @@ static void inputs_close(struct BackendHostState *hs)
 	hs->input_count = 0;
 }
 
+/* The pointer's buttons as the kernel has them, against what the window
+ * believes: a report the kernel dropped, or a device gone, can take a
+ * release with it, and a button nobody can release is a caller's press that
+ * never ends. The windows' own account is App::buttons_down, which the press
+ * and the release set; the device's is EVIOCGKEY, the same read keys_seed()
+ * makes for the keys. A pad's BTN_TOUCH is the pad's own state and is left
+ * to the touch path. */
+static bool buttons_resync(App *a, KmsInput *d)
+{
+	struct BackendState *p = a->backend_state;
+	struct BackendHostState *hs = p->host;
+	App *win = kms_focus(a);
+	if (!win)
+		return true;
+	uint8_t bits[sizeof hs->down];
+	memset(bits, 0, sizeof bits);
+	if (ioctl(d->fd, EVIOCGKEY(sizeof bits), bits) < 0)
+		return false;
+	static const struct {
+		uint16_t code;
+		FnlButton b;
+	} BTN[] = { { BTN_LEFT, FNL_BUTTON_LEFT },
+				{ BTN_RIGHT, FNL_BUTTON_RIGHT },
+				{ BTN_MIDDLE, FNL_BUTTON_MIDDLE } };
+	const uint32_t ms = (uint32_t)(now_seconds() * 1000.0);
+	for (size_t i = 0; i < sizeof BTN / sizeof BTN[0]; i++) {
+		const unsigned code = BTN[i].code;
+		const bool down = code < 8u * sizeof bits &&
+						  ((bits[code / 8] >> (code % 8)) & 1u) != 0;
+		const uint32_t bit = 1u << (unsigned)BTN[i].b;
+		if (down == ((win->buttons_down & bit) != 0))
+			continue;
+		app_pointer_button(win, BTN[i].b, down, win->ptr_x, win->ptr_y, ms);
+	}
+	return true;
+}
+
+/* A device gone whose state cannot be read any more: what it may have held
+ * is let go, as its keys are, or a press it took with it is held for good. */
+static void buttons_release_all(App *a)
+{
+	App *win = kms_focus(a);
+	if (!win)
+		return;
+	static const FnlButton BTN[] = { FNL_BUTTON_LEFT, FNL_BUTTON_RIGHT,
+									 FNL_BUTTON_MIDDLE };
+	const uint32_t ms = (uint32_t)(now_seconds() * 1000.0);
+	for (size_t i = 0; i < sizeof BTN / sizeof BTN[0]; i++)
+		if (win->buttons_down & (1u << (unsigned)BTN[i]))
+			app_pointer_button(win, BTN[i], false, win->ptr_x, win->ptr_y,
+							   ms);
+}
+
 /* A device that has gone. Its keys go with it, all of them: the held set is
- * one for every keyboard, and a key held on another is rare enough to lose. */
+ * one for every keyboard, and a key held on another is rare enough to lose.
+ * Its buttons are reconciled first, while its descriptor can still be
+ * asked, so a press it left down is released and not held for good. */
 static void input_remove(App *a, KmsInput *d)
 {
 	struct BackendState *p = a->backend_state;
-	const bool keyboard    = (d->kind & KMS_KEYBOARD) != 0;
+	const bool keyboard = (d->kind & KMS_KEYBOARD) != 0;
+	/* A pointer's buttons, and only a pointer's: a keyboard's EVIOCGKEY
+	 * reports no button, which would read as one released. */
+	if (d->kind & (KMS_MOUSE | KMS_PAD | KMS_TABLET)) {
+		if (!buttons_resync(a, d))
+			buttons_release_all(a);
+	}
 	/* Out of the set before the close: epoll drops a closed descriptor by
 	 * itself, poll() would report it as invalid for ever. */
 	loop_del(&p->host->loop, d->fd);
@@ -2194,7 +2261,9 @@ static bool input_read(App *a, KmsInput *d)
 			if (e->code == SYN_DROPPED) {
 				d->dropped = true;
 			} else if (e->code == SYN_REPORT && d->dropped) {
-				/* The motion is lost and the keys are read afresh. */
+				/* The motion is lost, and the keys and the buttons are
+				 * read afresh: a release among the dropped events is
+				 * one the caller would never see. */
 				d->dropped = false;
 				d->dx = d->dy = 0.0;
 				d->have_last  = false;
@@ -2205,6 +2274,8 @@ static bool input_read(App *a, KmsInput *d)
 					app_keys_clear(t);
 					keys_seed(t, d);
 				}
+				if (d->kind & (KMS_MOUSE | KMS_PAD | KMS_TABLET))
+					(void)buttons_resync(a, d);
 			} else if (e->code == SYN_REPORT) {
 				report_motion(a, d);
 			}

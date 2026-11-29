@@ -856,14 +856,15 @@ finding not on it is new.
   pointer's reticle (`app_reticle_*`) and the entries a backend has nothing
   to do for (`backend_noop*`) live in `src/core/decor.c` and `app.c`. A
   backend that grows its own copy of one has started the drift those replaced.
-- **The titlebar's controls are the library's** (`src/core/controls.c`): four
-  checkboxes -- three where the window is the output, which leaves out Fs
-  Upsample -- and the output, GPU and size drop-downs, acting through the same
-  public knobs a caller would use, so the event that reports a change comes
-  from the frame's diff either way. The size list is *derived* from the output
-  and the floor, never a shipped table. While a list is open, and the
-  library's bar it drops from is shown, `ctl_modal()` makes every press the
-  controls', which is what lets the dismissing click be consumed.
+- **The titlebar's controls are the library's** (`src/core/controls.c`): two
+  checkboxes -- one where the window is the output, which leaves out Fs
+  Upsample -- and the antialiasing, output, GPU and size drop-downs, acting
+  through the same public knobs a caller would use, so the event that reports
+  a change comes from the frame's diff either way. The size list is *derived*
+  from the output and the floor, never a shipped table. While a list is
+  open, and the library's bar it drops from is shown, `ctl_modal()` makes
+  every press the controls', which is what lets the dismissing click be
+  consumed.
 - **The titlebar is replaceable, and the split is picture/behaviour.**
   `fnl_titlebar_custom()` hands the drawing to the caller; the library keeps the
   hit test, the drag, the double-click and the resize edges, driven off

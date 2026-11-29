@@ -1709,7 +1709,7 @@ static void on_raw_input(App *a, LPARAM lp)
 	if (p->wheel_raw && ri.header.dwType == RIM_TYPEMOUSE &&
 		(ri.data.mouse.usButtonFlags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) &&
 		wheel_raw_here(p)) {
-		p->wheel_raw_seen = true;
+		p->wheel_raw_owed++;
 		wheel_publish(a, (ri.data.mouse.usButtonFlags & RI_MOUSE_HWHEEL) != 0,
 					  (SHORT)ri.data.mouse.usButtonData);
 	}
@@ -1780,8 +1780,11 @@ static void on_motion(App *a, HWND hwnd, LPARAM lp)
  * one on_raw_input() has already published. */
 static void on_wheel(App *a, UINT msg, WPARAM wp)
 {
-	if (a->backend_state->wheel_raw_seen && wheel_raw_here(a->backend_state))
+	if (a->backend_state->wheel_raw_owed > 0 &&
+		wheel_raw_here(a->backend_state)) {
+		a->backend_state->wheel_raw_owed--;
 		return;
+	}
 	wheel_publish(a, msg == WM_MOUSEHWHEEL, GET_WHEEL_DELTA_WPARAM(wp));
 }
 

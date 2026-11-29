@@ -434,9 +434,11 @@ bool kms_atomic_unbind(struct KmsAtomic *at, uint32_t crtc,
 	 * another's mode. A plane left on a CRTC the commit switches off is
 	 * refused for the same reason, and the cursor's hide runs on the pump
 	 * thread, which may not have got there first. */
+	/* Six properties at most before the connectors -- the CRTC's two, the
+	 * primary plane's two, the cursor plane's two -- and one a connector. */
 	uint32_t objs[3 + AT_MAX_CONNS], counts[3 + AT_MAX_CONNS];
-	uint32_t props[5 + AT_MAX_CONNS];
-	uint64_t vals[5 + AT_MAX_CONNS] = { 0 };
+	uint32_t props[6 + AT_MAX_CONNS];
+	uint64_t vals[6 + AT_MAX_CONNS] = { 0 };
 	int n = 0, p = 0;
 	objs[n]    = crtc;
 	counts[n]  = 2;

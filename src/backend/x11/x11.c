@@ -1460,15 +1460,23 @@ static void capture_suspend(App *a)
 /* The grab again, with the focus back. Refused while another client holds
  * the pointer -- a manager's switcher still running at our focus-in -- and
  * then tried again at its keyboard ungrab and at the next motion over the
- * window (on_focus(), on_motion()), so a refusal costs nothing but a
- * moment. */
+ * window (on_focus(), on_motion()). Each try is a round trip on the pump's
+ * own thread, and a refusal can last a while, so any try within GRAB_RETRY_S
+ * of a refusal waits: a motion burst pays twenty tries a second instead of
+ * one an event. */
+#define GRAB_RETRY_S 0.05
 static void capture_resume(App *a)
 {
 	struct BackendState *p = a->backend_state;
 	if (!p->captured || !p->grab_suspended || !p->focus_in)
 		return;
-	if (!grab_confined(p))
+	if (p->grab_retry_at > 0.0 && now_seconds() < p->grab_retry_at)
 		return;
+	if (!grab_confined(p)) {
+		p->grab_retry_at = now_seconds() + GRAB_RETRY_S;
+		return;
+	}
+	p->grab_retry_at = 0.0;
 	p->grab_suspended = false;
 
 	/* Deltas from where the pointer is once grabbed: confine_to has already

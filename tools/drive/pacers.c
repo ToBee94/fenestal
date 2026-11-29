@@ -63,9 +63,19 @@ static bool connect_port(Port *p, const char *path)
 		return false;
 	}
 	p->rfd = p->wfd = fd;
-	return rpc(p, "initialize",
-			   "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
-			   "\"clientInfo\":{\"name\":\"pace\",\"version\":\"1\"}}", NULL);
+	if (!rpc(p, "initialize",
+			 "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+			 "\"clientInfo\":{\"name\":\"pace\",\"version\":\"1\"}}", NULL)) {
+		/* The caller retries every 50 ms and memsets the port: nothing owns
+		 * this connection, and the server would keep a client per try. */
+		pf_close(fd);
+		p->rfd = p->wfd = SOCK_NONE;
+		str_free(&p->buf);
+		str_free(&p->text);
+		str_free(&p->image);
+		return false;
+	}
+	return true;
 }
 
 /* A figure out of the port's JSON: the number after `"key":`. */

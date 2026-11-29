@@ -583,6 +583,12 @@ void vk_images_tick(App *a)
 			upload_free(a, &u[i]);
 	}
 	VK(a)->uploads_n = kept;
+	/* A one-shot is one of the entries just counted down, so an empty table
+	 * means every one submitted has been waited out by the frames after it:
+	 * the flag must not outlive it and send the next vk_frames_idle() to the
+	 * whole host's queue. */
+	if (VK(a)->uploads_n == 0)
+		VK(a)->oneshot_pending = false;
 }
 
 void vk_image_free(App *a, FnlImage *img)

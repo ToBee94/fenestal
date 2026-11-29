@@ -369,13 +369,11 @@ bool bare_dest(const char *name, char *dest, size_t n)
 
 bool bare_listed(const char *name)
 {
-	char file[512], buf[8192], dest[256];
-	hosts_path(file, sizeof file);
-	read_text(file, buf, sizeof buf);
-	if (filed_dest(buf, name, dest, sizeof dest))
-		return true;
-	const char *env = getenv("FNL_DRIVE_BARE");
-	return env && strstr(env, name) != NULL;
+	/* bare_dest()'s parsing and not a substring of the variable: an entry
+	 * names the machine in its first word, and "n" or "json" is no machine
+	 * because it is a letter of one. */
+	char dest[256];
+	return bare_dest(name, dest, sizeof dest);
 }
 
 /* ---- the status --------------------------------------------------------- */
@@ -1381,9 +1379,12 @@ bool bare_cage(const char *name)
  * connection): said, and not this command's failure. */
 bool bare_driver_move(const char *name, const char *driver)
 {
-	if (!driver[0] || strchr(driver, ' ') || strchr(driver, ';') ||
-		strchr(driver, '\'') || strchr(driver, '"')) {
-		fprintf(stderr, "driver: '%s' is no driver's name\n", driver);
+	/* One of the two the helper takes, and nothing else: the word is sent
+	 * as `sh -s <driver>` to a root shell, so it is a whitelist and not a
+	 * filter of the characters that happened to be thought of. */
+	if (strcmp(driver, "nouveau") != 0 && strcmp(driver, "nvidia") != 0) {
+		fprintf(stderr, "driver: '%s' is no driver's name: nouveau or "
+						"nvidia\n", driver);
 		return false;
 	}
 	char dest[256];
@@ -2044,9 +2045,13 @@ bool bare_stage(const char *name, const char *variant, char *there, size_t n)
 		}
 	}
 
-	/* It links there: the same ldd the program will be run under. */
-	char ldd[1600];
-	snprintf(ldd, sizeof ldd, "ldd '%s' 2>&1", there);
+	/* It links there: the same ldd the program will be run under, with the
+	 * staged runtime first where one was sent -- ldd without it reports
+	 * libasan.so.N not found on a machine that has none installed, and a
+	 * checker round runs with it (remote_start() sets the same path). */
+	char ldd[1700];
+	snprintf(ldd, sizeof ldd, "LD_LIBRARY_PATH='%s' ldd '%s' 2>&1", dst,
+			 there);
 	Str out = { 0 };
 	const bool asked = ssh_capture(dest, ldd, &out, &rc);
 	if (asked && out.p && strstr(out.p, "not found")) {

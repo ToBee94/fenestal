@@ -814,8 +814,15 @@ long remote_start(const char *host, const char *dir,
 	Str cmd = { 0 };
 	/* A `;`, not a `&&`: `cd x && prog &` puts the whole list in the
 	 * background, and the shell then waits for it -- the ssh session stays
-	 * open for as long as the window does. */
-	str_addf(&cmd, "cd %.300s; ", dir);
+	 * open for as long as the window does. The directory is quoted, and is
+	 * the loader path too: a checker tree's --stage leaves its sanitizer
+	 * runtime beside the program (tools/drive/bare.c), and a release one's
+	 * directory holds no library to shadow. */
+	str_adds(&cmd, "cd ");
+	shell_word(&cmd, dir);
+	str_adds(&cmd, "; LD_LIBRARY_PATH=");
+	shell_word(&cmd, dir);
+	str_addc(&cmd, ' ');
 	if (disp)
 		str_addf(&cmd, "DISPLAY=%.160s ", disp);
 	if (wl)
@@ -872,21 +879,54 @@ long remote_start(const char *host, const char *dir,
 		 * own arrays, not literals. */
 		static char ssh_w[] = "ssh", opt_w[] = "-o";
 		static char batch_w[] = "BatchMode=yes";
-		char *args[] = { ssh_w, opt_w, batch_w, (char *)host, cmd.p, NULL };
+		/* A machine that answers nothing must not hold the round: ssh's
+		 * own connect timeout, and the wait below for a host that connects
+		 * and then says nothing. */
+		static char conn_w[] = "ConnectTimeout=5";
+		char *args[] = { ssh_w, opt_w, batch_w, opt_w, conn_w, (char *)host,
+						 cmd.p, NULL };
 		execvp("ssh", args);
 		_exit(127);
 	}
 	close(fds[1]);
 	char   buf[128];
 	size_t n = 0;
-	ssize_t r;
-	while (n < sizeof buf - 1 && (r = read(fds[0], buf + n, sizeof buf - 1 - n)) > 0)
+	bool   timed_out = false;
+	for (;;) {
+		if (n >= sizeof buf - 1)
+			break;
+		struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+		const int pr = poll(&pfd, 1, 10000);
+		if (pr < 0 && errno == EINTR)
+			continue;
+		if (pr <= 0) { /* ten seconds of silence: no pid is coming */
+			timed_out = true;
+			break;
+		}
+		const ssize_t r = read(fds[0], buf + n, sizeof buf - 1 - n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			break;
 		n += (size_t)r;
+	}
 	buf[n] = '\0';
 	close(fds[0]);
+	if (timed_out)
+		kill(child, SIGKILL);
 	waitpid(child, NULL, 0);
 	str_free(&cmd);
-	return strtol(buf, NULL, 10);
+	if (timed_out)
+		return -1;
+	/* A number and nothing else that matters: a failed ssh leaves this
+	 * empty, and 0 is no program to wait on. */
+	char *end      = NULL;
+	const long pid = strtol(buf, &end, 10);
+	if (end == buf || pid <= 0)
+		return -1;
+	while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')
+		end++;
+	return *end ? -1 : pid;
 }
 
 /* The log fetched from the machine, whole, into the local one the sections

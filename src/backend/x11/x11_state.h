@@ -400,6 +400,10 @@ struct BackendState {
 	 * taken again when it comes back (capture_resume()). The pointer is the
 	 * desktop's meanwhile -- no warp, no delta. */
 	bool grab_suspended;
+	/* When the next refused grab may be tried again (capture_resume()): a
+	 * refusal from another client's grab costs a round trip, and a motion
+	 * event must not pay one each. Seconds, 0.0 for now. */
+	double grab_retry_at;
 	int warp_x, warp_y; /* the middle, in window pixels */
 	int last_x, last_y; /* the previous motion's landing */
 	/* A warp has been sent and its own motion event has not come back: stops

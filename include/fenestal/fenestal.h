@@ -144,7 +144,7 @@ extern "C" {
 #endif
 
 #define FNL_VERSION_MAJOR 1
-#define FNL_VERSION_MINOR 1
+#define FNL_VERSION_MINOR 0
 #define FNL_VERSION_PATCH 0
 #define FNL_VERSION                                                            \
 	((FNL_VERSION_MAJOR << 16) | (FNL_VERSION_MINOR << 8) | FNL_VERSION_PATCH)
@@ -2261,9 +2261,9 @@ FNL_API void fnl_set_cursor(FnlApp *app, FnlCursor shape); /* [any] */
  *
  * NULL puts the shape back, and returns true. The image is state as the
  * shape is, and stays until the next call; the same image again is
- * compared and costs nothing, so a caller may set it every frame. A call
- * with a size, a hotspot or a scale out of range (above 16 times) is
- * ignored and returns false.
+ * compared against the last and sets nothing new, so a caller may set it
+ * every frame. A call with a size, a hotspot or a scale out of range (above
+ * 16 times) is ignored and returns false.
  *
  * True when the image was taken and the backend shows images: Wayland with
  * wp_cursor_shape_v1 (which is what brings the shape back over the library's

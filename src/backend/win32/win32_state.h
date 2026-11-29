@@ -117,11 +117,13 @@ struct BackendState {
 	/* Under wine the wheel is read from raw input as well, which wine's
 	 * server never merges: a WM_MOUSEWHEEL it merges a step into after
 	 * handing the message out loses that step (DESIGN *Wine on the bare
-	 * machine*). wheel_raw is raw input asked for at open for that;
-	 * wheel_raw_seen that a raw wheel step has arrived, after which a
-	 * WM_MOUSEWHEEL wheel_raw_here() accepts is that step's echo. */
+	 * machine*). wheel_raw is raw input asked for at open for that. */
 	bool wheel_raw;
-	bool wheel_raw_seen;
+	/* Raw wheel steps whose merged echo has not arrived, each consumed by
+	 * the WM_MOUSEWHEEL wheel_raw_here() accepts: a count and not a flag, so
+	 * a message with no raw counterpart is not dropped for the window's
+	 * life. */
+	int  wheel_raw_owed;
 	/* Whether this backend has taken one off ShowCursor's process-wide
 	 * display count. */
 	bool cursor_hidden;

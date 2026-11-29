@@ -495,8 +495,10 @@ void fnl_overlay_circle(FnlApp *app, float cx, float cy, float r, FnlColor c)
 					(double)r, OVERLAY_COORD_MAX);
 		return;
 	}
-	cx = cx > lim ? lim : cx < -lim ? -lim : cx;
-	cy = cy > lim ? lim : cy < -lim ? -lim : cy;
+	/* Not `cx < -lim` for the low end: that leaves a NaN centre through, and a
+	 * NaN rectangle is a disc that vanishes or covers the window by driver. */
+	cx = !(cx >= -lim) ? -lim : cx > lim ? lim : cx;
+	cy = !(cy >= -lim) ? -lim : cy > lim ? lim : cy;
 	float col[4];
 	to_surface(a, c, col);
 	overlay_circle(a, cx, cy, r, col);

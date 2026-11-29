@@ -36,15 +36,18 @@ Each is written with its reproduction and wants the account that files it.
 
 ## Defects found by reading, not yet fixed
 
-- **Optimisations measured and not taken:** the window image's depth is drawn
-  and cleared for frames that never test it; Win32's `seed_held_keys()` asks
+- **Optimisations measured and not taken:** Win32's `seed_held_keys()` asks
   about 230 scancodes per focus gain; Cocoa runs `update_scale()` twice for one
   backing change and `screens_named()` is O(n^2) per forced publish; KMS
   re-enumerates the CRTCs five times per mode set; X11 asks a whole property
-  before checking its limit, re-reads `_NET_WM_STATE` inside dispatch, retries
-  a refused pointer grab on every motion while a capture is suspended, and pays
+  before checking its limit, re-reads `_NET_WM_STATE` inside dispatch, and pays
   three round trips for the default cursor before the opening waits on a
-  scaled desktop.
+  scaled desktop. The window image's depth is cleared on Vulkan for frames
+  whose scene is offscreen, which Direct3D 12 and Metal skip: measured on
+  Vulkan at 0.2412 ms a frame against 0.2399 with the load op flipped to
+  `DONT_CARE`, inside the runs' spread (DESIGN *A pipeline per target*), so
+  the one render pass is kept. X11's refused pointer grab is retried at most
+  once in 50 ms while a capture is suspended, not once a motion.
 - **`fnl_gpu_current()` lagged a GPU move until the list's next publish.**
   Vulkan now publishes the pick's list and current as the pick is made
   (`pick_device()`), and again once `choose_present()` has decided which of

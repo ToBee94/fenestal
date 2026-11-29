@@ -14,9 +14,9 @@
  * the frame's whole latch, and an input burst blocking on it would put
  * pointer latency behind the render thread's turn.
  *
- * Motion coalesces and nothing else does: the newest position *is* the
- * position and summed deltas *are* the movement, while merging a press with
- * anything would lose an edge.
+ * Motion and relative motion coalesce and nothing else does: the newest
+ * position *is* the position and summed deltas *are* the movement, while
+ * merging a press with anything would lose an edge.
  *
  * On overflow the newest is dropped, not the oldest -- that would leave a
  * release for a press nobody saw -- and the count comes back as one

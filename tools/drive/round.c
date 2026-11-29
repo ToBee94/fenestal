@@ -1198,8 +1198,10 @@ static void section_faults(Port *p, Prog *pr, const char *variant)
 		int          k   = 0;
 		while (now_s() < end && !hit) {
 			/* A line the program on another machine said is there: the log
-			 * is fetched while this waits, not only at the round's end. */
-			if (g_sw_log[0] && g_ssh && k++ % 5 == 0)
+			 * is fetched while this waits, not only at the round's end --
+			 * once a second, each fetch an ssh connection and a whole
+			 * copy of the file. */
+			if (g_sw_log[0] && g_ssh && k++ % 20 == 0)
 				remote_log(g_ssh, g_sw_log, g_sw_local);
 			hit = has_line(pr, LINE[i]);
 			if (!hit)
@@ -1346,6 +1348,50 @@ static int round_second(char *const envp[], const char *log_path)
 
 /* ---- the ledger ---------------------------------------------------------- */
 
+/* ledger.py's layer(): whether the environment this round ran in asked for
+ * the validation layer -- the library's way or the loader's -- and not
+ * whether the tree is a checker one. */
+static bool ledger_layer(void)
+{
+	const char *v = getenv("FNL_VK_VALIDATION");
+	if (v && !strcmp(v, "1"))
+		return true;
+	static const char *const KEYS[] = { "VK_LOADER_LAYERS_ENABLE",
+										"VK_INSTANCE_LAYERS" };
+	for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) {
+		const char *e = getenv(KEYS[i]);
+		if (e && strstr(e, "validation"))
+			return true;
+	}
+	return false;
+}
+
+/* The failed checks, as ledger.py records them: a JSON array of their names,
+ * which is what status.py prints beside a round's count. */
+static void fails_json(FILE *f)
+{
+	fputc('[', f);
+	const char *p     = g_fails.p ? g_fails.p : "";
+	bool        first = true;
+	while (*p) {
+		const char  *nl = strchr(p, '\n');
+		const size_t n  = nl ? (size_t)(nl - p) : strlen(p);
+		if (n) {
+			fputs(first ? "\"" : ", \"", f);
+			for (size_t i = 0; i < n; i++) {
+				const unsigned char c = (unsigned char)p[i];
+				if (c == '"' || c == '\\')
+					fputc('\\', f);
+				fputc(c, f);
+			}
+			fputc('"', f);
+			first = false;
+		}
+		p = nl ? nl + 1 : p + n;
+	}
+	fputc(']', f);
+}
+
 /* One line like tools/drive/ledger.py's, which status.py reads back: what was
  * run where, by which instrument, against which commit. Written by this
  * program because the round it records is this program's -- the ledger is a
@@ -1387,15 +1433,35 @@ static void ledger_record(const char *env, const char *variant, double secs,
 		sh_run(mk, &o, &st);
 		str_free(&o);
 	}
-	/* The commit, and whether the tree had changes: asked of git, as the
-	 * Python does, and left out where git cannot say. */
+	/* The commit, and whether the tree had changes: asked of git in the tree
+	 * this program was built in, as the Python asks it -- untracked files do
+	 * not make a tree dirty there, and must not here -- and left out where
+	 * git cannot say. */
 	char commit[64] = "unknown";
 	bool dirty      = false;
 	{
+		char self[900], root[1024], cmd[1300];
+		root[0] = '\0';
+		if (self_dir(self, sizeof self))
+			snprintf(root, sizeof root, "%s/../../..", self);
 		Str  o = { 0 };
 		int  st = -1;
-		if (sh_run("git rev-parse --short HEAD 2>/dev/null", &o, &st) &&
-			o.p) {
+		if (root[0]) {
+			/* popen() is the shell's on POSIX and cmd's on Windows: the
+			 * quote that keeps a path whole is not the same one. */
+#if defined(_WIN32)
+			snprintf(cmd, sizeof cmd,
+					 "git -C \"%s\" rev-parse --short HEAD 2>nul", root);
+#else
+			snprintf(cmd, sizeof cmd,
+					 "git -C '%s' rev-parse --short HEAD 2>/dev/null", root);
+#endif
+			(void)sh_run(cmd, &o, &st);
+		}
+		/* The cwd's where this program is not under a tree, as before. */
+		if (!o.p)
+			(void)sh_run("git rev-parse --short HEAD 2>/dev/null", &o, &st);
+		if (o.p) {
 			size_t n = o.n;
 			while (n && (o.p[n - 1] == '\n' || o.p[n - 1] == '\r'))
 				o.p[--n] = '\0';
@@ -1404,8 +1470,25 @@ static void ledger_record(const char *env, const char *variant, double secs,
 		}
 		str_free(&o);
 		Str d = { 0 };
-		if (sh_run("git status --porcelain 2>/dev/null", &d, &st) && d.p)
+		if (root[0]) {
+#if defined(_WIN32)
+			snprintf(cmd, sizeof cmd,
+					 "git -C \"%s\" status --porcelain --untracked-files=no "
+					 "2>nul",
+					 root);
+#else
+			snprintf(cmd, sizeof cmd,
+					 "git -C '%s' status --porcelain --untracked-files=no "
+					 "2>/dev/null",
+					 root);
+#endif
+			if (sh_run(cmd, &d, &st) && d.p)
+				dirty = d.n > 0;
+		} else if (sh_run("git status --porcelain --untracked-files=no "
+						  "2>/dev/null",
+						  &d, &st) && d.p) {
 			dirty = d.n > 0;
+		}
 		str_free(&d);
 	}
 	char when[32];
@@ -1418,26 +1501,34 @@ static void ledger_record(const char *env, const char *variant, double secs,
 #endif
 	strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tmv);
 
-	FILE *f = fopen(path, "a");
+	/* "a+": the last byte is read, the new lines appended. */
+	FILE *f = fopen(path, "a+");
 	if (!f)
 		return;
+	/* A line a killed run left half written would swallow this one: ended
+	 * first, as ledger.py does, so only the torn line is lost. */
+	if (fseek(f, 0, SEEK_END) == 0 && ftell(f) > 0) {
+		if (fseek(f, -1, SEEK_END) == 0 && fgetc(f) != '\n')
+			fputc('\n', f);
+	}
+	const bool layer = ledger_layer();
 	if (skip) {
 		fprintf(f,
 				"{\"commit\": \"%s\", \"dirty\": %s, \"env\": \"%s\", "
 				"\"instrument\": \"round\", \"layer\": %s, \"skipped\": "
 				"\"%s\", \"variant\": \"%s\", \"when\": \"%s\"}\n",
 				commit, dirty ? "true" : "false", env,
-				strcmp(variant, "release") ? "true" : "false", skip,
-				variant, when);
+				layer ? "true" : "false", skip, variant, when);
 	} else {
 		fprintf(f,
 				"{\"checks\": %d, \"commit\": \"%s\", \"dirty\": %s, "
-				"\"env\": \"%s\", \"failed\": %d, \"instrument\": "
-				"\"round\", \"layer\": %s, \"seconds\": %.1f, "
-				"\"variant\": \"%s\", \"when\": \"%s\"}\n",
-				g_checks, commit, dirty ? "true" : "false", env, g_failed,
-				strcmp(variant, "release") ? "true" : "false", secs,
-				variant, when);
+				"\"env\": \"%s\", \"failed\": %d, \"fails\": ",
+				g_checks, commit, dirty ? "true" : "false", env, g_failed);
+		fails_json(f);
+		fprintf(f,
+				", \"instrument\": \"round\", \"layer\": %s, \"seconds\": "
+				"%.1f, \"variant\": \"%s\", \"when\": \"%s\"}\n",
+				layer ? "true" : "false", secs, variant, when);
 	}
 	fclose(f);
 }
@@ -1898,12 +1989,36 @@ static void agent_stop(void)
 
 #endif /* !_WIN32 */
 
+/* The program this round started on another machine, ended: a round that
+ * fails before its leaving section would otherwise leave it running there,
+ * and its socket with it. */
+static void remote_kill(const char *host, long pid)
+{
+	char cmd[512];
+	Str  o = { 0 };
+	int  st = -1;
+	snprintf(cmd, sizeof cmd, "ssh -o BatchMode=yes %.120s 'kill %ld'", host,
+			 pid);
+	sh_run(cmd, &o, &st);
+	str_free(&o);
+}
+
 /* ---- one round ----------------------------------------------------------- */
 
 static int round_one(const char *variant, const char *backend,
 					 const char *renderer, char *const argv[],
 					 char *const envp[], const char *log_path)
 {
+	/* The log's directory before any branch writes one: a round over ssh or
+	 * through an agent opened the file where a local round had never made
+	 * the directory, and lost every line of it. */
+	char dir[1024];
+	snprintf(dir, sizeof dir, "%s", log_path);
+	char *slash = strrchr(dir, '/');
+	if (slash) {
+		*slash = '\0';
+		make_dir(dir);
+	}
 	if (g_ssh) {
 		/* The program on the other machine: started there, its port over
 		 * `ssh <host> <dir>/fenestal-mcp`, its log asked for at the end. */
@@ -1914,7 +2029,7 @@ static int round_one(const char *variant, const char *backend,
 									  backend, renderer, variant, g_pass,
 									  g_n_pass, remote_log_path,
 									  sizeof remote_log_path);
-		if (pid < 0) {
+		if (pid <= 0) {
 			fprintf(stderr, "round: %s did not start a program\n", g_ssh);
 			return 2;
 		}
@@ -1973,6 +2088,7 @@ static int round_one(const char *variant, const char *backend,
 					fprintf(stderr,
 							"round: %s never opened %s\n", g_ssh,
 							sock_path);
+					remote_kill(g_ssh, pid);
 					return 2;
 				}
 				sleep_s(0.1);
@@ -1980,10 +2096,15 @@ static int round_one(const char *variant, const char *backend,
 		}
 		snprintf(g_sw_log, sizeof g_sw_log, "%s", remote_log_path);
 		snprintf(g_sw_local, sizeof g_sw_local, "%s", log_path);
-		char mcp_cmd[1024];
+		char mcp_cmd[1100];
+		/* The bridge is the tree's program as the testbed is: a checker
+		 * one wants the runtime staged beside it in the loader path, as
+		 * remote_start() gives the testbed. */
 		snprintf(mcp_cmd, sizeof mcp_cmd,
-				 "ssh -o BatchMode=yes %.120s %.300s/fenestal-mcp %.400s",
-				 g_ssh, g_remote_dir ? g_remote_dir : ".", sock_path);
+				 "ssh -o BatchMode=yes %.120s LD_LIBRARY_PATH=%.300s "
+				 "%.300s/fenestal-mcp %.400s",
+				 g_ssh, g_remote_dir ? g_remote_dir : ".",
+				 g_remote_dir ? g_remote_dir : ".", sock_path);
 		char *argv_cmd[8];
 		words(mcp_cmd, argv_cmd, 7);
 		port_spawn(&p, argv_cmd);
@@ -1993,6 +2114,7 @@ static int round_one(const char *variant, const char *backend,
 				 NULL)) {
 			port_close(&p);
 			fprintf(stderr, "round: %s answered no initialize\n", g_ssh);
+			remote_kill(g_ssh, pid);
 			return 2;
 		}
 		section_opening(&pr, &p, backend, variant);
@@ -2017,15 +2139,8 @@ static int round_one(const char *variant, const char *backend,
 		lines_read(&pr);
 		const char *bad = pr.lines.p ? strstr(pr.lines.p, "ERROR:") : NULL;
 		check("no sanitizer report in the log", bad == NULL, "");
-		if (!gone) {
-			char kill_cmd[512];
-			Str  o = { 0 };
-			int  st = -1;
-			snprintf(kill_cmd, sizeof kill_cmd,
-					 "ssh -o BatchMode=yes %.120s 'kill %ld'", g_ssh, pid);
-			sh_run(kill_cmd, &o, &st);
-			str_free(&o);
-		}
+		if (!gone)
+			remote_kill(g_ssh, pid);
 		port_close(&p);
 		str_free(&p.text);
 		str_free(&p.image);
@@ -2086,13 +2201,6 @@ static int round_one(const char *variant, const char *backend,
 
 	Prog pr;
 	memset(&pr, 0, sizeof pr);
-	char dir[1024];
-	snprintf(dir, sizeof dir, "%s", log_path);
-	char *slash = strrchr(dir, '/');
-	if (slash) {
-		*slash = '\0';
-		make_dir(dir);
-	}
 	prog_start(&pr, argv, envp, log_path);
 	prog_sockets(&pr);
 	if (!prog_wait_socket(&pr, 1, 30.0 * patience())) {
@@ -2299,7 +2407,11 @@ int main(int argc, char **argv)
 			DIE("unknown option %s", a);
 		else {
 			program = argv[i];
-			for (int j = i; j < argc && n_prog < 31; j++)
+			/* Said rather than cut: a round that silently drops the last
+			 * arguments tests a program configured otherwise than asked. */
+			if (argc - i > 31)
+				DIE("the program takes %d arguments at most", 31);
+			for (int j = i; j < argc; j++)
 				prog_argv[n_prog++] = argv[j];
 			break;
 		}

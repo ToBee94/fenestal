@@ -130,7 +130,12 @@ int main(int argc, char **argv)
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
 		if (!strcmp(a, "--")) {
-			for (int j = i + 1; j < argc && np < 31; j++)
+			if (np + (argc - i - 1) > 31) {
+				fprintf(stderr, "bench: %d words at most go to the "
+								"program\n", 31);
+				return 2;
+			}
+			for (int j = i + 1; j < argc; j++)
 				passthru[np++] = argv[j];
 			break;
 		} else if (!strcmp(a, "--variant") && i + 1 < argc) {
@@ -144,6 +149,11 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a, "--seconds") && i + 1 < argc) {
 			seconds = argv[++i];
 		} else if (!strncmp(a, "--bench-", 8)) {
+			if (np >= 31) {
+				fprintf(stderr, "bench: %d words at most go to the "
+								"program\n", 31);
+				return 2;
+			}
 			passthru[np++] = argv[i];
 		} else {
 			fprintf(stderr, "bench: %s is not an option (--variant, "
