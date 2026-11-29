@@ -243,6 +243,10 @@ Each is additive in a 1.x and is listed as a non-goal in the header's
 - gamepad and touch; multi-card KMS;
 - a log sink and level per host (B8).
 
+Android and iOS, which need touch and the text entry a phone has no mouse
+or keyboard for, are planned in `docs/mobile-plan.md`: Android first
+(1.1), iOS after (1.2), both additive.
+
 ## The cursor image
 
 `fnl_set_cursor_image()` is built on Wayland and X11, and run only on a
