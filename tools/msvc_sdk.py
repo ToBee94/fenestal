@@ -28,6 +28,7 @@ toolchain file says so.
 import argparse
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -49,6 +50,11 @@ HOME = os.path.join(STATE, "msvc-sdk")
 ROOT = os.path.join(HOME, "splat")
 CACHE = os.path.join(HOME, "cache")
 XWIN = os.path.join(HOME, "xwin")
+# What the splat and the tool were made from: the manifest generation is a
+# content pin like the SHA-256, and a bump of it must not be answered from a
+# splat or a cache entry of the old one.
+MANIFEST_STAMP = os.path.join(HOME, "manifest")
+TOOL_STAMP = os.path.join(HOME, "xwin.stamp")
 # What says the splat is whole: a header from each half, and a library from
 # each of the three lib directories the link reads.
 MARKERS = ("crt/include/vcruntime.h", "sdk/include/um/windows.h",
@@ -56,8 +62,21 @@ MARKERS = ("crt/include/vcruntime.h", "sdk/include/um/windows.h",
            "sdk/lib/ucrt/x64/ucrt.lib", "sdk/lib/um/x64/d3d12.lib")
 
 
-def ready():
+def _stamp(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _markers_ok():
     return all(os.path.isfile(os.path.join(ROOT, m)) for m in MARKERS)
+
+
+def ready():
+    """Whole, and made from the manifest generation this file pins."""
+    return _stamp(MANIFEST_STAMP) == MANIFEST and _markers_ok()
 
 
 def _sha256(path):
@@ -136,14 +155,27 @@ def fetch():
         sys.exit("msvc_sdk: %s: %s" % (HOME, e))
     archive = os.path.join(CACHE, ARCHIVE)
     _get(URL, archive, SHA256)
-    if not os.path.isfile(XWIN):
+    # The archive's pin is the version's as well: a xwin unpacked from
+    # another one is unpacked again, so a bump cannot run the old binary.
+    tool = "%s %s" % (VERSION, SHA256)
+    if not os.path.isfile(XWIN) or _stamp(TOOL_STAMP) != tool:
         _unpack(archive)
+        with open(TOOL_STAMP, "w") as f:
+            f.write(tool + "\n")
     # --preserve-ms-arch-notation so that the layout is cl.exe's: lib/x64
     # and lib/ucrt/x64, which is what clang-cl's -vctoolsdir derives its
     # paths from, and not LLVM's x86_64. --accept-license because this is
     # asked once, by a person, from a command they type: the prompt xwin
     # would show is not answerable from a build. Nothing is installed; the
     # files are unpacked under HOME.
+    # A splat of another manifest generation lays out other headers and
+    # libraries: it is cleared rather than written over and taken as whole.
+    if _stamp(MANIFEST_STAMP) != MANIFEST:
+        shutil.rmtree(ROOT, ignore_errors=True)
+        try:
+            os.remove(MANIFEST_STAMP)
+        except OSError:
+            pass
     cmd = [XWIN, "--accept-license", "--cache-dir", CACHE,
            "--manifest-version", MANIFEST,
            "--arch", "x86_64", "--variant", "desktop",
@@ -153,8 +185,10 @@ def fetch():
     rc = subprocess.run(cmd).returncode
     if rc != 0:
         sys.exit("msvc_sdk: xwin splat failed (%d)" % rc)
-    if not ready():
+    if not _markers_ok():
         sys.exit("msvc_sdk: %s is not whole after splatting" % ROOT)
+    with open(MANIFEST_STAMP, "w") as f:
+        f.write(MANIFEST + "\n")
 
 
 def main():

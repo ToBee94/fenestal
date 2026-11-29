@@ -300,11 +300,17 @@ FnlResult text_set_scale(App *a, int s120)
 	if (si == a->font_si)
 		return FNL_OK;
 
-	/* This drain is the first thing to touch the device after the previous
+	/* This wait is the first thing to touch the device after the previous
 	 * frame, so it is where a loss usually surfaces. Flag it and leave the
 	 * atlas alone: the caller's create_swapchain sees the same loss, and the
-	 * rebuild uploads the atlas for whatever scale is current by then. */
-	VkResult r = vk_queue_wait_idle(a);
+	 * rebuild uploads the atlas for whatever scale is current by then.
+	 *
+	 * This window's frames alone: the atlas and the text set are named by
+	 * its command buffers and no other window's, and vk_frames_idle() falls
+	 * back to the host queue's drain itself where a one-shot is pending. A
+	 * vk_queue_wait_idle() here stalled another window's frames for a
+	 * scale boundary crossed on this one. */
+	VkResult r = vk_frames_idle(a);
 	if (vk_lost(a, r))
 		return FNL_OK;      /* flagged; the caller's rebuild answers it */
 	VK_TRY(r);

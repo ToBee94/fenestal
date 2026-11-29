@@ -280,8 +280,11 @@ FnlResult d3d_window_images(App *a)
 	 * carry: a ResizeBuffers that names other flags is refused. */
 	const UINT flags   = d3d_swapchain_flags(a);
 	const bool flags_moved = g->swapchain && flags != g->sc_flags;
-	const bool resized = !g->back[0] || !app_buffer_room_fits(a, e, have) ||
-						 flags_moved;
+	/* A remake that failed left no swapchain: the next look makes one
+	 * rather than resizing a null. */
+	const bool missing = g->swapchain == NULL;
+	const bool resized = missing || !g->back[0] ||
+						 !app_buffer_room_fits(a, e, have) || flags_moved;
 	/* A swapchain born at this size is not resized to it again: on Intel's
 	 * driver that is 18 ms at every open. Only the first look at it counts,
 	 * and not the Direct3D 11 bridge's, whose buffers are its own. */
@@ -294,9 +297,18 @@ FnlResult d3d_window_images(App *a)
 												 "before a resize");
 		d3d_release_window_images(a);
 		d3d_shown_idle(a);
-		if (flags_moved)
-			FNL_TRY(d3d_swapchain_remake(a));
-		const HRESULT hr = born || flags_moved
+		if (flags_moved || missing) {
+			const FnlResult rr = d3d_swapchain_remake(a);
+			if (rr < 0) {
+				/* As a refused ResizeBuffers below: the buffers are gone,
+				 * so the loss is raised and recovery builds it all again
+				 * rather than a frame meeting a null swapchain. */
+				if (!d3d_device_lost(a))
+					a->device_lost = true;
+				return rr;
+			}
+		}
+		const HRESULT hr = born || flags_moved || missing
 							   ? S_OK
 							   : IDXGISwapChain3_ResizeBuffers(
 									 g->swapchain, D3D_BUFFERS, (UINT)b.w,

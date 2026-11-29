@@ -2001,8 +2001,9 @@ FNL_API bool fnl_scene_motion(const FnlApp *app);        /* [any] */
  * the same pixel, so moving content is gathered instead of dropped by the
  * neighbourhood clamp (FnlFrame::jitter_x is the other half of this). Set
  * it every frame the scene moves and back to (0, 0) when it stops: a stale
- * vector reprojects a picture that has already settled. Under any other
- * mode the pair is ignored. Since 0.9. */
+ * vector reprojects a picture that has already settled. A component that is
+ * not finite -- a NaN from the caller's own arithmetic, say -- is taken as
+ * zero. Under any other mode the pair is ignored. Since 0.9. */
 FNL_API void fnl_set_scene_motion_px(FnlApp *app, float dx_px,
 									 float dy_px); /* [any] */
 

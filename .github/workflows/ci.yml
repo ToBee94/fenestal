@@ -126,6 +126,7 @@ jobs:
                   sys.path.insert(0, "tools")
                   import dxc, freebsd_sysroot, msvc_sdk
                   print(msvc_sdk.VERSION, msvc_sdk.SHA256,
+                        msvc_sdk.MANIFEST,
                         freebsd_sysroot.VERSION,
                         freebsd_sysroot.BASE_SHA256,
                         freebsd_sysroot.INDEX_SHA256, dxc.VERSION, dxc.SHA256)
@@ -328,6 +329,7 @@ jobs:
                   sys.path.insert(0, "tools")
                   import dxc, freebsd_sysroot, msvc_sdk
                   print(msvc_sdk.VERSION, msvc_sdk.SHA256,
+                        msvc_sdk.MANIFEST,
                         freebsd_sysroot.VERSION,
                         freebsd_sysroot.BASE_SHA256,
                         freebsd_sysroot.INDEX_SHA256, dxc.VERSION, dxc.SHA256)

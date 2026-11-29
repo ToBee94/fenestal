@@ -143,11 +143,35 @@ def _place(m, t):
     directory or a link."""
     dest = _dest(m.name)
     try:
-        if m.issym() or m.islnk():
+        if m.islnk():
+            # A hard link's target is the archive's own member: linked to
+            # that member's sysroot path, not relinked as a symlink beside
+            # it. A link that came before its target is written from the
+            # data the archive holds for it.
+            target = _dest(m.linkname)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             if os.path.lexists(dest):
                 os.remove(dest)
-            os.symlink(m.linkname, dest)
+            try:
+                os.link(target, dest)
+            except FileNotFoundError:
+                src = t.extractfile(m)
+                assert src is not None
+                with src, open(dest, "wb") as out:
+                    out.write(src.read())
+                os.chmod(dest, m.mode)
+        elif m.issym():
+            # An absolute target would resolve on the host, outside the
+            # sysroot: rewritten relative to the sysroot's copy of it.
+            target = m.linkname
+            if os.path.isabs(target):
+                target = os.path.relpath(
+                    os.path.join(ROOT, target.lstrip("/")),
+                    os.path.dirname(dest))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            if os.path.lexists(dest):
+                os.remove(dest)
+            os.symlink(target, dest)
         elif m.isdir():
             os.makedirs(dest, exist_ok=True)
         else:

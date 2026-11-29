@@ -320,11 +320,10 @@ struct RendererState {
 	 * extension that takes enabled on the device. */
 	bool                  dxgi;
 	bool                  dxgi_exts;
-	/* The DXGI present's live swapchain: whether it allows tearing, and
-	 * whether the factory offers it -- what vk_present_mode_matches()
-	 * compares the policy against, since there is no Vulkan swapchain to
-	 * ask (present_dxgi.c). */
-	bool                  dxgi_tear, dxgi_tear_ok;
+	/* The DXGI present's own state (present_dxgi.c). Its swapchain keeps
+	 * the tearing flag it was made with, and what a present asks follows
+	 * the vsync, so a policy change needs no rebuild
+	 * (vk_present_mode_matches()). */
 	void                 *dxgi_state;
 	/* The GPU list pick_device() drew up, published as it is made and
 	 * again once choose_present has decided how the frames go

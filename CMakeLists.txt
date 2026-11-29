@@ -432,8 +432,15 @@ elseif(CMAKE_CROSSCOMPILING)
             string(APPEND _def "    ${_sym}\n")
         endforeach()
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def "${_def}")
+        # llvm-dlltool defaults to i386, which is no machine for this tree's
+        # import library; GNU dlltool in the mingw tree is target-prefixed
+        # and needs nothing said.
+        set(_dlltool_m)
+        if(CMAKE_DLLTOOL MATCHES "llvm-dlltool")
+            set(_dlltool_m -m i386:x86-64)
+        endif()
         execute_process(
-            COMMAND ${CMAKE_DLLTOOL}
+            COMMAND ${CMAKE_DLLTOOL} ${_dlltool_m}
                     -d ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def
                     -l ${CMAKE_CURRENT_BINARY_DIR}/libvulkan-1.a
             RESULT_VARIABLE _dlltool_rc)

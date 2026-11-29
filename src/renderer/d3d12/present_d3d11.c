@@ -290,12 +290,23 @@ bool d3d_via11_copy(App *a, UINT img)
 										 &IID_ID3D11Texture2D,
 										 (void **)&back)))
 		return false;
-	const D3D11_BOX box = { 0, 0, 0, (UINT)a->extent.w, (UINT)a->extent.h,
-							1 };
-	ID3D11DeviceContext4_CopySubresourceRegion(
+	/* The window's extent, held to the buffer it is copied into: a box
+	 * larger than that is refused, and a refused copy presented as a frame
+	 * is a stale picture with nothing said about it. */
+	const UINT cw = (UINT)a->extent.w < (UINT)g->buf_w ? (UINT)a->extent.w
+													   : (UINT)g->buf_w;
+	const UINT ch = (UINT)a->extent.h < (UINT)g->buf_h ? (UINT)a->extent.h
+													   : (UINT)g->buf_h;
+	const D3D11_BOX box = { 0, 0, 0, cw, ch, 1 };
+	const HRESULT hr = ID3D11DeviceContext4_CopySubresourceRegion(
 		v->ctx, (ID3D11Resource *)back, 0, 0, 0, 0,
 		(ID3D11Resource *)v->tex[img], 0, &box);
 	ID3D11Texture2D_Release(back);
+	if (FAILED(hr)) {
+		fnl_log(FNL_LOG_WARN, "Direct3D 11 bridge: the copy was refused "
+							  "(0x%08lx)", (unsigned long)hr);
+		return false;
+	}
 	const uint64_t copied = ++v->copied_v;
 	ID3D11DeviceContext4_Signal(v->ctx, v->copied11, copied);
 	/* Sent now, not at the present: a frame that stops short of its

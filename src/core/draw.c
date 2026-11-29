@@ -510,6 +510,7 @@ FnlResult draw_overlay(App *a, const FnlDrawState *ds, uint32_t img)
 	memcpy(a->pub_claim_focus, a->claim_focus,
 		   (size_t)a->claim_count * sizeof a->claim_focus[0]);
 	a->pub_claim_count = a->claim_count;
+	fnl_atomic_store_u32(&a->pub_claim_any, (uint32_t)a->claim_count);
 	fnl_mutex_unlock(&a->lock);
 
 	/* The metrics panel over the caller's drawing (src/core/metrics.c),

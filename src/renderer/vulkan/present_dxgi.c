@@ -246,8 +246,6 @@ static FnlResult dxgi_open(App *a, VkExtent2D e)
 	}
 	d->sc_flags = dxgi_flags(d);
 	d->tear     = (d->sc_flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
-	VK(a)->dxgi_tear    = d->tear;
-	VK(a)->dxgi_tear_ok = d->tear_ok;
 	DXGI_SWAP_CHAIN_DESC1 sd = {
 		.Width = e.width, .Height = e.height,
 		.Format = DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -434,8 +432,6 @@ FnlResult vk_dxgi_own_images(App *a, VkExtent2D e, uint32_t n)
 		d->buf_w = (int)e.width;
 		d->buf_h = (int)e.height;
 	}
-	VK(a)->dxgi_tear    = d->tear;
-	VK(a)->dxgi_tear_ok = d->tear_ok;
 	for (uint32_t i = 0; i < n; i++)
 		FNL_TRY(dxgi_image(a, e, i));
 	VK(a)->swap_fresh  = true;

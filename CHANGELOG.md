@@ -67,8 +67,11 @@ experimental in the header: no panel has shown it yet.
 - **A second window on Vulkan lists the host's GPUs**, so the window left
   when the first closes can move to another of them.
 - **Direct3D 12: a live `fnl_set_vsync()` moves the swapchain's tearing
-  flag**, as the Vulkan renderer's DXGI bridge does, so vsync off can tear
-  and vsync on no longer pays for the flag.
+  flag.** DXGI refuses a resize that adds or removes it, so the swapchain is
+  made again at the new flags: vsync off can tear, and vsync on no longer
+  pays for the flag. The Vulkan renderer's DXGI bridge keeps the flag its
+  swapchain was made with and follows the vsync in the present interval
+  instead, so a policy change there rebuilds nothing.
 - **Towards 1.0: the API and the ABI baseline** (docs/api-1.0-plan.md).
   Source-breaking, as any 0.x release may be:
   - `FnlInitDesc::late_latch_fixed`, `scale_override120` and `gpu_index`, and
@@ -342,10 +345,10 @@ experimental in the header: no panel has shown it yet.
 
 - **Vulkan: a TAAU resize builds the scene target once**, with its depth
   resident when the mode is on; the single-sampled pass stores the depth
-  only where TAAU reads it; and a live `fnl_set_vsync()` recomputes the
-  DXGI swapchain's tearing flag at the rebuild, so vsync off can tear and
-  vsync on stops paying the flag. The DXGI present closes its waitable
-  handle and labels its shown records by the interval it presented.
+  only where TAAU reads it; and the DXGI present carries the tearing flag
+  its swapchain was made with, following the vsync in the present interval.
+  The DXGI present closes its waitable handle and labels its shown records
+  by the interval it presented.
 
 - **X11: the SYNC counter is advertised only once the server confirmed
   it**, and the opening cursor costs no round trip at 100% (the font's own

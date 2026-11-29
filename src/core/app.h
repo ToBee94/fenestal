@@ -2413,6 +2413,11 @@ struct FnlApp {
 	 * tests these against the list the render thread published last frame. */
 	bool pub_claim_focus[CLAIMS_MAX];
 	int pub_claim_count;
+	/* The same count, atomic for the input path: a motion over the content
+	 * asks whether anything was claimed, and a window that claims nothing
+	 * -- the common case -- must not take the lock to be told so. Written
+	 * with pub_claims, under the same lock (draw.c). */
+	FnlAtomicU32 pub_claim_any;
 
 	/* ---- what the pump has been asked to do ------------------------------
 	 * The knobs that reach into the window server do not act where they are

@@ -1217,12 +1217,15 @@ bool recreate_swapchain(App *a)
 
 bool vk_present_mode_matches(const App *a, bool vsync)
 {
-	/* Under the DXGI present no Vulkan swapchain is presented: what a
-	 * rebuild changes is the DXGI swapchain's flags, so the match is the
-	 * tearing flag it has against the one the policy asks for. */
+	/* Under the DXGI present no Vulkan swapchain is presented, and the
+	 * DXGI swapchain keeps the flags it was made with for its life
+	 * (dxgi_flags()); what a present asks -- interval 0 with the tearing
+	 * flag, 1 without -- follows the vsync (vk_dxgi_present()). A policy
+	 * change therefore rebuilds nothing: comparing the swapchain's flag
+	 * against `tear_ok && !vsync` rebuilt it every frame with vsync on,
+	 * since the flag is `tear_ok` either way. */
 	if (VK(a)->dxgi)
-		return VK(a)->dxgi_tear ==
-			   (VK(a)->dxgi_tear_ok && !vsync);
+		return true;
 	return vk_present_mode(a) == vk_wanted_present_mode(a, vsync);
 }
 

@@ -2390,9 +2390,10 @@ static bool respond(Mcp *m, const char *req, Sb *o)
 	if (!has_method || (id && !id_n) ||
 		!json_str(json_get(req, "jsonrpc"), ver, sizeof ver) ||
 		strcmp(ver, "2.0") != 0) {
-		/* A notification that is none: nothing owed it. */
+		/* A notification that is none: nothing owed it, and nothing written
+		 * -- a true here sent a bare newline, or a batch's stray comma. */
 		if (!id && has_method)
-			return true;
+			return false;
 		head(o, id_n ? id : NULL, id_n);
 		rpc_error(o, -32600, "a request is {\"jsonrpc\":\"2.0\",\"method\":"
 							 "...} with a string or number id");
@@ -2456,7 +2457,9 @@ static bool handle(Mcp *m, Sock fd, char *line)
 			const char sv = *e;
 			*e            = '\0';
 			Sb one        = { 0 };
-			if (respond(m, q, &one)) {
+			/* The answer, where there is one: an element owed nothing writes
+			 * nothing, and must not take the comma before its neighbour. */
+			if (respond(m, q, &one) && one.n) {
 				if (answers++)
 					sb_s(&o, ",");
 				sb_put(&o, one.p, one.n);
@@ -2477,7 +2480,7 @@ static bool handle(Mcp *m, Sock fd, char *line)
 			owed = answers > 0;
 		}
 	} else {
-		owed = respond(m, p, &o);
+		owed = respond(m, p, &o) && o.n;
 	}
 	if (!owed) {
 		free(o.p);

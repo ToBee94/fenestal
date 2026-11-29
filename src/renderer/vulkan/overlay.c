@@ -428,23 +428,15 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
 						 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0,
 						 NULL, 1, &to_read);
-	/* Submitted and not waited on: the frame that draws the image is
-	 * submitted after this on the same queue, and the barrier above makes the
-	 * copy visible to everything behind it, so nothing here needs the GPU to
-	 * be done. The command buffer and the staging pair are kept until the
-	 * queue is past them (upload_keep()). A wait here was a drain of the
-	 * whole queue, with the frame being recorded behind it, once an image. */
-	const FnlResult rc = end_oneshot_nowait(a, cb);
-	if (rc < 0) {
+	/* The view and the set first, while nothing is submitted: a failure here
+	 * frees the image, and an image freed under a queued copy is the GPU
+	 * writing into freed memory. */
+	if (make_image_view(a, o->image, fmt, VK_IMAGE_ASPECT_COLOR_BIT,
+						&o->view) != VK_SUCCESS) {
 		vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
 		destroy_instance_buffers(a, 1, &stage, &smem, &smap);
 		goto fail;
 	}
-	upload_keep(a, cb, stage, smem, smap);
-
-	if (make_image_view(a, o->image, fmt, VK_IMAGE_ASPECT_COLOR_BIT,
-						&o->view) != VK_SUCCESS)
-		goto fail;
 
 	/* The set the draw reads it through, from the pool the images share. A
 	 * pool at its limit is a picture that does not appear; freeing a set
@@ -455,8 +447,11 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		.descriptorSetCount = 1,
 		.pSetLayouts        = &VK(a)->image_set_layout,
 	};
-	if (VKR(vkAllocateDescriptorSets(VK(a)->device, &dai, &o->set)) < 0)
+	if (VKR(vkAllocateDescriptorSets(VK(a)->device, &dai, &o->set)) < 0) {
+		vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
+		destroy_instance_buffers(a, 1, &stage, &smem, &smap);
 		goto fail;
+	}
 	VkDescriptorImageInfo ii = {
 		.sampler     = VK(a)->image_sampler,
 		.imageView   = o->view,
@@ -471,6 +466,23 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		.pImageInfo      = &ii,
 	};
 	vkUpdateDescriptorSets(VK(a)->device, 1, &wr, 0, NULL);
+
+	/* Submitted last, and not waited on: the frame that draws the image is
+	 * submitted after this on the same queue, and the barrier above makes
+	 * the copy visible to everything behind it, so nothing here needs the
+	 * GPU to be done. The command buffer and the staging pair are kept
+	 * until the queue is past them (upload_keep()). A wait here was a drain
+	 * of the whole queue, with the frame being recorded behind it, once an
+	 * image. */
+	const FnlResult rc = end_oneshot_nowait(a, cb);
+	if (rc < 0) {
+		vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
+		destroy_instance_buffers(a, 1, &stage, &smem, &smap);
+		vkFreeDescriptorSets(VK(a)->device, VK(a)->image_pool, 1, &o->set);
+		o->set = VK_NULL_HANDLE;
+		goto fail;
+	}
+	upload_keep(a, cb, stage, smem, smap);
 
 	*out = o;
 	return true;

@@ -147,6 +147,11 @@ int deco_claim_at(App *a, int x, int y)
 	int hit = -1;
 	if (!a)
 		return -1;
+	/* Nothing claimed, which is the common case and every motion over the
+	 * content: no lock to be told that. The count is written with the
+	 * rectangles (draw.c), so a nonzero here reads a whole list. */
+	if (fnl_atomic_load_u32(&a->pub_claim_any) == 0)
+		return -1;
 	fnl_mutex_lock(&a->lock);
 	for (int i = 0; i < a->pub_claim_count; i++) {
 		const FnlRect *r = &a->pub_claims[i];

@@ -134,24 +134,36 @@ void mt_functions_warm(App *a, const char *const *msl, int n)
 	free(made);
 }
 
+/* The function table is appended to by mt_functions_warm() and, where a warm
+ * compile failed, by mt_function() itself -- which overlay.m's pipeline build
+ * calls from dispatch_apply workers. One lock for the table, so a failed
+ * warm cannot have several threads appending to it at once. */
+static FnlMutex mt_fn_lock = FNL_MUTEX_STATIC;
+
 id<MTLFunction> mt_function(App *a, const char *what, const char *msl)
 {
 	struct RendererState *g = MT(a);
+	fnl_mutex_lock(&mt_fn_lock);
 	for (int i = 0; i < g->fn_n; i++)
-		if (g->fn_src[i] == msl)
-			return g->fn[i];
+		if (g->fn_src[i] == msl) {
+			id<MTLFunction> hit = g->fn[i];
+			fnl_mutex_unlock(&mt_fn_lock);
+			return hit;
+		}
 
 	NSError *err = nil;
 	id<MTLFunction> fn = compile_stage(g->device, msl, &err);
 	if (!fn) {
 		fnl_log(FNL_LOG_ERROR, "the %s shader did not compile: %s", what,
 				err.localizedDescription.UTF8String ?: "(no log)");
+		fnl_mutex_unlock(&mt_fn_lock);
 		return nil;
 	}
 	if (g->fn_n < MT_STAGE_MAX) {
 		g->fn_src[g->fn_n] = msl;
 		g->fn[g->fn_n++]   = fn;
 	}
+	fnl_mutex_unlock(&mt_fn_lock);
 	return fn;
 }
 

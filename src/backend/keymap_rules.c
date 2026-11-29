@@ -457,8 +457,19 @@ bool keymap_rules_resolve(const char *rules, size_t len, const KeymapNames *n,
 			if (r.nsets < RULES_SETS_MAX) {
 				RuleSet *set = &r.sets[r.nsets++];
 				set->name = (Span){ tok[1].s + 1, tok[1].n - 1 };
-				set->members = (Span){ tok[2].s + 1,
-									   (size_t)(le - tok[2].s - 1) };
+				/* The rest of the line, up to a `//` comment: a set word
+				 * must not be a word of the note beside it. */
+				const char *ms = tok[2].s + 1;
+				const char *me = le;
+				for (const char *q = ms; q + 1 < me; q++)
+					if (q[0] == '/' && q[1] == '/' &&
+						(q == ms || is_sep(q[-1]))) {
+						me = q;
+						break;
+					}
+				while (me > ms && is_sep(me[-1]))
+					me--;
+				set->members = (Span){ ms, (size_t)(me - ms) };
 			}
 			continue;
 		}
