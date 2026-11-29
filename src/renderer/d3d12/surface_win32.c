@@ -25,10 +25,7 @@
  * DisplayConfig, and the library's unit is SDR white -- so sdr_scale carries
  * the difference and the library's chrome keeps the brightness of every other
  * window. The peak is the output's own (DXGI_OUTPUT_DESC1::MaxLuminance).
- * Both are read here and nowhere else, before anything is built for them.
- *
- * The Direct3D 11 swapchain (present_d3d11.c) has 8-bit textures and no way to
- * say otherwise, so HDR turns it off rather than going through it. */
+ * Both are read here and nowhere else, before anything is built for them. */
 
 /* The three DisplayConfig entry points mingw-w64 does not declare: wingdi.h
  * has the structures, and user32 exports the calls. Fetched by name so a
@@ -156,10 +153,11 @@ static bool colour_probe(App *a, IDXGIOutput **out, float *scale, float *peak)
 }
 
 /* The swapchain itself, in the format `g` was resolved to. Flip discard, the
- * only model Direct3D 12 presents with; the window's own size (0 x 0 asks the
- * window); no scaling, so a resize shows the old frame's pixels where they
- * were rather than stretched; and the frame-latency object, which the frame
- * waits on before it is drawn -- one frame queued, the latch as late as the
+ * only model Direct3D 12 presents with; the buffers' room
+ * (d3d_window_buffer()); no scaling, so a resize shows the old frame's
+ * pixels where they were rather than stretched; and the frame-latency
+ * object, which the frame waits on before it is drawn -- one frame
+ * queued, the latch as late as the
  * swapchain allows. Tearing is allowed on the swapchain where the factory
  * offers it and vsync is off, which is what lets a present without vsync tear
  * rather than wait; with vsync on the flag costs a refresh on aspire's GTX
@@ -171,13 +169,12 @@ static FnlResult swapchain_create(App *a)
 {
 	struct RendererState *g = D3D(a);
 	/* Made at the size its buffers are to be (d3d_window_buffer()) and not
-	 * the window's, so the first d3d_window_images() has nothing to resize.
-	 * The Direct3D 11 bridge's buffers are made by that call. */
+	 * the window's, so the first d3d_window_images() has nothing to resize. */
 	Extent win;
 	const Extent buf        = d3d_window_buffer(a, &win);
 	DXGI_SWAP_CHAIN_DESC1 d = {
-		.Width       = g->via11_on ? 0u : (UINT)buf.w,
-		.Height      = g->via11_on ? 0u : (UINT)buf.h,
+		.Width       = (UINT)buf.w,
+		.Height      = (UINT)buf.h,
 		.Format      = g->back_format,
 		.SampleDesc  = { 1, 0 },
 		.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
@@ -187,11 +184,8 @@ static FnlResult swapchain_create(App *a)
 		.AlphaMode   = DXGI_ALPHA_MODE_IGNORE,
 		.Flags       = g->sc_flags,
 	};
-	/* What presents: this device's queue, or a Direct3D 11 device's
-	 * (present_d3d11.c). */
+	/* What presents: this device's queue. */
 	IUnknown *by = (IUnknown *)g->queue;
-	if (g->via11_on)
-		FNL_TRY(d3d_via11_open(a, &by));
 	IDXGISwapChain1 *sc1 = NULL;
 	HRESULT hr = FNL_FAULT("d3d12-no-scaling-none")
 					 ? E_INVALIDARG
@@ -217,7 +211,7 @@ static FnlResult swapchain_create(App *a)
 	IDXGISwapChain1_Release(sc1);
 	if (FAILED(hr))
 		return d3d_fail(FNL_ERR_SYSTEM, "IDXGISwapChain3", hr);
-	g->sc_fresh = !g->via11_on;
+	g->sc_fresh = true;
 	g->sc_w     = buf.w;
 	g->sc_h     = buf.h;
 	return FNL_OK;
@@ -241,8 +235,8 @@ UINT d3d_swapchain_flags(const App *a)
  * so this is the one way a live fnl_set_vsync() changes the flag. The whole
  * build runs, and not only the swapchain, so the frame-latency object and the
  * interval are the new swapchain's. The size is the buffer room's, as at any
- * build, so the resize after it has nothing to do. `recolour` is no, as for
- * the Direct3D 11 remake: the output's colour is not resolved again. */
+ * build, so the resize after it has nothing to do. `recolour` is no: the
+ * output's colour is not resolved again. */
 FnlResult d3d_swapchain_remake(App *a)
 {
 	struct RendererState *g = D3D(a);
@@ -272,33 +266,20 @@ FnlResult d3d_bridge_swapchain(App *a, bool recolour)
 		g->peak         = 1.0f;
 
 		const bool asked = app_color_is_hdr(a->want_color);
-		if (asked && g->via11_on && a->color_named)
-			return fnl_fail(FNL_ERR_UNSUPPORTED,
-							"FNL_COLOR=%s was named, and the Direct3D 11 "
-							"swapchain presents 8-bit only",
-							app_color_key(a->want_color));
-		if (asked && !g->via11_on) {
+		if (asked) {
 			g->hdr = colour_probe(a, &out, &g->sdr_scale, &g->peak);
 			/* The probe's output is its own reference, and nothing below
 			 * uses it: released here so the swapchain's failure paths
 			 * cannot leak it. */
 			D3D_RELEASE(out);
 		}
-		if (asked && !g->via11_on && !g->hdr)
+		if (asked && !g->hdr)
 			fnl_log(FNL_LOG_INFO,
 					"this output is not in an advanced colour mode; "
 					"presenting SDR");
-		if (g->hdr) {
+		if (g->hdr)
 			g->back_format = g->color_format =
 				DXGI_FORMAT_R16G16B16A16_FLOAT;
-			/* A swapchain is measured at rest as one device's own or as
-			 * the Direct3D 11 bridge's; HDR has only the first, and the
-			 * choice is the device's for its life. */
-			g->via11_on      = false;
-			g->via11_forced  = true;
-			g->via11_settled = true;
-			g->via11_switch  = false;
-		}
 	}
 
 	FNL_TRY(swapchain_create(a));

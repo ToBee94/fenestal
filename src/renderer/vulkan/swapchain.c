@@ -590,8 +590,6 @@ static FnlResult swapchain_make(App *a, const VkSurfaceCapabilitiesKHR *caps,
  * image and its memory. */
 static FnlResult own_images_make(App *a, VkExtent2D e, uint32_t n)
 {
-	if (VK(a)->dxgi)
-		return VK(a)->bridge->own_images(a, e, n);
 	VK(a)->swapchain  = VK_NULL_HANDLE;
 	VK(a)->own_next   = 0;
 	VK(a)->snap_usage = true; /* made with TRANSFER_SRC below */
@@ -698,15 +696,14 @@ static FnlResult depth_ensure(App *a, VkExtent2D e,
 }
 
 /* A swapchain's images where the window can show part of them
- * (App::buffer_crops, or DXGI): app_buffer_room()'s, so the sizes of a
- * drag fit inside (resize_in_place()); elsewhere the window's size.
- * X11's present scaling is scale_extent()'s, not this: it needs the
- * present mode's gravity, which a size alone does not say. */
+ * (App::buffer_crops): app_buffer_room()'s, so the sizes of a drag fit
+ * inside (resize_in_place()); elsewhere the window's size. X11's present
+ * scaling is scale_extent()'s, not this: it needs the present mode's
+ * gravity, which a size alone does not say. */
 static VkExtent2D buffer_extent(App *a, VkExtent2D e,
 								const VkSurfaceCapabilitiesKHR *caps)
 {
-	if (!VK(a)->dxgi &&
-		(!a->buffer_crops || VK(a)->surfaceless || VK(a)->present_copy))
+	if (!a->buffer_crops || VK(a)->surfaceless || VK(a)->present_copy)
 		return e;
 	const Extent max = { caps->maxImageExtent.width > INT_MAX
 							 ? INT_MAX
@@ -778,8 +775,8 @@ static VkExtent2D scale_extent(App *a, VkExtent2D e, VkExtent2D b,
 							   VkPresentModeKHR mode, bool *scale)
 {
 	*scale = false;
-	if (!VK(a)->present_scale || !VK(a)->surface_caps2 || VK(a)->dxgi ||
-		a->buffer_crops || VK(a)->surfaceless || VK(a)->present_copy)
+	if (!VK(a)->present_scale || !VK(a)->surface_caps2 || a->buffer_crops ||
+		VK(a)->surfaceless || VK(a)->present_copy)
 		return b;
 	VkSurfacePresentScalingCapabilitiesKHR sc;
 	if (!scale_caps(a, mode, &sc))
@@ -1132,8 +1129,7 @@ static int resize_in_place(App *a)
 {
 	if (a->buffer.w == 0 || VK(a)->image_count == 0 ||
 		VK(a)->framebuffers[VK(a)->image_count - 1] == VK_NULL_HANDLE ||
-		(VK(a)->swapchain == VK_NULL_HANDLE && !VK(a)->dxgi) ||
-		VK(a)->swap_spent ||
+		VK(a)->swapchain == VK_NULL_HANDLE || VK(a)->swap_spent ||
 		!vk_present_mode_matches(a, fnl_atomic_load_bool(&a->vsync)))
 		return 0;
 	/* A failure is asked again, and classified, by the full rebuild. */
@@ -1221,15 +1217,6 @@ bool recreate_swapchain(App *a)
 
 bool vk_present_mode_matches(const App *a, bool vsync)
 {
-	/* Under the DXGI present no Vulkan swapchain is presented, and the
-	 * DXGI swapchain keeps the flags it was made with for its life
-	 * (dxgi_flags()); what a present asks -- interval 0 with the tearing
-	 * flag, 1 without -- follows the vsync (vk_dxgi_present()). A policy
-	 * change therefore rebuilds nothing: comparing the swapchain's flag
-	 * against `tear_ok && !vsync` rebuilt it every frame with vsync on,
-	 * since the flag is `tear_ok` either way. */
-	if (VK(a)->dxgi)
-		return true;
 	return vk_present_mode(a) == vk_wanted_present_mode(a, vsync);
 }
 

@@ -292,8 +292,9 @@ the window is its output and refuses every size.
 
 ### The laptops on Windows
 
-Vulkan, through DXGI on every GPU now (DESIGN *Vulkan through DXGI*),
-then Direct3D 12, each GPU.
+Vulkan, through DXGI on every GPU at the time (DESIGN *Windows: no
+Direct3D 11 bridge*; the bridge has since been removed), then Direct3D
+12, each GPU.
 
 | sizes/s | aspire HD 530 | schenker HD 630 | aspire GTX 960M | schenker GTX 1050 Ti | D3D12 aspire HD 530 | D3D12 schenker HD 630 | D3D12 aspire GTX 960M | D3D12 schenker GTX 1050 Ti |
 |---|---|---|---|---|---|---|---|---|
@@ -610,8 +611,9 @@ display's rate, as DESIGN *Ranked by measured frame rate* says it does.
   and its border 55 to 57, where Intel and NVK hold 60.
 - **Windows sizes at the panel's rate now**, both renderers on all four
   GPUs: the windows at rest are flipped onto a plane where DWM composed
-  them, Vulkan through DXGI has three buffers and Direct3D 12 queues two
-  frames while a window is sized (DESIGN *Vulkan through DXGI*). Vulkan
+  them, Vulkan through DXGI had three buffers and Direct3D 12 queues two
+  frames while a window is sized (DESIGN *Windows: no Direct3D 11
+  bridge*). Vulkan
   on the Intel GPUs, which fell to 33-43 fps at three quarters of a core
   in the last set, holds 60 at under 11%, and its border went from 15-19
   to 59-60. Direct3D 12 sizes at 3 to 14% of a core, Vulkan through DXGI

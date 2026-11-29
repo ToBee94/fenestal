@@ -139,8 +139,7 @@ int app_gpu_driver_entries(App *a, GpuEntry *list, int n, int max)
 		for (int i = 0; i < n; i++)
 			if (list[i].renderer == r && list[i].driver[0])
 				own = i;
-		/* Afresh: the slot may hold an entry of an earlier list, whose
-		 * `via` and `way_default` no move has. */
+		/* Afresh: the slot may hold an entry of an earlier list. */
 		GpuEntry *e = &list[n + m++];
 		memset(e, 0, sizeof *e);
 		snprintf(e->name, sizeof e->name, "%s, on %s", gpu, g->other);

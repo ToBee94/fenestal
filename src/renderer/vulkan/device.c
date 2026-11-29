@@ -377,11 +377,14 @@ static FnlResult make_instance_locked(App *a, struct VkHost *g)
 
 	FnlVulkanSetup setup;
 	FNL_TRY(setup_read(a, &setup));
-	/* The highest version the loader has, up to 1.3, unless the scene named
+	/* The highest version the loader has, up to 1.4, unless the scene named
 	 * one: a loader with no vkEnumerateInstanceVersion is a 1.0 one, and
 	 * the entry is fetched by name since it is optional. A named version the
 	 * loader lacks is a refusal here and not vkCreateInstance's
-	 * VK_ERROR_INCOMPATIBLE_DRIVER, which reads as no driver at all. */
+	 * VK_ERROR_INCOMPATIBLE_DRIVER, which reads as no driver at all.
+	 * Spelled through VK_MAKE_API_VERSION so that the headers a build reads
+	 * need not name 1.4 themselves. */
+	const uint32_t latest_version = VK_MAKE_API_VERSION(0, 1, 4, 0);
 	uint32_t loader_version = VK_API_VERSION_1_0;
 	{
 		const PFN_vkEnumerateInstanceVersion ask =
@@ -393,9 +396,8 @@ static FnlResult make_instance_locked(App *a, struct VkHost *g)
 	}
 	uint32_t api_version = setup.api_version;
 	if (!api_version)
-		api_version = loader_version < VK_API_VERSION_1_3
-						  ? loader_version
-						  : VK_API_VERSION_1_3;
+		api_version = loader_version < latest_version ? loader_version
+													  : latest_version;
 	else if (api_version > loader_version)
 		return fnl_fail(FNL_ERR_UNSUPPORTED,
 						"the scene's Vulkan setup asks for version %u.%u, "
@@ -787,13 +789,9 @@ static FnlResult pick_device(App *a)
 	int chosen_q = -1, seen = 0;
 	const bool by_name = a->gpu_want[0] != '\0';
 	/* The same list, for fnl_gpu_count() and the titlebar: entry i is
-	 * gpu_index i + 1. A device that can present another way
-	 * (VkBridge::shares) is two entries, the plain one and then that way,
-	 * and an index names one of them. */
+	 * gpu_index i + 1. */
 	GpuEntry *list = VK(a)->pick_list;
 	int best_i = -1, chosen_i = -1;
-	VK(a)->pick_via = -1;
-
 	for (uint32_t i = 0; i < n; i++) {
 		/* A surface made on one device's display is that device's alone,
 		 * whatever the others say they can present to. */
@@ -836,33 +834,6 @@ static FnlResult pick_device(App *a)
 		if (!a->gpu_cross)
 			app_gpu_inventory(a, seen - 1, props.deviceName,
 							  device_type_name(props.deviceType));
-		const int plain = seen - 1;
-		if (VK(a)->bridge->shares &&
-			VK(a)->bridge->shares(VK(a)->instance, devs[i])) {
-			seen++;
-			if (q >= 0 && !by_name && seen == a->gpu_index) {
-				chosen = devs[i];
-				chosen_q = q;
-				chosen_i = seen - 1;
-				VK(a)->pick_via = 1;
-			}
-			if (seen <= GPU_LIST_MAX) {
-				list[seen - 1] = list[plain];
-				snprintf(list[seen - 1].via, sizeof list[seen - 1].via,
-						 "D3D11");
-				/* The way vk_dxgi_choose() takes unasked: through DXGI
-				 * wherever the device shares, unless FNL_VK_DXGI=0. */
-				const bool via = vk_dxgi_env() != 0;
-				list[seen - 1].way_default = via;
-				if (plain < GPU_LIST_MAX)
-					list[plain].way_default = !via;
-			}
-			if (!a->gpu_cross)
-				app_gpu_inventory(a, seen - 1, props.deviceName,
-								  device_type_name(props.deviceType));
-		}
-		if (chosen_i == plain && !by_name)
-			VK(a)->pick_via = 0;
 		if (q < 0)
 			continue;
 
@@ -880,7 +851,7 @@ static FnlResult pick_device(App *a)
 			best = devs[i];
 			best_q = q;
 			best_rank = rank;
-			best_i = plain;
+			best_i = seen - 1;
 		}
 	}
 	free(devs);
@@ -941,9 +912,7 @@ static FnlResult pick_device(App *a)
 	 * than when the device is up: the build takes a second or more -- a
 	 * few under a checker -- and a client reading the state between the two
 	 * saw the new GPU's name beside the old list's current, a move from it
-	 * then refused as "already there". Which of a GPU's two entries the
-	 * frames go by, plain or through DXGI, is known only once the device
-	 * exists, and that is published again (create_device_objects()). */
+	 * then refused as "already there". */
 	if (VK(a)->pick_publish)
 		app_gpu_list_publish(a, VK(a)->pick_list, VK(a)->pick_n, best_i);
 	return FNL_OK;
@@ -1003,18 +972,6 @@ static int vk_list_gpus(App *a, GpuEntry *out, int max)
 			out[n].kind = device_kind(props.deviceType);
 			out[n].renderer = FNL_RENDERER_VULKAN;
 			n++;
-			/* As pick_device() lists it: the same GPU again, that way, and
-			 * of the two the one vk_dxgi_choose() takes unasked marked so,
-			 * which is what the ranking moves to. */
-			if (g->bridge->shares && n < max &&
-				g->bridge->shares(g->instance, devs[i])) {
-				const bool via = vk_dxgi_env() != 0;
-				out[n - 1].way_default = !via;
-				out[n] = out[n - 1];
-				snprintf(out[n].via, sizeof out[n].via, "D3D11");
-				out[n].way_default = via;
-				n++;
-			}
 		}
 		vkDestroyInstance(g->instance, NULL);
 	}
@@ -1199,18 +1156,6 @@ static FnlResult create_device(App *a, VkDevice borrow)
 	const char *exts[20 + FNL_VULKAN_SETUP_EXTENSIONS_MAX];
 	uint32_t n_exts = 0;
 	exts[n_exts++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-	VK(a)->dxgi_exts = false;
-	if (VK(a)->bridge->device_extensions) {
-		uint32_t k = 0;
-		const char *const *more = VK(a)->bridge->device_extensions(&k);
-		uint32_t on = 0;
-		for (uint32_t i = 0; i < k && n_exts < 10; i++)
-			if (device_has_extension(a, more[i])) {
-				exts[n_exts++] = more[i];
-				on++;
-			}
-		VK(a)->dxgi_exts = k > 0 && on == k;
-	}
 	if (VK(a)->present_wait) {
 		exts[n_exts++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
 		exts[n_exts++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
@@ -1500,15 +1445,12 @@ static bool is_srgb_format(VkFormat f)
 /* The window's format where there is no surface to offer one: the first of
  * SRGB_FORMATS, blue first as the backend's scanout buffers are, or under
  * FNL_FAULT("unorm-surface") its UNORM twin. Every device takes both as a
- * colour attachment and a copy's source (the spec's required formats).
- * Through DXGI the twin too: the Direct3D 11 textures are UNORM, the one
- * import vk_dxgi_shares() asks about and that was measured (DESIGN *Vulkan
- * through DXGI*). */
+ * colour attachment and a copy's source (the spec's required formats). */
 static void surfaceless_format(App *a)
 {
 	const VkSurfaceFormatKHR sf = {
-		FNL_FAULT("unorm-surface") || VK(a)->dxgi ? VK_FORMAT_B8G8R8A8_UNORM
-												  : VK_FORMAT_B8G8R8A8_SRGB,
+		FNL_FAULT("unorm-surface") ? VK_FORMAT_B8G8R8A8_UNORM
+								   : VK_FORMAT_B8G8R8A8_SRGB,
 		VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
 	};
 	VK(a)->surf_format = sf;
@@ -1518,12 +1460,10 @@ static void surfaceless_format(App *a)
  * which a surface lists only with VK_EXT_swapchain_colorspace on the
  * instance -- on a
  * window the library may draw it into: not the copy path, whose readback is
- * 8-bit; not the renderer's own images; and not Direct3D 11's textures. */
+ * 8-bit; not the renderer's own images. */
 static bool hdr_available(App *a, const VkSurfaceFormatKHR *formats, uint32_t n,
 						  VkSurfaceFormatKHR *out)
 {
-	if (VK(a)->dxgi)
-		return false;
 	if (VK(a)->bridge->display_hdr) {
 		/* The frames are read back and scanned out by the backend, whose
 		 * connector carries the colour statement -- no surface names one,
@@ -1747,12 +1687,6 @@ static void create_timestamps(App *a)
 	}
 }
 
-int vk_dxgi_env(void)
-{
-	const char *v = getenv("FNL_VK_DXGI");
-	return v && (v[0] == '0' || v[0] == '1') ? v[0] - '0' : -1;
-}
-
 /* The host's device as the window that made it left it: the second window
  * takes these rather than choosing and creating its own. The caller holds
  * VkHost::lock. */
@@ -1817,7 +1751,6 @@ static FnlResult attach_device(App *a, struct VkHost *h)
 	VK(a)->pick_n       = h->pick_n;
 	VK(a)->pick_cur     = h->pick_cur;
 	VK(a)->pick_publish = h->pick_publish;
-	VK(a)->pick_via     = -1;
 	fnl_mutex_lock(&a->lock);
 	snprintf(a->gpu_name, sizeof a->gpu_name, "%s", h->gpu_name);
 	fnl_mutex_unlock(&a->lock);
@@ -1872,33 +1805,18 @@ static FnlResult create_device_objects(App *a)
 		h->live++;
 	fnl_mutex_unlock(&h->lock);
 	FNL_TRY(rc);
-	if (VK(a)->bridge->choose_present)
-		FNL_TRY(VK(a)->bridge->choose_present(a));
-	/* The entry in use is the one the frames now go by: the one beside a
-	 * plain entry where they go through DXGI, and back where they do not. */
-	int cur = VK(a)->pick_cur;
-	if (cur >= 0 && cur < VK(a)->pick_n) {
-		const bool via = VK(a)->pick_list[cur].via[0] != '\0';
-		if (VK(a)->dxgi && !via && cur + 1 < VK(a)->pick_n &&
-			VK(a)->pick_list[cur + 1].via[0])
-			cur++;
-		else if (!VK(a)->dxgi && via)
-			cur--;
-	}
-	fnl_mutex_lock(&a->lock);
-	snprintf(a->gpu_via, sizeof a->gpu_via, "%s", VK(a)->dxgi ? "D3D11" : "");
-	fnl_mutex_unlock(&a->lock);
 	/* Said only where there was a choice -- the inventory is one line on
-	 * most machines, and that line is the answer -- and once the way is
-	 * chosen: a device with two entries names the one in use. */
+	 * most machines, and that line is the answer. */
 	if (VK(a)->pick_n > 1) {
 		VkPhysicalDeviceProperties props;
 		vkGetPhysicalDeviceProperties(VK(a)->phys, &props);
-		fnl_log(FNL_LOG_INFO, "GPU in use: %s%s", props.deviceName,
-				VK(a)->dxgi ? " (via D3D11)" : "");
+		fnl_log(FNL_LOG_INFO, "GPU in use: %s", props.deviceName);
 	}
+	/* The first window published at its pick; a later one, whose device is
+	 * the host's, publishes the list it was handed here. */
 	if (VK(a)->pick_publish)
-		app_gpu_list_publish(a, VK(a)->pick_list, VK(a)->pick_n, cur);
+		app_gpu_list_publish(a, VK(a)->pick_list, VK(a)->pick_n,
+							 VK(a)->pick_cur);
 	FNL_TRY(query_surface_info(a));
 
 	FNL_TRY(create_command_pool(a));
@@ -1951,11 +1869,6 @@ static void destroy_device_objects(App *a, bool save_cache)
 	}
 
 	destroy_swapchain(a);
-	/* What the frames went through, which is the device's: a move to
-	 * another GPU rebuilds the device and keeps the surface, and the next
-	 * device chooses again (VkBridge::choose_present). */
-	if (VK(a)->bridge->own_end)
-		VK(a)->bridge->own_end(a);
 	destroy_instance_buffers(a, OVERLAY_MAX_IMAGES, VK(a)->readback,
 							 &VK(a)->readback_mem, VK(a)->readback_map);
 	VK(a)->readback_bytes = 0;
@@ -2152,17 +2065,10 @@ static void vk_destroy_instance(App *a)
 	}
 	free(a->renderer_state);
 	a->renderer_state = NULL;
-	/* Written by this renderer alone (create_device_objects()), and ""
-	 * for every other: a move to Direct3D 12 would say "D3D11" on. */
-	fnl_mutex_lock(&a->lock);
-	a->gpu_via[0] = '\0';
-	fnl_mutex_unlock(&a->lock);
 }
 
 static void vk_destroy_surface(App *a)
 {
-	if (VK(a)->dxgi && VK(a)->bridge->own_end)
-		VK(a)->bridge->own_end(a);
 	if (VK(a)->instance && VK(a)->vk_surface) {
 		vkDestroySurfaceKHR(VK(a)->instance, VK(a)->vk_surface, NULL);
 		VK(a)->vk_surface = VK_NULL_HANDLE;
@@ -2279,13 +2185,6 @@ static const char *vk_device_name(const App *app)
 
 static const char *vk_current_present_mode(const App *a)
 {
-	/* Under the DXGI present there is no Vulkan swapchain to name and the
-	 * interval follows the live policy, so the answer is the policy's, as
-	 * Direct3D 12's is. The fact is App's atomic, not RendererState's: this
-	 * entry is [any]'s, and a move may free the state under it. */
-	if (fnl_atomic_load_bool(&a->present_dxgi))
-		return fnl_atomic_load_bool(&a->vsync) ? "sync interval 1 (vsync)"
-											   : "sync interval 0";
 	/* The answer is a literal in .rodata, so only the enum crosses threads --
 	 * which is why that field is atomic. */
 	return present_mode_name(vk_present_mode(a));

@@ -2822,8 +2822,7 @@ class Win32Native(WindowsAgent):
     # driver and may have the SDK, so the environment that validates a
     # round on this desktop validates one there. And the library's fault
     # sites, which a Debug tree's round forces there as here.
-    FORWARD: tuple[str, ...] = ("VK_", "FNL_GPU", "FNL_FAULT", "FNL_VK_",
-                                "FNL_D3D12_DXGI11")
+    FORWARD: tuple[str, ...] = ("VK_", "FNL_GPU", "FNL_FAULT", "FNL_VK_")
 
     def input_hold(self):
         """The laptop's own input, held by its agent's hooks

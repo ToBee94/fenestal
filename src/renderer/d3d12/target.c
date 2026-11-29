@@ -242,7 +242,6 @@ void d3d_release_window_images(App *a)
 {
 	for (int i = 0; i < D3D_BUFFERS; i++)
 		D3D_RELEASE(D3D(a)->back[i]);
-	d3d_via11_release_images(a);
 	D3D_RELEASE(D3D(a)->window_depth);
 }
 
@@ -286,9 +285,8 @@ FnlResult d3d_window_images(App *a)
 	const bool resized = missing || !g->back[0] ||
 						 !app_buffer_room_fits(a, e, have) || flags_moved;
 	/* A swapchain born at this size is not resized to it again: on Intel's
-	 * driver that is 18 ms at every open. Only the first look at it counts,
-	 * and not the Direct3D 11 bridge's, whose buffers are its own. */
-	const bool born = g->sc_fresh && !g->back[0] && !g->via11 &&
+	 * driver that is 18 ms at every open. Only the first look at it counts. */
+	const bool born = g->sc_fresh && !g->back[0] &&
 					  b.w == g->sc_w && b.h == g->sc_h;
 	g->sc_fresh     = false;
 	if (resized) {
@@ -308,12 +306,8 @@ FnlResult d3d_window_images(App *a)
 				return rr;
 			}
 		}
-		/* After a remake the buffers are the room's already -- but not the
-		 * Direct3D 11 bridge's: DXGI made that swapchain the window's
-		 * (width 0), so its buffers are still the resize's to give, or the
-		 * copy is refused once the window grows within the room. */
-		const bool at_room =
-			born || ((flags_moved || missing) && !g->via11_on);
+		/* After a remake the buffers are the room's already. */
+		const bool at_room = born || flags_moved || missing;
 		const HRESULT hr = at_room
 							   ? S_OK
 							   : IDXGISwapChain3_ResizeBuffers(
@@ -335,20 +329,7 @@ FnlResult d3d_window_images(App *a)
 		 * nothing to do, and a frame would clear a depth that is not
 		 * there. So a part that is refused takes the rest with it and
 		 * raises the loss, and recovery builds the device again. */
-		if (g->via11) {
-			const FnlResult r = d3d_via11_buffers(a, b.w, b.h);
-			if (r != FNL_OK) {
-				d3d_release_window_images(a);
-				if (!d3d_device_lost(a))
-					a->device_lost = true;
-				return r;
-			}
-		}
 		for (int i = 0; i < D3D_BUFFERS; i++) {
-			if (g->via11) {
-				color_view(a, g->back[i], RTV_BACK0 + i, 1);
-				continue;
-			}
 			const HRESULT gb = IDXGISwapChain3_GetBuffer(g->swapchain, (UINT)i,
 														 &IID_ID3D12Resource,
 														 (void **)&g->back[i]);

@@ -603,6 +603,18 @@ experimental in the header: no panel has shown it yet.
   window that installed the handler was closed first. Win32 also honours an
   explicit zero on one axis of `FnlWindowDesc::x_pt`/`y_pt` rather than
   centring that axis.
+- **No Direct3D 11 path.** The two Windows bridges that presented a window's
+  frames through Direct3D 11 are gone -- Vulkan's DXGI present and Direct3D
+  12's Direct3D 11 swapchain -- with `FNL_VK_DXGI`, `FNL_D3D12_DXGI11`, the
+  GPU box's second entry for a device that could share, and the "D3D11" value
+  `fnl_gpu_via_at()` and `fnl_renderer_via()` returned (both stay, for the
+  ABI, and return ""). Vulkan on Win32 keeps its own swapchain, which Intel's
+  driver is slow to rebuild (25 to 30 ms a size) and Windows shows a refresh
+  later; Direct3D 12 in a window on a WDDM 2.1 driver stays composed (DESIGN
+  *Windows: no Direct3D 11 bridge*).
+- **Vulkan's instance is made at the loader's version, up to 1.4.** It was
+  capped at 1.3. A scene naming its own version is unchanged, and the device
+  version still follows what the device reports.
 
 ## 0.9.0
 

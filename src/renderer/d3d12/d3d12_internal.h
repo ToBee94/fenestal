@@ -87,31 +87,12 @@ void d3d_drain_messages(App *a);
 /* The swapchain for the window, flip model, D3D_BUFFERS buffers at
  * App::extent, its frame-latency object set. `recolour` resolves the output's
  * colour again -- the device build's, where the pipelines are built after it;
- * not the Direct3D 11 remake's, whose pipelines stay as they are. */
+ * a remake at a new vsync keeps the colour it has. */
 FNL_MUST_USE FnlResult d3d_bridge_swapchain(App *a, bool recolour);
 UINT d3d_swapchain_flags(const App *a);
 /* The swapchain made again at the flags that policy asks, the old one let go:
  * the one way a live fnl_set_vsync() moves ALLOW_TEARING. */
 FNL_MUST_USE FnlResult d3d_swapchain_remake(App *a);
-
-/* ---- present_d3d11.c: through a Direct3D 11 swapchain ------------------- */
-/* FNL_D3D12_DXGI11: 1 always, 0 never, -1 unset, which measures. */
-int d3d_via11_forced(void);
-/* The Direct3D 11 device on the adapter, made the first time, as what
- * the swapchain is made from. */
-FNL_MUST_USE FnlResult d3d_via11_open(App *a, IUnknown **by);
-/* RendererState::back at w x h, shared, after the swapchain's resize. */
-FNL_MUST_USE FnlResult d3d_via11_buffers(App *a, int w, int h);
-void d3d_via11_release_images(App *a);
-/* The image a frame draws into, and the GPU's wait for its last copy,
- * ahead of the frame's list. */
-UINT d3d_via11_next(App *a);
-void d3d_via11_wait(App *a, UINT img);
-/* After the frame's list: its copy into the swapchain's buffer. */
-bool d3d_via11_copy(App *a, UINT img);
-/* Until the copies made are done. */
-void d3d_via11_idle(App *a);
-void d3d_via11_end(App *a);
 
 /* ---- target.c ------------------------------------------------------------ */
 D3D12_CPU_DESCRIPTOR_HANDLE d3d_rtv(App *a, int slot);

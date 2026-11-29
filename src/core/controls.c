@@ -321,8 +321,7 @@ static int ctl_gpus(const App *a, const CtlEnv *e, char (*out)[CTL_GPU_ROW_MAX],
 		*now = -1;
 	bool mixed = false;
 	for (int i = 1; i < n; i++)
-		mixed |= list[i].renderer != list[0].renderer ||
-				 strcmp(list[i].via, list[0].via) != 0;
+		mixed |= list[i].renderer != list[0].renderer;
 	for (int i = 0; i < n; i++) {
 		char cut[GPU_NAME_MAX];
 		char named[GPU_NAME_MAX + GPU_DRIVER_NAME_MAX + 4];
@@ -339,15 +338,10 @@ static int ctl_gpus(const App *a, const CtlEnv *e, char (*out)[CTL_GPU_ROW_MAX],
 			snprintf(fps, sizeof fps, "  %.0f fps", (double)list[i].fps);
 		/* Each part held to a length the row has room for together: the
 		 * name to CTL_GPU_NAME_MAX, the kind and renderer words to their
-		 * longest ("integrated", "Vulkan via D3D11"), the figure to its
-		 * own. */
+		 * longest ("integrated", "Vulkan"), the figure to its own. */
 		char how[32];
-		if (list[i].via[0])
-			snprintf(how, sizeof how, "%s via %s",
-					 app_renderer_name(list[i].renderer), list[i].via);
-		else
-			snprintf(how, sizeof how, "%s",
-					 app_renderer_name(list[i].renderer));
+		snprintf(how, sizeof how, "%s",
+				 app_renderer_name(list[i].renderer));
 		if (mixed)
 			snprintf(out[i], CTL_GPU_ROW_MAX, "%d  %.*s (%.10s, %.16s)%.12s",
 					 i + 1, CTL_GPU_NAME_MAX, name,

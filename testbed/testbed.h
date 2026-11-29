@@ -80,9 +80,7 @@ typedef struct {
 } TestbedDriver;
 bool scene_vulkan_driver(FnlApp *app, TestbedDriver *d);
 
-/* The renderer as the title and the status line name it: its name, the
- * API it goes through where it presents through another ("Vulkan via
- * D3D11"). main.c. */
+/* The renderer as the title and the status line name it. main.c. */
 void testbed_renderer_label(FnlApp *app, char *out, size_t size);
 /* The clock the scene's shaders are given: the frame's own scene_time, or,
  * under --freeze, a held value so the picture keeps one pose while the

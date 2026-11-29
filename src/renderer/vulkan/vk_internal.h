@@ -113,29 +113,6 @@ typedef struct VkBridge {
 	 * the driver removes their framebuffers (kms_scanout_take()). NULL on
 	 * a window server, whose compositor owns what is shown. */
 	void (*scanout_take)(App *a);
-	/* Where the window can be images of the renderer's own that reach the
-	 * window server another way (RendererState::dxgi, present_dxgi.c):
-	 * `choose_present` decides, after the device is made and before
-	 * anything is built for the window; `own_images` makes them in place
-	 * of own_images_make(), `submit_chain` is what a frame's submit
-	 * carries for them, `present_own` hands one over once its frame is
-	 * submitted, `own_end`
-	 * lets go of everything at teardown, and `device_extensions` is what
-	 * the device needs for them, each enabled where offered. NULL
-	 * elsewhere. */
-	FnlResult (*choose_present)(App *a);
-	/* Whether `dev` can draw this window that way, asked of any instance
-	 * the bridge's extensions were asked for -- the renderer's own, or the
-	 * one vk_list_gpus() makes while another renderer draws -- so it reads
-	 * neither App::renderer_state nor anything else of the renderer's.
-	 * Such a device is listed twice, the second entry that way
-	 * (GpuEntry::via). */
-	bool (*shares)(VkInstance inst, VkPhysicalDevice dev);
-	FnlResult (*own_images)(App *a, VkExtent2D e, uint32_t n);
-	const void *(*submit_chain)(App *a, uint32_t img);
-	VkResult (*present_own)(App *a, uint32_t img);
-	void (*own_end)(App *a);
-	const char *const *(*device_extensions)(uint32_t *count);
 	/* Where the driver makes the flips and nothing else says when a frame
 	 * reached the screen -- Vulkan's own display path -- whether the
 	 * driver is to be asked, by VK_EXT_present_timing (frame.c,
@@ -185,28 +162,12 @@ int vk_find_present_queue(VkPhysicalDevice dev, VkSurfaceKHR surface);
 /* The layout the window's pass leaves its image in: the swapchain's present
  * layout, or where the window is images of the renderer's own
  * (RendererState::surfaceless), the readback's -- the present layout is a
- * swapchain image's alone. GENERAL ahead of both where those images are
- * shared with Direct3D 11 (RendererState::dxgi), which reads them outside
- * Vulkan. */
+ * swapchain image's alone. */
 static inline VkImageLayout vk_window_layout(const App *a)
 {
-	if (a->renderer_state->dxgi)
-		return VK_IMAGE_LAYOUT_GENERAL;
 	return a->renderer_state->surfaceless ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
 			   : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 }
-
-/* FNL_VK_DXGI: 1 or 0 where it says, -1 where it does not (device.c). */
-int         vk_dxgi_env(void);
-#if defined(_WIN32)
-FnlResult   vk_dxgi_choose(App *a);
-bool        vk_dxgi_shares(VkInstance inst, VkPhysicalDevice dev);
-const char *const *vk_dxgi_device_extensions(uint32_t *count);
-FnlResult   vk_dxgi_own_images(App *a, VkExtent2D e, uint32_t n);
-const void *vk_dxgi_submit_chain(App *a, uint32_t img);
-VkResult    vk_dxgi_present(App *a, uint32_t img);
-void        vk_dxgi_end(App *a);
-#endif
 
 extern const VkBridge vk_bridge_wayland;
 extern const VkBridge vk_bridge_x11;

@@ -1647,10 +1647,6 @@ set(_fnl_vk_bridges)
 foreach(_p IN LISTS FNL_BACKENDS)
     list(APPEND _fnl_vk_bridges src/renderer/vulkan/surface_${_p}.c)
 endforeach()
-# Win32's Vulkan frames can go through DXGI instead (present_dxgi.c).
-if(win32 IN_LIST FNL_BACKENDS)
-    list(APPEND _fnl_vk_bridges src/renderer/vulkan/present_dxgi.c)
-endif()
 # Every renderer the build has, each its own directory; a build of several
 # links them side by side, each behind its table (renderer.h,
 # FNL_RENDERERS(X)). The *_dyn.c and vk_load.c files open each runtime at
@@ -1661,8 +1657,7 @@ if(d3d12 IN_LIST FNL_RENDERERS)
                                      src/renderer/d3d12/frame.c
                                      src/renderer/d3d12/target.c
                                      src/renderer/d3d12/overlay.c
-                                     src/renderer/d3d12/surface_win32.c
-                                     src/renderer/d3d12/present_d3d11.c)
+                                     src/renderer/d3d12/surface_win32.c)
 endif()
 if(metal IN_LIST FNL_RENDERERS)
     list(APPEND FNL_RENDERER_SOURCES src/renderer/metal/device.m

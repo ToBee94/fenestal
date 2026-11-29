@@ -86,11 +86,6 @@ Each is written with its reproduction and wants the account that files it.
   `bitmap_format_scanline_pad` are never read, so a server reporting
   otherwise draws a cursor at a scale other than 100% mirrored or garbled;
   every server measured is LSBFirst and 32.
-- **Vulkan's GPU list is cut at nine entries, and a pick past the ninth
-  publishes `cur = -1`.** A device that shares with Direct3D 11 takes two
-  entries, so five such devices are needed for the chosen one to fall
-  outside; the figure is right but `fnl_gpu_current()` reports none. The fix
-  is to carry the pick's entry in the list's last slot.
 
 ## Checks that can be run here and have not been
 

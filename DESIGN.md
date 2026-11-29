@@ -917,7 +917,7 @@ What 1.0 freezes, and the decisions behind it:
   `fnl_vulkan_queue_submit()` returns Vulkan's `VkResult`.
 - **The Vulkan seam asks for things.** `FnlInitDesc::vulkan_setup` carries
   an API version, instance and device extensions and a feature chain; the
-  instance is made at the highest version the loader has, up to 1.3, and
+  instance is made at the highest version the loader has, up to 1.4, and
   `FnlVulkanGpu::api_version` says what the device got. `VK_EXT_memory_budget`
   is enabled where offered, since the metrics panel's VRAM figure reads it.
 - **Identity and position.** `app_id` and `app_name` are the program's, to
@@ -1195,13 +1195,8 @@ Windows' own counters of the same process beside it): the RAM row within
 half a MiB of the working set; Direct3D 12's VRAM, `QueryVideoMemoryInfo`'s
 local group, within 1.4 MiB of the dedicated counter on NVIDIA and of
 the shared one on Intel, whose UMA "local" group is its share of system
-memory; Vulkan's, the memory budget's heap usage, 6 to 11 MiB above
-Windows' counter on all four GPUs through DXGI, and within 1.4 to 2.8
-MiB of it on the GPU's own swapchain (`FNL_VK_DXGI=0`, aspire): the
-window's images through DXGI are Direct3D 11 textures shared by NT
-handle and imported into Vulkan, which Vulkan's budget counts and
-Windows' per-process counter does not -- about two images at
-1280x720. The CPU row moves in steps
+memory; Vulkan's, the memory budget's heap usage, within 1.4 to 2.8 MiB of
+it on the GPU's own swapchain (aspire). The CPU row moves in steps
 of some 1.6%, the process times' 15.6 ms tick over the second it is measured
 over, and averages to `Get-Process`'s.
 
@@ -1440,8 +1435,8 @@ swapchain and again each second (`TIMING_CALIBRATE_S`). On schenker's
 HD 630: every frame stamped, 16.661 ms apart on a 60.020 Hz panel, 20.7
 ms from latch to screen with a 1.1 ms spread -- Mesa's display path keeps
 a frame queued, where the copy path's own flips show one 6.5 ms after
-its latch. Win32 by DXGI's frame statistics, for Direct3D 12 and for
-Vulkan through DXGI: each present's number (`GetLastPresentCount`) is
+its latch. Win32 by DXGI's frame statistics, Direct3D 12's: each
+present's number (`GetLastPresentCount`) is
 named with the frame's index, and each frame the newest number shown is
 stamped with its vertical blank's QPC time, now_seconds()'s clock there
 (`app_present_numbered()`, core's, which names no API). Only the last
@@ -1460,17 +1455,15 @@ clock, so the bridge that knows whose driver it is converts
 (`VkBridge::driver_clock`; MoltenVK's is `mach_absolute_time()`'s, moved
 onto CLOCK_MONOTONIC as Metal's is), and it is asked for only where
 `VK_EXT_present_timing`, which names its clock, is not to be had. A
-Vulkan swapchain of Windows' own (`FNL_VK_DXGI=0`, or a device that
-shares no image with Direct3D 11) says nothing: NVIDIA's 582.78 and
+Vulkan swapchain of Windows' own says nothing: NVIDIA's 582.78 and
 Intel's drivers there offer neither extension, only `VK_KHR_present_id`
-and calibrated timestamps. Through DXGI, the default where the device
-shares, the 960M is 20.1 ms from latch to screen, every frame stamped.
+and calibrated timestamps. So a Vulkan round on Windows has no stamps of
+the display path; Direct3D 12's on the same window has.
 
 | latch to screen p50, 60 Hz | |
 |---|---|
 | Win32, Direct3D 12, the four laptop GPUs | 19.8-20.3 ms |
 | Win32, Direct3D 12, aspire's HD 530 in a window, its own swapchain | 36.9 ms |
-| Win32, Vulkan through DXGI, the four laptop GPUs | 20.1-20.3 ms |
 | macOS, Metal, schenker (HD 630) | 69.4-70.2 ms |
 | macOS, Vulkan on MoltenVK, schenker (HD 630) | 65.0 ms |
 
@@ -1498,7 +1491,6 @@ window's size, fullscreen as well as in a window, and composes the rest:
 |---|---|---|
 | Direct3D 12, HD 630, windowed | 36.8 ms, composed | 20.2 ms, flipped |
 | Direct3D 12, HD 630, fullscreen | 36.8 ms, composed | 20.2 ms, flipped |
-| Vulkan through DXGI, HD 630 | 36.7 ms, composed | 20.1 ms, flipped |
 | Direct3D 12, 1050 Ti | 36.3 ms, composed | 19.8 ms, flipped |
 | Direct3D 12, HD 530, fullscreen | 36.8 ms, composed | 20.3 ms, flipped |
 
@@ -1511,42 +1503,23 @@ window made fullscreen before Windows has said what the output is, as the
 bench's is, had them rounded with no output at all. Every way here is 19.8
 to 20.3 ms now, windowed and fullscreen, but one: Direct3D 12 in a window
 on aspire's HD 530, composed with buffers the window's size, 36.9 ms,
-where a D3D11 swapchain there is flipped onto a plane and Direct3D 12
-fullscreen is flipped without one. It is not the format nor the buffer
-count: B8G8R8A8 in R8G8B8A8's place and two buffers in three's, alone and
-together and with buffers the window's size, were composed too. It is the
-driver's model: the HD 530's is WDDM 2.1 on 31.0.101.2111 and on .2115,
+where Direct3D 12 fullscreen is flipped without one. It is not the
+format nor the buffer count: B8G8R8A8 in R8G8B8A8's place and two
+buffers in three's, alone and together and with buffers the window's
+size, were composed too. It is the driver's model: the HD 530's is WDDM 2.1 on 31.0.101.2111 and on .2115,
 the last build Intel lists for the 6th generation (installed on aspire,
 2026-10-30: composed still), where schenker's HD 630 is WDDM 3.1 and flips
 Direct3D 12 in a window. Nothing of the library's swapchain decides it.
 Nothing was hybrid, the copy between adapters PresentMon looks for.
 
-**So where DWM composes it, Direct3D 12 presents through a D3D11
-swapchain** (`present_d3d11.c`): its frames drawn into images shared with
-a Direct3D 11 device on the adapter, copied into that device's swapchain
-and presented there, the two queues ordered by two shared fences that the
-GPU waits on and neither thread. Nothing tells before the first frames
-whether a window will be composed -- a Direct3D 12 swapchain has no
-`IDXGISwapChainMedia` to ask -- so the window is measured: at rest, with
-buffers its size and vsync on, the frames between a present and the one
-on screen (`GetLastPresentCount()` less the statistics' `PresentCount`)
-over 60 presents (`via11_measure()`). A flip has one; the HD 530's
-composed window read three or more on 478 of 480, the 960M's flipped one
-one on 597 of 600. Fifty-four of sixty late, the swapchain is made again
-from the Direct3D 11 device, and the window is measured there: flipped,
-it stays; composed too -- another window over it, say -- it goes back.
-Either way it is measured again at its next size, where a window that was
-covered is likely clear: schenker's round, whose windows flip, read
-composed on both ways at 1885x826 pixels, the window's bottom under the
-taskbar, and went back. Never on a software adapter, which has no plane,
-nor under wine, whose statistics are estimated. The HD 530 in a window, 36.9
-ms from latch to screen, is 20.2 through it; the 960M stays on its own,
-19.8. The cost is where it switches: a second device, a copy a frame, and
-a quarter of the HD 530's uncapped rate (1311 to 988 fps) -- not paid
-there, since vsync off is not measured. `FNL_D3D12_DXGI11=1` or `0`
-decides it for a window, and two fault sites force a window read as
-composed (`d3d12-composed`: through Direct3D 11, then back) and a
-Direct3D 11 swapchain refused (`d3d11-present-refused`). On
+**Where DWM composes it, Direct3D 12 keeps its own swapchain.** Nothing
+tells before the first frames whether a window will be composed -- a
+Direct3D 12 swapchain has no `IDXGISwapChainMedia` to ask -- and no
+Direct3D 11 swapchain is offered any more (*Windows: no Direct3D 11
+bridge*): the HD 530's window stays composed at 36.9 ms from latch to
+screen, where a Direct3D 11 swapchain on the adapter was measured at
+20.2. DXGI's statistics remain the frame-shown stamps' source
+(`fnl_frame_shown()`), read whatever DWM does with the window. On
 macOS, the pointer moved through the measure: 70.7 ms from the library's
 read to the screen and 77.6 from the input.
 
@@ -1716,8 +1689,7 @@ the dGPU's power state between lifetimes) to 535.
 `app_buffer_room()`'s -- some 20 ms on Intel's driver, at every open, for
 buffers the swapchain had just made. `swapchain_create()` now asks for the
 size the images want (`d3d_window_buffer()`), and the first
-`d3d_window_images()` skips the resize when the two agree. The Direct3D 11
-bridge's buffers are its own and are still made there.
+`d3d_window_images()` skips the resize when the two agree.
 
 **The overlay's states are built side by side.** A cold shader cache is 10
 to 60 ms a state (MLAA's the longest) and 120 ms for the eight on Intel;
@@ -1730,9 +1702,8 @@ Metal does the same for its eleven MSL stages and then its eight states
 1.1 s (Intel) to 1.4 s (NVIDIA) for Direct3D 12 and 1.2 to 0.8 s for
 Vulkan: the drivers' first load, which the NVIDIA one pays again whenever
 the dGPU has been powered down since its last window. Vulkan on the NVIDIA
-GPU is 500 ms in `vkCreateDevice` and 170 in the DXGI bridge's
-`D3D11CreateDevice`; Vulkan's shutdown on Windows is 66 ms of
-`vkDestroyInstance`, the loader letting go of the driver. On macOS
+GPU is 500 ms in `vkCreateDevice`; Vulkan's shutdown on Windows is 66 ms
+of `vkDestroyInstance`, the loader letting go of the driver. On macOS
 the first launch of a copied `libMoltenVK.dylib` is 4 s, once, in the
 system's assessment of the new file, and not repeated for the same file.
 
@@ -1878,8 +1849,7 @@ src/backend/cocoa/     the borderless window, its view and layer, the run
                        Objective-C (DESIGN *macOS*)
                        Each has a <name>_state.h holding the handles no other
                        window server may see; only the backend's own files
-                       and its bridges include it (surface_*.c,
-                       and on Win32 Vulkan's present_dxgi.c)
+                       and its bridges include it (surface_*.c)
 
 src/renderer/vulkan/
   vk_state.h     the renderer's state, RendererState, behind App::renderer_state
@@ -1898,14 +1868,11 @@ src/renderer/vulkan/
   overlay.c      the rectangle and stroke pipelines, and the flush
   surface_*.c    the bridges: one per (backend, renderer) pair
   vk_load.c      the loader, opened at run time, filling vk_fns.h's pointers
-  present_dxgi.c Win32: the frames presented through a DXGI swapchain
 
 src/renderer/d3d12/    Direct3D 12: device.c (the factory, adapter, device and
                        the seam), target.c (the swapchain's buffers and the
-                       scene's targets), overlay.c, frame.c, present_d3d11.c
-                       (the frames through a Direct3D 11 swapchain, where DWM
-                       composes Direct3D 12's own) and surface_win32.c, the
-                       bridge
+                       scene's targets), overlay.c, frame.c and
+                       surface_win32.c, the bridge
 
 src/renderer/metal/    Metal, in Objective-C: device.m (the device and the
                        seam), target.m (the drawables' size and the scene's
@@ -2419,7 +2386,7 @@ failed, not only after it drew (2026-10-31, `1d987ac`, the `gc` testbed on
 schenker's HD 630, no renderer named): with `FNL_FAULT=framebuffers@1`
 Vulkan's first build fails after its swapchain is made on the window and is
 torn down. On both laptops' Windows the same fault
-fails Vulkan's build after its DXGI flip-model swapchain is made on the
+fails Vulkan's build after its flip-model swapchain is made on the
 HWND, and Direct3D 12 takes the window (`renderer: Direct3D 12; passed
 over Vulkan: FNL_FAULT: create_framebuffers`), at the start and again
 when the ranked move back to Vulkan fails the same way; once Vulkan's GPUs
@@ -2427,7 +2394,7 @@ are listed with the fault spent, the window moves back to Vulkan's own
 swapchain under the live window. And the other way round,
 `FNL_FAULT=d3d12-after-swapchain@1` with no renderer named: Direct3D
 12's build fails with its flip-model swapchain on the window, and Vulkan
-through DXGI takes the HWND and draws (`renderer: Vulkan; passed over
+takes the HWND and draws (`renderer: Vulkan; passed over
 Direct3D 12: FNL_FAULT: after the swapchain`, aspire's HD 530 and GTX
 960M); a later move to the 960M's Direct3D 12 lands on that window, a
 dissolve with no black sample. On Cocoa, with
@@ -5248,11 +5215,11 @@ which cell changes; the level does move between sittings, 250's 52.5 to
 A window presents without vsync, on the fastest mode the surface offers,
 unless a caller changes it: `fnl_set_vsync()` is live, and a change lands at
 the next frame. DXGI refuses a `ResizeBuffers` that adds or removes
-`ALLOW_TEARING` (E_INVALIDARG), so the two Windows renderers come at the flag
-differently: Direct3D 12 makes the swapchain again, the flag following the
-vsync as the measurement above wants (`d3d_swapchain_remake()`), and the DXGI
-present carries it from the day the swapchain was made and changes only what
-Present asks (`dxgi_flags()`, `vk_dxgi_present()`). On is
+`ALLOW_TEARING` (E_INVALIDARG), so Direct3D 12 makes the swapchain again when
+the vsync changes, the flag following it as the measurement above wants
+(`d3d_swapchain_remake()`); Vulkan's own swapchain carries the flag it was
+made with, so a change there is a new swapchain as on any other window
+server. On is
 `FNL_VSYNC=1` in the environment, read once at `fnl_init()` as
 `FNL_ECHO_EVENTS` is, or `--vsync` to the testbed; `fenestal-dev pace` runs
 vsynced unless `--no-vsync`. Off asks for the fastest mode the surface
@@ -5598,8 +5565,9 @@ the one Wayland uses: `app_buffer_room()` while the size changes, the
 window's own size at rest. Queried for the mode about to be used; a
 mode without the bits leaves the capability for one that has them. A
 device or a surface without them -- Intel's, in *Measured on Windows
-itself* -- recreates the swapchain at each size. Win32 is not this
-path: its answer is *Vulkan through DXGI* (below). A swapchain made so
+itself* -- recreates the swapchain at each size. Win32 presents through a
+swapchain of Vulkan's own, which is made again at each size unless the
+surface offers this (*Windows: no Direct3D 11 bridge*). A swapchain made so
 that comes back out of date or suboptimal is the driver's refusal,
 said once, and sizes recreate it from then on
 (`FNL_FAULT=swapchain-scale-refused`). What a drag then costs is
@@ -6728,7 +6696,7 @@ own driver crashes -- the Vulkan layer's check with it.
 
 Under Windows, where no driver moves (2026-10-31, `1d987ac`,
 `FNL_GPU_RANK=calibrate`): five entries in 21 and 22 s, each Vulkan entry
-measured on its GPU's default way, through DXGI. schenker: Vulkan on the
+measured on its GPU's default way, then through DXGI. schenker: Vulkan on the
 GTX 1050 Ti 1,486 fps, Direct3D 12 on it 1,255, Intel's Vulkan 755,
 Intel's Direct3D 12 725, WARP 99; aspire: Vulkan on the GTX 960M 1,641,
 Direct3D 12 on it 1,408, Intel's Direct3D 12 862, Intel's Vulkan 609,
@@ -7247,8 +7215,8 @@ read from two crash dumps, the first an `ID3D12Resource` released by
 testbed's `on_gpu_lost`. Both waits for the queue were skipped once the
 device was said lost; but a device only said so -- the fault site, a
 present that failed on a live device -- still has frames in flight, and
-on aspire the Direct3D 11 copy onto Intel's GPU kept more of them than
-schenker's did. The renderer now waits whenever it has a device
+on aspire more of them stayed in flight than on schenker's. The renderer
+now waits whenever it has a device
 (`d3d_seam_wait_idle()`): a removed one answers at once, since the wait
 asks the device's removed reason. Measured after: 29 losses of 29 and 30
 of 30 rebuilt on aspire's GTX 960M and HD 530 (`device-lost%25`, 150 s
@@ -7525,8 +7493,8 @@ GPU 2: llvmpipe (LLVM 21.1.8, 256 bits) (software)
 ```
 
 Only devices that can draw the window are listed -- that present to its surface,
-or on KMS reach the output by the copy path -- because only those are indexable;
-one that can also present through DXGI on Win32 is listed twice. The type is
+or on KMS reach the output by the copy path -- because only those are indexable.
+The type is
 printed rather than inferred from the name — a window rendering in software has
 an explanation nobody would otherwise look for. Both the automatic candidate and
 the indexed one come out of a single pass, so a machine with two devices prints
@@ -8197,14 +8165,6 @@ BGRA, falls back to `formats[0]` and quietly takes the UNORM path — palette
 unlinearised, text shader compensating for a blend space it is not in,
 everything a shade off.
 
-**One path takes it by design: Vulkan through DXGI on Windows** (*Vulkan
-through DXGI*), whose images are Direct3D 11 textures in
-`B8G8R8A8_UNORM` and are drawn in that format (`surfaceless_format()`),
-so `linear_target` is false there and the overlay is the UNORM fallback's,
-while Direct3D 12 draws the same flip-model buffers through `_SRGB`
-views. The caller's scene layout says `B8G8R8A8_UNORM` there, and a scene
-encodes its own output, as `scene.frag` does under `pc.srgb == 0`.
-
 `testbed/shaders/scene.frag` linearises the colour it authors
 **unconditionally**, composites in linear, and encodes on the way out only when
 the hardware is not going to:
@@ -8289,9 +8249,8 @@ a float one where it does not — and the shader's rule is the SDR one: write
 linear light, and read `FnlFrame::color` for how far it may go.
 
 Where it is not: X11 has no colour-management protocol, so a compositor
-treats the window as sRGB; a Vulkan
-surface through DXGI is 8-bit and refuses it, as does a surfaceless window no
-backend vouches for. On KMS it is there where the connector's EDID carries
+treats the window as sRGB; a surfaceless window no backend vouches for has
+none either. On KMS it is there where the connector's EDID carries
 the HDR static metadata block and the connector has `HDR_OUTPUT_METADATA`:
 `VkBridge::display_hdr` is the backend answering, the renderer takes the copy
 path and the pair it chooses itself, and the backend scans the readback out
@@ -11323,152 +11282,56 @@ button event reached the caller: a build without the change fails the
 check under wine, and with it both laptops pass it (69 and 65 checks, none
 failed).
 
-### Vulkan through DXGI
+### Windows: no Direct3D 11 bridge
 
-**Vulkan on Win32 makes a swapchain at every size, and Intel's driver is
-slow at it.** The floor above -- 25 to 30 ms a size, 33 to 44 fps through
-a drag at three quarters of a core -- is the driver's create and destroy.
-`VK_EXT_swapchain_maintenance1`, which would let one swapchain present
-into a window of another size, is NVIDIA's and not Intel's. DXGI resizes
-in place, as Direct3D 12 does (*A swapchain larger than the window*), so
-where a swapchain's rebuild is slow the frames go to the window through a
-DXGI swapchain instead (`present_dxgi.c`): the renderer draws into images
-of its own that are Direct3D 11 textures shared with it, and a Direct3D 11
-device on the same adapter, by LUID, copies the window's part into the
-back buffer and presents. Direct3D 11 and not 12, by what the drivers
-import (a probe on schenker):
+**Every renderer presents through the API it draws with.** Two bridges
+once took a window's frames another way on Win32: Vulkan drew into images
+that were Direct3D 11 textures shared with a Direct3D 11 device on the
+same adapter, which copied each frame into a DXGI swapchain and presented
+it (`present_dxgi.c`); and Direct3D 12 took the window through a Direct3D
+11 swapchain where DWM was measured composing its own (`present_d3d11.c`).
+Both are removed, and `d3d11.dll` with them: no tree links Direct3D 11 or
+loads it, and the link line is the system's own libraries as it was
+(`d3d11.dll` was always loaded at run time). The Vulkan renderer's
+external-memory and keyed-mutex extensions went with them, and so did
+`FNL_VK_DXGI`, `FNL_D3D12_DXGI11`, the GPU box's second entry for a device
+that could share, and the one value `fnl_gpu_via_at()` and
+`fnl_renderer_via()` ever said, "D3D11"; the two getters stay for the 1.x
+ABI and return "".
 
-| | HD 630 | GTX 1050 Ti |
-|---|---|---|
-| a Direct3D 12 resource as an image | refused | yes |
-| a Direct3D 11 texture as an image | yes | yes |
-| a Direct3D 12 fence as a semaphore | no | yes |
-| `VK_KHR_win32_keyed_mutex` | yes | yes |
+**What the removal costs, measured before it.**
 
-The texture's keyed mutex orders the two devices: a frame's submit takes
-it at key 0 and gives it back at key 1, the copy takes it at 1 and gives
-it back at 0. `d3d11.dll` is loaded at run time, the link line being the
-system's own libraries. The buffers are larger than the window, shown
-from its corner, so a size inside them is a copy of that much.
+- Vulkan on Win32 keeps its own swapchain, which is made anew at every
+  size; Intel's driver takes 25 to 30 ms over one, 33 to 44 fps through a
+  drag at three quarters of a core. Windows shows the frames a refresh
+  later: PresentMon put the GTX 960M's own window composed by DWM at 73 ms
+  from latch to screen and the GTX 1050 Ti's at 36, against 20 through
+  DXGI on both; on the HD 630 the two ways were 36.7 ms composed against
+  20.1 flipped. Flat out, the 960M's own swapchain made 774 fps against
+  871 through DXGI.
+- Direct3D 12 in a window on a WDDM 2.1 driver -- aspire's HD 530 --
+  stays composed: 36.9 ms from latch to screen where the Direct3D 11
+  swapchain was 20.2. Every other GPU measured flips Direct3D 12's own
+  swapchain, so nothing changes there.
+- Vulkan on Windows has no display-path stamps either way: NVIDIA's and
+  Intel's drivers offer neither `VK_EXT_present_timing` nor
+  `VK_GOOGLE_display_timing` on their own Win32 swapchain, so a round
+  there is timed by the frame's own record alone.
 
-**Drawn in UNORM, the overlay a shade off.** The textures are
-`B8G8R8A8_UNORM` and imported as that format, and the window's format is
-that (`surfaceless_format()`): `srgb_surface` is false, the palette passes
-through unlinearised, text coverage is encoded, and blending is in encoded
-values -- *Colour*'s fallback, where Direct3D 12 on the same buffers draws
-through `_SRGB` views and blends in linear. It stays so because only the
-UNORM import is measured: the probe above, and `vk_dxgi_shares()`, ask
-whether a Direct3D 11 texture imports as `B8G8R8A8_UNORM`. Either way to
-`_SRGB` wants the same probe on the four laptop GPUs first -- textures made
-`B8G8R8A8_UNORM_SRGB` and imported as `B8G8R8A8_SRGB`, as Direct3D 12's
-images through Direct3D 11 are made `_SRGB` and copied into the UNORM back
-buffer unconverted (`present_d3d11.c`); or the UNORM import made
-`MUTABLE_FORMAT` with an `_SRGB` view, which an imported image may refuse
--- and the share test then asks for the format drawn, or a device passes
-it and fails at the first import.
+**Two frames queued while a window is sized.** A window being sized has
+buffers larger than it, which DWM composes, and a composed frame on
+aspire's WDDM 2.1 display holds its buffer and the frame-latency object a
+refresh longer than on schenker's. Direct3D 12 queues two while the window
+is sized and one at rest (`app_buffer_at_rest()`): one queued, a drag drew
+47 fps on the 960M, and two hold 60; back to one at rest leaves nothing
+queued (20.1 ms from latch to screen after five seconds at two, as
+without). Not the latency wait skipped while sizing, which held 60 too:
+the late latch learns from that wait, and taught by frames that skipped it
+it held nothing after -- 32 ms at rest against 19.8.
 
-**Where it is chosen.** After the device is made and before anything is
-built for the window (`vk_dxgi_choose()`): wherever the device can share
-images with Direct3D 11, which is all four laptop GPUs and not the
-guests' lavapipe. Never under wine (`vk_dxgi_shares()`): winevulkan
-offers every extension it takes, and wine's DXGI then has no adapter by
-the device's LUID and no shared handle -- the program did not start --
-or, with DXVK's `dxgi.dll` beside vkd3d-proton, aborts in
-`D3D11CreateDevice` on `DXGID3D10CreateDevice`. It was chosen where a
-timed rebuild took over 5 ms, which kept the NVIDIA GPUs on their own
-swapchains (1.5 and 3.5 ms),
-and those are the slower way to the screen: PresentMon (2026-10-30, 60
-Hz, vsync on, the window at rest) put the 960M's own composed by DWM, 73
-ms from latch to screen, and the 1050 Ti's 36, where through DXGI each is
-flipped onto a plane at 20; and flat out the 960M's own made 774 fps
-against 871. What the default gives up is a Vulkan present a tool can
-hook -- a capture or an overlay sees a Direct3D 11 one -- for which
-`FNL_VK_DXGI=0` decides it for a window, as `1` does the other way. A
-device that can share is listed twice, the second entry "Vulkan via
-D3D11" (`fnl_gpu_via_at()`), and an entry chosen from the GPU box decides
-it for that device. `pace.py` on schenker, frames presented and CPU:
-
-| sizes/s | HD 630, own | HD 630, DXGI | GTX 1050 Ti, own | GTX 1050 Ti, DXGI |
-|---|---|---|---|---|
-| 15 | 45, 37% | 46, 3.6% | 49, 17% | 47, 6.0% |
-| 30 | 44, 67% | 60, 7.0% | 61, 41% | 60, 15% |
-| 60 | 35, 79% | 60, 7.0% | 58, 39% | 60, 17% |
-| 250 | 35, 77% | 60, 9.1% | 62, 44% | 60, 16% |
-| draw | 60, 5.2% | 60, 3.6% | 60, 8.9% | 60, 10% |
-
-The ranking ranks a GPU and leaves the way to the renderer: a device
-listed both ways is one key (`app_gpu_entry_id()`), measured once, on
-the way Vulkan takes by itself (`GpuEntry::way_default`), and that entry
-goes first of the two, where the ranking moves the window. Ranked apart
-(`vulkan-d3d11|...`), each by how fast it draws flat out, where the copy
-costs -- 786 against 1157 fps on the HD 630, 1256 against 2532 on the GTX
-1050 Ti -- the way through DXGI never came first, and a program that
-ranked was moved onto the device's own swapchain: on Intel a drag at 33
-to 44 fps, and everywhere a refresh or three later on screen, which a
-frame's cost does not measure. A rank file's keys of the two ways apart
-are dropped as it is read. The rounds pass on both of schenker's
-devices, with captures, 96 checks each.
-
-**Three buffers, and two frames queued while a window is sized.** A
-window being sized has buffers larger than it, which DWM composes, and on
-aspire's display, which a WDDM 2.1 driver drives, a composed frame keeps
-its buffer and the frame-latency object a refresh longer than on
-schenker's. Vulkan through DXGI had two buffers: one DWM held and one the
-copy waited for, and the frame handed over waited on that copy -- two
-refreshes a frame, 30 fps through a drag on both of aspire's GPUs, its
-latency wait 30 ms where schenker's was 2. Three hold 60 (`DXGI_BUFFERS`),
-and flat out draw 715 and 1378 fps on the HD 530 and the 960M against 459
-and 871. Direct3D 12 has three already, and with one frame queued drew 47
-on the 960M and 42 on the HD 530 through Direct3D 11; it queues two while
-the window is sized (`app_buffer_at_rest()`) and one at rest, and holds
-60. Not the latency wait skipped while sizing, which held 60 too: the
-late latch learns from that wait, and taught by frames that skipped it
-it held nothing after -- 32 ms from latch to screen at rest against 19.8.
-Two queued and back to one leaves nothing behind (20.1 ms). `pace.py`
-(2026-10-31), sizes 30 to 250 a second, and from latch to screen at rest:
-
-| | Vulkan, sized | Direct3D 12, sized | latch to screen |
-|---|---|---|---|
-| aspire HD 530 | 60 fps (30 before) | 60 (42) | 20.3 / 20.3 ms |
-| aspire GTX 960M | 60 (30) | 55-60 (47) | 20.2 / 19.9 ms |
-| schenker HD 630 | 60 | 60 | 20.1 / 20.2 ms |
-| schenker GTX 1050 Ti | 60 | 60 | 20.1 / 19.8 ms |
-
-The corner dragged by the harness, `border`: aspire 60, 60, 58 and 58
-where it was 30, 30, 50 and 44. Which of the two paces better is then a
-question of CPU, not of frames: Direct3D 12 sizes at 3 to 14% of a core,
-Vulkan through DXGI at 6 to 21%, the NVIDIA GPUs the most on each.
-
-**Vsync off tears, where the factory offers it.** The swapchain is made
-with `ALLOW_TEARING` and every present carries it, and the frame-latency
-object is not waited on (`vk_dxgi_present()`), as on Direct3D 12. Waited on,
-it is released once a refresh as the display takes a frame and held the
-rate to the display's: aspire, 60 fps through DXGI on both GPUs where the
-960M's own swapchain made 774. Not waited on and not tearing, a present
-queues behind the last, flipped at a refresh as well, and the queue fills:
-60 fps still, and 132 ms from latch to screen on the 960M, the GPU starting
-each frame 100 ms after it was submitted. Tearing, the keyed mutex paces
-the frames: 871 fps on the 960M and 459 on the HD 530, and with vsync on
-nothing changes (20.2 ms from latch to screen on both). A stamp of a frame
-that tore is not a time it was shown (`app_present_number_shown()`).
-
-Flat out against Direct3D 12 (2026-10-31, `1d987ac`, `pace.py --no-vsync`,
-the draw row, each GPU named):
-
-| | Intel's GPU | NVIDIA's GPU |
-|---|---|---|
-| schenker, Direct3D 12 | 2,122 fps at 34.6% | 869 at 49.7% |
-| schenker, Vulkan through DXGI | 865 at 47.1% | 897 at 84.3% |
-| aspire, Direct3D 12 | 3,338 at 66.9% | 1,254 at 65.9% |
-| aspire, Vulkan through DXGI | 1,121 at 71.6% | 1,343 at 117.9% |
-
-Direct3D 12 on the GPU that drives the panel is the fastest by two and a
-half to three times, its frames crossing nothing; on the NVIDIA GPU the two
-are within 7%. On Windows itself Direct3D 12 costs less CPU a frame than
-Vulkan on every GPU -- 0.16 to 0.20 ms against 0.54 to 0.64 on Intel, 0.53
-to 0.57 against 0.88 to 0.94 on NVIDIA -- where under wine on this desktop
-it cost more (5,854 fps at 200% against Vulkan's 7,168 at 111% on X11):
-vkd3d-proton's and DXVK's threads, not the API's.
+**A rank file from before the removal.** Its keys of the two ways apart
+(`vulkan-D3D11|...`) are dropped as it is read (`src/core/rank.c`), so a
+cache written while both existed ranks the device once.
 
 ### macOS: Cocoa, and Metal beside Vulkan
 
@@ -12032,11 +11895,9 @@ time, so the sixth reaches the scaled MLAA image.
 | a half-built retired entry | `FNL_FAULT=framebuffers@2`, and a resize | four frames later `free_all_retired()` tears the entry down and the loop carries on |
 | an offscreen target the device refuses | `FNL_FAULT=scene-target`, `scene-ms` or `scene-mlaa`, under `fenestal-dev lifecycle 6` | the first drops the whole target; the second costs FSAA alone and the third MLAA alone. One line through the log sink, once per target |
 | the renderer says the window is not shown | `FNL_FAULT=occluded`, any Debug tree, under `fenestal-dev pace 0 6 --settle 1 --draw --no-vsync` | after the first frame nothing is drawn and the loop parks in `FRAME_WAIT_S` turns: 0.08 s of CPU in 7 s against 7.3 without, on this desktop's X11. Run |
-| Direct3D 12 failed on a window with its swapchain on it | `FNL_FAULT=d3d12-after-swapchain@1`, a Debug `win64` tree, no renderer named and Direct3D 12 first | `renderer: Vulkan; passed over Direct3D 12: FNL_FAULT: after the swapchain`, and Vulkan's frames (through DXGI) on the same window. Seen on aspire's HD 530 and GTX 960M (2026-10-31, `FNL_GPU_RANK=off`); a later move to the 960M's Direct3D 12 lands on that window too, and back to Vulkan, no sample black |
+| Direct3D 12 failed on a window with its swapchain on it | `FNL_FAULT=d3d12-after-swapchain@1`, a Debug `win64` tree, no renderer named and Direct3D 12 first | `renderer: Vulkan; passed over Direct3D 12: FNL_FAULT: after the swapchain`, and Vulkan's frames on the same window. Seen on aspire's HD 530 and GTX 960M (2026-10-31, `FNL_GPU_RANK=off`); a later move to the 960M's Direct3D 12 lands on that window too, and back to Vulkan, no sample black |
 | Metal failed on a window with its layer given the device | `FNL_FAULT=metal-after-layer@1`, the `macos gc` tree, no renderer named | `renderer: Vulkan; passed over Metal: FNL_FAULT: after the layer`, MoltenVK drawing the same NSWindow (schenker, 2026-11-01) |
 | a DXGI that will not present unscaled (Direct3D 12) | `FNL_FAULT=d3d12-no-scaling-none`, in a Debug `win64` tree | `the swapchain would not leave its frames unscaled (0x80070057); they are stretched while the window resizes`, once a device; the window draws as before. Run 2026-11-03: `win64-d3d12` under wine, `gc`, the line once and the round's 93 checks otherwise clean |
-| a window DWM composes (Direct3D 12) | `FNL_FAULT=d3d12-composed`, a Debug `win64` tree on Windows, vsync on, the window at rest for 60 presents | `DWM composes this window's frames; they go through a Direct3D 11 swapchain instead`, then, measured there, `DWM composes the Direct3D 11 swapchain's frames too; back to this device's own`; frames continue on the device's own swapchain |
-| the Direct3D 11 swapchain refused (Direct3D 12) | `FNL_FAULT=d3d12-composed,d3d11-present-refused`, as above | `the D3D11 present (forced)`, then `the Direct3D 11 swapchain could not be made; back to this device's own`, and the window on the device's own swapchain, measured no more. Not reached in a guest: the measure skips a software device, and the guests draw on WARP. Run 2026-11-03: schenker and aspire, both GPUs each, `gc`, the lines once a device and the rounds otherwise clean |
 | the wheel by its message alone under wine (Win32) | `FNL_FAULT=win32-no-raw-wheel`, a Debug `win64-*` tree under wine | `raw mouse input unavailable; under wine a wheel step can be lost`, once; the wheel read from `WM_MOUSEWHEEL` as on Windows |
 | input stamped by the tick alone on Windows (Win32) | `FNL_FAULT=win32-no-raw-thread`, a Debug `win64` tree on Windows, with `--frame-times` | `no raw input thread (FNL_FAULT); input latency is read in the tick's steps`, once; no `raw input:` tally at close, a key's `input` figure 0 or about 16 ms over one, and a capture registered on the window as before. Run 2026-11-03: `win64-vulkan-vm` on win10 and win11, `gc`, the line once and 91 checks otherwise clean each |
 | no input method composition reported (Win32) | `FNL_FAULT=win32-no-imm32`, a Debug `win64` tree, a dead key typed under wine on X11 | `no input method composition (FNL_FAULT): the system shows it in a window of its own`, once; the accent shown in wine's own box at the window's bottom-left and no `FNL_EVENT_COMPOSE`, the letter after it typed accented as before. Run 2026-11-03: `win64-vulkan` under wine, `gc`, the line once and the round's typing, dead keys included, clean |

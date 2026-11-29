@@ -1186,29 +1186,15 @@ const char *fnl_gpu_name_at(const FnlApp *app, int i)
 
 const char *fnl_gpu_via_at(const FnlApp *app, int i)
 {
-	static FNL_THREAD_LOCAL char snap[GPU_VIA_MAX];
-	App *a = (App *)app;
-	snap[0] = '\0';
-	if (!a || i < 0)
-		return snap;
-	fnl_mutex_lock(&a->lock);
-	if (i < a->gpu_list_n)
-		memcpy(snap, a->gpu_list[i].via, sizeof snap);
-	fnl_mutex_unlock(&a->lock);
-	return snap;
+	(void)app;
+	(void)i;
+	return "";
 }
 
 const char *fnl_renderer_via(const FnlApp *app)
 {
-	static FNL_THREAD_LOCAL char snap[GPU_VIA_MAX];
-	App *a = (App *)app;
-	snap[0] = '\0';
-	if (!a)
-		return snap;
-	fnl_mutex_lock(&a->lock);
-	memcpy(snap, a->gpu_via, sizeof snap);
-	fnl_mutex_unlock(&a->lock);
-	return snap;
+	(void)app;
+	return "";
 }
 
 FnlGpuKind fnl_gpu_kind_at(const FnlApp *app, int i)

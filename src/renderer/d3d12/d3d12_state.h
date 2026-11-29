@@ -127,8 +127,7 @@ struct RendererState {
 	DXGI_FORMAT back_format, color_format;
 	/* The output presents linear light above SDR white: the space was asked
 	 * for, the display is in an advanced colour mode, and the swapchain
-	 * takes scRGB. False through the Direct3D 11 swapchain, whose shared
-	 * textures are 8-bit. */
+	 * takes scRGB. */
 	bool hdr;
 	/* The value that is SDR white in the scRGB target's unit (sdr white
 	 * nits / 80), and the output's peak as a multiple of SDR white -- what
@@ -184,19 +183,6 @@ struct RendererState {
 	 * ahead by; taken back without blocking at the next wait. */
 	int frame_owed;
 	UINT sc_flags;
-	/* The swapchain made from a Direct3D 11 device, the back buffers
-	 * shared with it (present_d3d11.c); NULL for this device's own.
-	 * `via11_on` is which the next swapchain is made from; the window is
-	 * measured at rest (frame.c, via11_measure()) until `via11_settled`,
-	 * a frame late on `late` of `seen` presents, and `via11_switch` asks
-	 * the next frame to make the swapchain again the other way. A
-	 * device's own, for each device made (create_device_objects()), and
-	 * measured again at each size (App::size_at, as `via11_at` was when
-	 * it settled) unless FNL_D3D12_DXGI11 decided it (`via11_forced`). */
-	struct D3dVia11 *via11;
-	bool via11_on, via11_settled, via11_switch, via11_forced;
-	int via11_seen, via11_late;
-	double via11_at;
 	ID3D12Resource *back[D3D_BUFFERS];
 	/* The buffers' size: App::extent, or larger, the window showing their
 	 * corner (d3d_window_images()). */

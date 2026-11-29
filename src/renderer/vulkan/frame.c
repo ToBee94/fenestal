@@ -393,9 +393,9 @@ static void record_encode_pass(App *a, VkCommandBuffer cb, uint32_t img)
  * layout the pass left it in and back to it, so the present that follows
  * finds the image as it would without this; then the buffer made visible
  * to the host that reads it after the fence. Where the window is the
- * renderer's own images, and not Direct3D 11's too, the pass leaves them in
- * the copy's layout already (vk_window_layout()), and the two barriers
- * order the copy and change no layout. Legal because the image is this
+ * renderer's own images, the pass leaves them in the copy's layout already
+ * (vk_window_layout()), and the two barriers order the copy and change no
+ * layout. Legal because the image is this
  * frame's, acquired and not yet presented: a presented image is the
  * presentation engine's until it is acquired again, which is why the
  * snapshot is taken here and not at the teardown. */
@@ -1126,8 +1126,7 @@ static void frame_present(App *a, uint32_t frame, uint32_t img,
 				VK(a)->timing_why);
 		VK(a)->timing_said = true;
 	}
-	if (VK(a)->timing_on && a->counting && !VK(a)->surfaceless &&
-		!VK(a)->dxgi) {
+	if (VK(a)->timing_on && a->counting && !VK(a)->surfaceless) {
 		timing_take(a);
 		if (VK(a)->timing_owed < TIMING_QUEUE - 1) {
 			pi.pNext = &pid2;
@@ -1144,8 +1143,7 @@ static void frame_present(App *a, uint32_t frame, uint32_t img,
 		.pTimes = &gt,
 	};
 	bool google = false;
-	if (VK(a)->google_timing && a->counting && !VK(a)->surfaceless &&
-		!VK(a)->dxgi) {
+	if (VK(a)->google_timing && a->counting && !VK(a)->surfaceless) {
 		google_take(a);
 		gti.pNext = pi.pNext;
 		pi.pNext = &gti;
@@ -1168,9 +1166,7 @@ static void frame_present(App *a, uint32_t frame, uint32_t img,
 
 	/* Nothing to present where the window is the renderer's own images: the
 	 * readback below is the present (RendererState::surfaceless). */
-	VkResult pr = VK(a)->dxgi ? VK(a)->bridge->present_own(a, img)
-				: VK(a)->surfaceless ? VK_SUCCESS
-									 : vk_queue_present(a, &pi);
+	VkResult pr = VK(a)->surfaceless ? VK_SUCCESS : vk_queue_present(a, &pi);
 	a->present_calls++;
 	if (VK(a)->present_copy && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR))
 		present_copied(a, frame, img);
@@ -1427,7 +1423,6 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	const uint32_t sems = VK(a)->surfaceless ? 0u : 1u;
 	VkSubmitInfo si = {
 		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-		.pNext = VK(a)->dxgi ? VK(a)->bridge->submit_chain(a, img) : NULL,
 		.waitSemaphoreCount = sems,
 		.pWaitSemaphores = &VK(a)->img_available[frame],
 		.pWaitDstStageMask = &wait_stage,

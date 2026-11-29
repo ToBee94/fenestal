@@ -35,7 +35,7 @@ extern "C" {
  *
  *   api_version    the Vulkan version to ask for, as VK_MAKE_API_VERSION
  *                  builds it. 0 is the highest the loader offers, up to
- *                  1.3. A version the loader or the physical device lacks
+ *                  1.4. A version the loader or the physical device lacks
  *                  is FNL_ERR_UNSUPPORTED rather than a lower one.
  *   *_extensions   names added to the library's own, at most
  *                  FNL_VULKAN_SETUP_EXTENSIONS_MAX of each. One the loader
@@ -46,7 +46,7 @@ extern "C" {
  *                  VkValidationFeaturesEXT.
  *   features       core features to enable, beside the library's own. One
  *                  the device lacks fails with its name.
- *   feature_chain  feature structures of the 1.1 to 1.3 promotions and the
+ *   feature_chain  feature structures of the 1.1 to 1.4 promotions and the
  *                  extensions, for VkDeviceCreateInfo::pNext -- timeline
  *                  semaphores, dynamic rendering, buffer device address.
  *                  Not a VkPhysicalDeviceFeatures2, which a device made with
@@ -102,7 +102,7 @@ typedef struct {
 	/* The Vulkan version the device was made for: the lesser of the
 	 * instance's and the physical device's, as VK_MAKE_API_VERSION builds
 	 * it. What the core entry points and features of that version -- the
-	 * 1.1 to 1.3 promotions -- are to be asked for against. */
+	 * 1.1 to 1.4 promotions -- are to be asked for against. */
 	uint32_t         api_version;
 } FnlVulkanGpu;
 

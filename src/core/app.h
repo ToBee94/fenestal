@@ -494,24 +494,10 @@ void app_ident_copy(char dst[APP_IDENT_MAX], const char *utf8,
  * "nvidia", with its terminator; and a PCI address, "0000:01:00.0". */
 #define GPU_DRIVER_NAME_MAX 16
 #define GPU_PCI_MAX 16
-/* What an entry's frames reach the window through where that is another
- * graphics API's swapchain, "D3D11", with its terminator. */
-#define GPU_VIA_MAX 8
 typedef struct {
 	char name[GPU_NAME_MAX];
 	FnlGpuKind kind;
 	FnlRenderer renderer;
-	/* What the frames reach the window through where that is not the
-	 * renderer's own swapchain: "D3D11" for Vulkan's through a DXGI one
-	 * (src/renderer/vulkan/present_dxgi.c), "" otherwise. A renderer lists
-	 * such an entry beside the plain one for the same GPU, so the two can
-	 * be chosen apart (fnl_gpu_via_at()); they are ranked as one. */
-	char via[GPU_VIA_MAX];
-	/* Of a GPU listed both ways, whether this is the one its renderer
-	 * takes by itself: what the ranking measures and moves to, since how
-	 * the frames reach the window is the renderer's to choose and not a
-	 * frame's cost to say (src/core/rank.c). False for a GPU listed once. */
-	bool way_default;
 	/* 0 for a GPU. Otherwise the entry is a move of a GPU to another
 	 * kernel driver (FNL_GPU_DRIVER), drawn on after it with `renderer`,
 	 * and this is its place in App::gpu_drivers plus one:
@@ -2444,10 +2430,6 @@ struct FnlApp {
 	 * App::lock, never a pointer into this buffer: a longer name written
 	 * over a shorter one is unterminated for an interval. */
 	char gpu_name[GPU_NAME_MAX];
-	/* What the frames go through, as GpuEntry::via says it for the entry in
-	 * use; written by the renderer once it has chosen, under App::lock for
-	 * fnl_renderer_via(), which copies it out as fnl_gpu_name() does. */
-	char gpu_via[GPU_VIA_MAX];
 	/* The GPUs the renderer found when it last picked one, how many, and the
 	 * one in use, -1 before there is any (app_gpu_list_publish()). All
 	 * written by the renderer's pick, on the thread that builds the device.
@@ -2549,12 +2531,6 @@ struct FnlApp {
 	 * keeps `cap_at`, when the last such frame was let go (frame_cap_wait()). */
 	double fps_cap_period;
 	double cap_at;
-	/* Whether the present goes through Direct3D 11's swapchain -- the
-	 * Vulkan renderer's way on Win32 -- kept here because
-	 * fnl_present_mode() is [any] and its seam entry may not read
-	 * App::renderer_state (renderer.h). The renderer sets it as it decides
-	 * how the frames go. */
-	FnlAtomicBool present_dxgi;
 	/* fnl_set_cost_sampling()'s: a window at rest draws a frame every
 	 * COST_WINDOW, to keep the cost figures measured. */
 	FnlAtomicBool cost_sampling;

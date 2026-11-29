@@ -72,8 +72,6 @@ static const char *const SITES[] = {
 	"win32-no-raw-wheel",   /* raw_wheel_open: the wheel by message alone */
 	"win32-no-raw-thread",  /* win32_open: input stamped by the tick alone */
 	"win32-no-imm32",       /* imm_load: the system shows the composition */
-	"d3d12-composed",       /* via11_measure: DWM composes the window */
-	"d3d11-present-refused", /* d3d_via11_open: this device's own again */
 	"d3d12-after-swapchain", /* create_device_objects: fails after it */
 	"metal-after-layer",    /* create_device_objects: fails after it */
 };

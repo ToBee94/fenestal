@@ -17,17 +17,15 @@
 
 #include <vulkan/vulkan_win32.h>
 
-/* The surface's, required; and the one that tells a device's LUID and what
- * it imports, asked for where offered (present_dxgi.c). */
+/* The surface's, required. */
 static const char *const *instance_extensions(uint32_t *count,
 											  uint32_t *required)
 {
 	static const char *const EXTS[] = {
 		VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
-		"VK_KHR_external_memory_capabilities",
 	};
 	*required = 1;
-	*count = 2;
+	*count = 1;
 	return EXTS;
 }
 
@@ -69,11 +67,4 @@ const VkBridge vk_bridge_win32 = {
 	.instance_extensions = instance_extensions,
 	.create_surface      = create_surface,
 	.presents            = presents,
-	.own_images          = vk_dxgi_own_images,
-	.submit_chain        = vk_dxgi_submit_chain,
-	.present_own         = vk_dxgi_present,
-	.own_end             = vk_dxgi_end,
-	.device_extensions   = vk_dxgi_device_extensions,
-	.choose_present      = vk_dxgi_choose,
-	.shares              = vk_dxgi_shares,
 };

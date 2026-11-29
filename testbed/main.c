@@ -968,8 +968,7 @@ static void name_window(FnlApp *app)
 		snprintf(where, sizeof where, "Win32, %s", host[0] ? host : "native");
 	else
 		snprintf(where, sizeof where, "%s", fnl_backend_name(app));
-	/* The renderer and, where its frames go through another API's
-	 * swapchain, which: "Vulkan via D3D11". */
+	/* The renderer, by the label the status line uses too. */
 	char how[64];
 	testbed_renderer_label(app, how, sizeof how);
 	char title[192];

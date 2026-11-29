@@ -626,116 +626,6 @@ static bool shown_start(App *a)
 	return g->shown_started;
 }
 
-/* ---- the way to the screen ------------------------------------------------
- *
- * How many presents at rest a window is measured over, and how many of
- * them late -- two frames or more between a present and the one on
- * screen, where a flip has one -- say DWM composes it: on the HD 530 a
- * composed window read three or more on 478 presents of 480, and the GTX
- * 960M's flipped one one on 597 of 600 (present_d3d11.c). */
-#define VIA11_MEASURE 60
-#define VIA11_LATE    54
-
-/* After a present that was shown: one more measured, with vsync on, at
- * rest and with buffers the window's size -- a drag's larger ones are
- * composed whichever device presents them -- and never on a software
- * adapter, which has no plane, or under wine, whose statistics are
- * estimated. Composed on this device's own swapchain, the next frame makes
- * one of a Direct3D 11 device; composed on that as well -- another window
- * over it, the taskbar over its edge -- it goes back; flipped, it stays.
- * Either way it is measured again at its next size, which is where the
- * window that was covered is likely clear: settled for good, a window first
- * measured under the taskbar would keep a composed way for its life. Asked
- * as shown_stamp() asks, not while the shown waiter is. */
-static void via11_measure(App *a)
-{
-	struct RendererState *g = D3D(a);
-	/* HDR's swapchain has no 8-bit Direct3D 11 twin to be measured
-	 * against (surface_win32.c's choose). */
-	if (g->hdr)
-		return;
-	if (g->via11_settled && !g->via11_forced && a->size_at != g->via11_at) {
-		g->via11_settled = false;
-		g->via11_seen = g->via11_late = 0;
-	}
-	if (g->via11_settled || g->interval != 1 || g->software ||
-		g->blank_estimated)
-		return;
-	if (!app_buffer_at_rest(a) || a->buffer.w > 0) {
-		g->via11_seen = g->via11_late = 0;
-		return;
-	}
-	bool ask = true;
-	if (g->shown_ready) {
-		fnl_mutex_lock(&g->shown_lock);
-		ask = !g->no_stats && !g->shown_busy;
-		fnl_mutex_unlock(&g->shown_lock);
-	}
-	UINT last = 0;
-	DXGI_FRAME_STATISTICS st;
-	if (!ask ||
-		FAILED(IDXGISwapChain3_GetLastPresentCount(g->swapchain, &last)) ||
-		FAILED(IDXGISwapChain3_GetFrameStatistics(g->swapchain, &st)))
-		return;
-	g->via11_seen++;
-	if (last - st.PresentCount >= 2)
-		g->via11_late++;
-	if (g->via11_seen < VIA11_MEASURE)
-		return;
-	const bool composed =
-		g->via11_late >= VIA11_LATE || FNL_FAULT("d3d12-composed");
-	g->via11_seen = g->via11_late = 0;
-	if (!g->via11_on && composed) {
-		fnl_log(FNL_LOG_INFO, "DWM composes this window's frames; they go "
-				"through a Direct3D 11 swapchain instead");
-		g->via11_on = g->via11_switch = true;
-		return;
-	}
-	if (g->via11_on && composed) {
-		fnl_log(FNL_LOG_INFO, "DWM composes the Direct3D 11 swapchain's "
-				"frames too; back to this device's own");
-		g->via11_on = false;
-		g->via11_switch = true;
-	}
-	g->via11_settled = true;
-	g->via11_at = a->size_at;
-}
-
-/* The swapchain made again from the other device (via11_measure()), at the
- * size it had. One the Direct3D 11 device cannot make is this device's
- * again, and the window is measured no more. False where neither could be
- * made, which raises the loss. */
-static bool via11_remake(App *a)
-{
-	struct RendererState *g = D3D(a);
-	g->via11_switch = false;
-	for (int tries = 0; tries < 2; tries++) {
-		if (!d3d_wait_idle(a))
-			return false;
-		d3d_release_window_images(a);
-		d3d_shown_stop(a);
-		if (g->frame_wait) {
-			CloseHandle(g->frame_wait);
-			g->frame_wait = NULL;
-		}
-		D3D_RELEASE(g->swapchain);
-		if (!g->via11_on)
-			d3d_via11_end(a);
-		if (d3d_bridge_swapchain(a, false) == FNL_OK &&
-			d3d_window_images(a) == FNL_OK)
-			return true;
-		if (!g->via11_on)
-			break;
-		fnl_log(FNL_LOG_WARN, "the Direct3D 11 swapchain could not be "
-				"made; back to this device's own");
-		g->via11_on = false;
-		g->via11_settled = g->via11_forced = true;
-	}
-	if (!d3d_device_lost(a))
-		a->device_lost = true;
-	return false;
-}
-
 /* For fnl_frame_shown(): the number DXGI gave the present just made, as
  * frame `index`, and the number it last showed with the vertical blank's
  * QPC time, which is now_seconds()'s clock. Not asked while the shown
@@ -889,16 +779,14 @@ static bool snapshot_record(App *a, ID3D12Resource *back)
 	g->snap_pitch = pitch;
 	d3d_barrier(a, back, D3D12_RESOURCE_STATE_RENDER_TARGET,
 				D3D12_RESOURCE_STATE_COPY_SOURCE);
-	/* The footprint in the back buffer's own format: the swapchain's, or
-	 * the _SRGB of the images shared with Direct3D 11 (present_d3d11.c).
-	 * The same bytes either way. */
+	/* The footprint in the back buffer's own format. */
 	const D3D12_TEXTURE_COPY_LOCATION dst = {
 		.pResource = g->snap_read,
 		.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
 		.PlacedFootprint = {
 			.Offset = 0,
 			.Footprint = {
-				.Format = g->via11 ? D3D_COLOR_FORMAT : D3D_BACK_FORMAT,
+				.Format = D3D_BACK_FORMAT,
 				.Width = (UINT)a->extent.w,
 				.Height = (UINT)a->extent.h,
 				.Depth = 1,
@@ -963,8 +851,6 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	/* The images destroyed and the uploads made, whose lists the fence says
 	 * are done (d3d_images_retire()). */
 	d3d_images_retire(a, false);
-	if (g->via11_switch && !via11_remake(a))
-		return false;
 	/* The swapchain's throttle, as Vulkan's acquire is: signalled once the
 	 * swapchain will take another frame. Not a device wait, so not in
 	 * device_block; added to the present's, as an acquire's block is.
@@ -998,9 +884,9 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	 * (app_buffer_at_rest()). Its buffers are larger than it then, so DWM
 	 * composes it, and on aspire's WDDM 2.1 display a composed frame holds
 	 * the object a refresh more: one queued, a drag drew 47 fps on the
-	 * 960M and 42 on the HD 530 through Direct3D 11, and two hold 60 on
-	 * both. Back to one at rest leaves nothing queued: 20.1 ms from latch
-	 * to screen after five seconds at two, as without. */
+	 * 960M, and two hold 60 on it. Back to one at rest leaves nothing
+	 * queued: 20.1 ms from latch to screen after five seconds at two, as
+	 * without. */
 	const UINT latency = app_buffer_at_rest(a) ? 1 : 2;
 	if (latency != g->latency &&
 		SUCCEEDED(
@@ -1073,9 +959,7 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 		ID3D12GraphicsCommandList_EndQuery(
 			g->list, g->ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * slot);
 
-	const UINT img =
-		g->via11 ? d3d_via11_next(a)
-		: IDXGISwapChain3_GetCurrentBackBufferIndex(g->swapchain);
+	const UINT img = IDXGISwapChain3_GetCurrentBackBufferIndex(g->swapchain);
 	ID3D12Resource *back = g->back[img];
 	d3d_barrier(a, back, D3D12_RESOURCE_STATE_PRESENT,
 				D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1103,15 +987,10 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 		a->fc_record = now_seconds() - t_rec;
 	/* Submitted either way: the list holds the barriers that put the back
 	 * buffer back, and the slot is fenced as a finished frame's is. */
-	if (g->via11)
-		d3d_via11_wait(a, img);
 	if (!submit(a, slot) || !drawn) {
 		d3d_drain_messages(a);
 		return false;
 	}
-	if (g->via11 && !d3d_via11_copy(a, img))
-		fnl_log(FNL_LOG_WARN, "the frame was not copied into the "
-				"Direct3D 11 swapchain");
 	g->ts_unread[slot] = g->ts_heap != NULL;
 	if (g->ts_unread[slot])
 		g->ts_index[slot] = app_gpu_timed(a);
@@ -1154,7 +1033,6 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	if (shown) {
 		if (a->counting)
 			shown_stamp(a, a->presents, t_present);
-		via11_measure(a);
 		a->presents++;
 		g->frame_waited = false;
 		/* Released with no wait to match it. Bounded: with vsync off this

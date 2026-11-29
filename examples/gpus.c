@@ -15,9 +15,8 @@
  * another renderer changes; this one draws the overlay alone and has
  * nothing to do.
  *
- * A GPU can be listed twice by one renderer, the second time drawn the
- * same way and presented another: Vulkan on Windows through a Direct3D 11
- * swapchain, fnl_gpu_via_at()'s "D3D11".
+ * fnl_gpu_via_at() and fnl_renderer_via() name the way a renderer presents
+ * through another API's swapchain; no renderer does, so they are "".
  *
  * Shows: fnl_gpu_count fnl_gpu_current fnl_gpu_name_at fnl_gpu_kind_at
  *        fnl_gpu_renderer_at fnl_gpu_via_at fnl_renderer_via

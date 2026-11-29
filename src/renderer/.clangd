@@ -28,7 +28,7 @@ CompileFlags:
 # is added for the Windows block.
 ---
 If:
-  PathMatch: (present_dxgi|surface_win32)\.c
+  PathMatch: surface_win32\.c
 CompileFlags:
   Add:
     - --target=x86_64-pc-windows-gnu

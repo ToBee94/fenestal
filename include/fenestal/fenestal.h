@@ -1386,11 +1386,9 @@ FNL_API FnlGpuKind fnl_gpu_kind_at(const FnlApp *app, int i);  /* [any] */
  * end. Since 0.9. */
 FNL_API FnlRenderer fnl_gpu_renderer_at(const FnlApp *app, int i); /* [any] */
 /* What entry `i`'s frames reach the window through where that is another
- * graphics API's swapchain, and "" where it is the renderer's own or past
- * the end: "D3D11" for Vulkan on Windows presenting through a DXGI
- * swapchain, which a GPU that can share images with Direct3D 11 lists
- * beside its plain Vulkan entry. A per-thread snapshot on fnl_gpu_name()'s
- * terms. Since 0.9. */
+ * graphics API's swapchain. Since 1.0 no renderer presents another way, so
+ * this is "" for every entry and past the end; it is kept for the 1.x ABI.
+ * Since 0.9. */
 FNL_API const char *fnl_gpu_via_at(const FnlApp *app, int i); /* [any] */
 /* Draw on entry `i` from the next frame on, through the dissolve
  * fnl_set_transition_ms() sets across a move. */
@@ -2135,9 +2133,9 @@ FNL_API int fnl_frame_samples(FnlApp *app, FnlFrameSample *out, int max,
  * copy path's, and for Vulkan's own display path, whose flips
  * the driver makes, where the driver says when (VK_EXT_present_timing).
  * Wayland by wp_presentation, X11 by the Present extension, Win32 by
- * DXGI's frame statistics -- the last frame shown when the next is
- * presented, so at a rate past the display's not every frame -- and macOS
- * by each drawable's presented time, Metal's own or MoltenVK's
+ * DXGI's frame statistics, Direct3D 12's -- the last frame shown when the
+ * next is presented, so at a rate past the display's not every frame --
+ * and macOS by each drawable's presented time, Metal's own or MoltenVK's
  * (VK_GOOGLE_display_timing). `vblank` is a flip at the vertical blank,
  * where false is one that tore. */
 typedef struct {
@@ -2372,11 +2370,8 @@ FNL_API FnlBackend fnl_backend(const FnlApp *app); /* [any] */
 FNL_API const char *fnl_window_host(const FnlApp *app);   /* [any] */
 FNL_API const char *fnl_renderer_name(const FnlApp *app); /* [any] */
 /* What the renderer's frames reach the window through, as fnl_gpu_via_at()
- * says it for the entry in use: "D3D11" where Vulkan presents through a
- * DXGI swapchain on Windows -- chosen from the GPU list, or by itself where
- * a swapchain of Vulkan's own is slow to resize -- and "" everywhere else.
- * For showing beside fnl_renderer_name(). A per-thread snapshot on
- * fnl_gpu_name()'s terms. Since 0.9. */
+ * says it for the entry in use. Since 1.0 no renderer presents another
+ * way, so this is always ""; it is kept for the 1.x ABI. Since 0.9. */
 FNL_API const char *fnl_renderer_via(const FnlApp *app); /* [any] */
 /* The output the window is on, in logical points -- what a size-picker has to
  * filter against, since a window larger than its monitor is one the compositor

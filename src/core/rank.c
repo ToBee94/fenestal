@@ -693,12 +693,6 @@ void app_rank_start(App *a)
 
 /* ---- the order ---------------------------------------------------------- */
 
-/* A GPU listed both ways (GpuEntry::via) is one key: the ranking orders
- * GPUs and renderers, and leaves the way to the renderer. Ranked apart,
- * the way through DXGI lost every time to the copy it costs, and a program
- * that ranked was moved onto the GPU's own swapchain, which a frame's cost
- * does not show is a refresh or three later on screen and, on Intel, 33 to
- * 44 fps through a drag (DESIGN *Vulkan through DXGI*). */
 void app_gpu_entry_id(const App *a, const GpuEntry *e, char *out, size_t size)
 {
 	char cut[GPU_NAME_MAX];
@@ -730,12 +724,7 @@ static bool rank_after(const GpuEntry *before, const GpuEntry *e)
 {
 	if (before->direct != e->direct)
 		return !before->direct;
-	if (before->fps != e->fps)
-		return before->fps < e->fps;
-	/* A GPU listed both ways: its renderer's own way goes first, since how
-	 * the frames reach the window is the renderer's to choose. */
-	return e->way_default && before->renderer == e->renderer &&
-		   strcmp(before->name, e->name) == 0;
+	return before->fps < e->fps;
 }
 
 void app_rank_sort(const App *a, GpuEntry *list, int n)
@@ -753,9 +742,8 @@ void app_rank_sort(const App *a, GpuEntry *list, int n)
 	if (a->rank_n == 0)
 		return;
 	/* Insertion, stable: the unmeasured keep the list's own order after
-	 * the measured, and so does a tie -- but for a GPU listed both ways,
-	 * one figure, whose renderer's own way goes first: where the ranking
-	 * moves the window (app_rank_tick()). */
+	 * the measured, and so does a tie: where the ranking moves the window
+	 * (app_rank_tick()). */
 	for (int i = 1; i < n; i++) {
 		const GpuEntry e = list[i];
 		int j            = i;
@@ -790,9 +778,7 @@ static bool settled(App *a)
 	return idle;
 }
 
-/* The list's entry keyed `id` -- of a GPU listed both ways, the way its
- * renderer takes by itself (GpuEntry::way_default) -- and the one in use;
- * -1 for none. */
+/* The list's entry keyed `id`, and the one in use; -1 for none. */
 static int entry_of(App *a, const char *id, int *cur)
 {
 	int found = -1;
@@ -800,8 +786,10 @@ static int entry_of(App *a, const char *id, int *cur)
 	for (int i = 0; i < a->gpu_list_n; i++) {
 		char k[RANK_ID_MAX];
 		app_gpu_entry_id(a, &a->gpu_list[i], k, sizeof k);
-		if (strcmp(k, id) == 0 && (found < 0 || a->gpu_list[i].way_default))
+		if (strcmp(k, id) == 0) {
 			found = i;
+			break;
+		}
 	}
 	*cur = a->gpu_list_cur;
 	fnl_mutex_unlock(&a->lock);
@@ -903,7 +891,7 @@ static void plan(App *a, const char *display, bool all)
 			app_gpu_entry_id(a, e, id, sizeof id);
 			if (!all && figure(a, display, id) >= 0.0)
 				continue;
-			/* A GPU listed both ways is one key, measured once. */
+			/* One key a GPU, measured once. */
 			bool planned = false;
 			for (int j = 0; j < n && !planned; j++)
 				planned = strcmp(a->cal.ids[j], id) == 0;

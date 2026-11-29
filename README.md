@@ -291,8 +291,6 @@ options that name one set it.
 | `FNL_GPU_RANK` | the GPU list ranked by measured frame rate (the testbed's `--gpu-rank`) |
 | `FNL_KMS_OUTPUT`, `FNL_KMS_LAYOUT`, `FNL_GPU_DRIVER` | KMS: the output, the keyboard layout, a move between kernel drivers (*On a bare display*) |
 | `FNL_NO_INPUT_METHOD=1` | Wayland: leave the compositor's input method unbound, so the library composes text itself |
-| `FNL_VK_DXGI=1` / `0` | Windows: Vulkan's frames go through a DXGI swapchain, copied by Direct3D 11, or never do; by default they do wherever the GPU can share images with Direct3D 11, and the GPU box lists both ways for such a GPU |
-| `FNL_D3D12_DXGI11=1` / `0` | Windows: Direct3D 12's frames go through a Direct3D 11 swapchain, copied there, or never do; by default they do where DWM is measured composing the window at rest, with vsync on |
 | `FNL_VK_VALIDATION=1` | Khronos' validation layer in the library's Vulkan instance alone, and so in a caller's scene drawn on it, not in vkd3d-proton's; a loader without the layer makes the instance without it and says so |
 | `FNL_FAULT=<name>` | a Debug tree: force the named fallback path (DESIGN *Forcing the paths that never run*) |
 | `FNL_MCP=1` / `<path>` | open an MCP server in the program, on `$XDG_RUNTIME_DIR/fenestal-<pid>.sock` or that path, for an agent to drive the window (*Driving it from an agent*); `0`, `false`, `off` and `no` are off |

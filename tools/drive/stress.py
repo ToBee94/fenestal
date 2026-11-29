@@ -957,9 +957,7 @@ def gpu_rows(b):
         m = re.match(r"GPU (\d+): (.*) \(([^()]*)\)$", ln)
         if not m:
             continue
-        # "Vulkan via D3D11" is a Vulkan row, presented another way
-        # (fnl_gpu_via_at()).
-        last = m.group(3).split(", ")[-1].split(" via ")[0]
+        last = m.group(3).split(", ")[-1]
         got[int(m.group(1))] = (m.group(2), RENDERER_KEYS.get(last, b.RENDERER))
     return got
 
@@ -970,26 +968,11 @@ def gpus_listed(b):
     return {n: v for n, v in gpu_rows(b).items() if ", on " not in v[0]}
 
 
-def gpu_via_rows(b):
-    """The numbers of the GPU box's rows that present another way, `(...,
-    Vulkan via D3D11)` (fnl_gpu_via_at())."""
-    return {
-        int(m.group(1))
-        for m in (
-            re.match(r"GPU (\d+): .* \(([^()]*)\)$", ln)
-            for ln in b.dump(1 << 30)
-        )
-        if m and " via " in m.group(2)
-    }
-
-
 def gpu_in_use(b, listed):
     """The number of the GPU the last pick took, off `GPU in use: <name>`
     -- Direct3D 12 and Metal put the renderer behind the name, so the
     longest listed name it starts with is the one -- among the round's own
-    renderer's, which drew the window when it opened. A device listed
-    twice is told by the way: `(via D3D11)` behind the name is its second
-    row."""
+    renderer's, which drew the window when it opened."""
     said = [
         ln[len("GPU in use: ") :]
         for ln in b.dump(1 << 30)
@@ -1006,9 +989,6 @@ def gpu_in_use(b, listed):
         if rnd == b.RENDERER
         and (said[-1] == name or said[-1].startswith(name + " ("))
     ]
-    via = said[-1].endswith(" (via D3D11)")
-    rows = gpu_via_rows(b)
-    hits = [n for n in hits if (n in rows) == via] or hits
     return max(hits, key=lambda n: len(listed[n][0])) if hits else None
 
 
@@ -3608,21 +3588,6 @@ def expected(line):
         or line.startswith("rebuilt on ")
         # FNL_X11_PRESENT_LOG's diagnostic, which a round asked for.
         or line.startswith("X11 present: ")
-        # Vulkan on Win32 saying its frames go through DXGI
-        # (present_dxgi.c).
-        or line
-        == ("the frames go through a DXGI swapchain, copied by Direct3D 11")
-        # Direct3D 12 on Win32 taking its frames through a Direct3D 11
-        # swapchain where DWM composes its own, and back where that
-        # is composed too (present_d3d11.c).
-        or line
-        in (
-            "the frames go through a Direct3D 11 swapchain, copied there",
-            "DWM composes this window's frames; they go through "
-            "a Direct3D 11 swapchain instead",
-            "DWM composes the Direct3D 11 swapchain's frames "
-            "too; back to this device's own",
-        )
         # The other renderers' GPUs, listed after the first frame.
         or re.match(r"\S.* lists \d+ GPUs? here, in \d+ ms$", line) is not None
         # A GPU whose VRAM its runtime suspend loses (NVK before

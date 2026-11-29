@@ -314,27 +314,11 @@ struct RendererState {
 	 * Set from the names that were enabled, so this file's device code
 	 * does not learn which window server it presents to. */
 	bool                  surface_maint;
-	/* The window's images are shared with Direct3D 11 and presented
-	 * through a DXGI swapchain (present_dxgi.c), whose state is
-	 * `dxgi_state`; `surfaceless` is set with it. `dxgi_exts` is every
-	 * extension that takes enabled on the device. */
-	bool                  dxgi;
-	bool                  dxgi_exts;
-	/* The DXGI present's own state (present_dxgi.c). Its swapchain keeps
-	 * the tearing flag it was made with, and what a present asks follows
-	 * the vsync, so a policy change needs no rebuild
-	 * (vk_present_mode_matches()). */
-	void                 *dxgi_state;
-	/* The GPU list pick_device() drew up, published as it is made and
-	 * again once choose_present has decided how the frames go
-	 * (create_device_objects()): the entry in use is then the plain one or
-	 * the one beside it that goes through DXGI, so that a client sees the
-	 * GPU moved to and the list's current change together and not a second
-	 * apart. `pick_via` is what the entry chosen by index said, 1 through
-	 * DXGI and 0 not, and -1 where nothing was chosen by index, which
-	 * leaves it to choose_present. */
+	/* The GPU list pick_device() drew up, published as it is made
+	 * (create_device_objects()): a client sees the GPU in use and the
+	 * list's current change together. */
 	GpuEntry              pick_list[GPU_LIST_MAX];
-	int                   pick_n, pick_cur, pick_via;
+	int                   pick_n, pick_cur;
 	bool                  pick_publish;
 
 	/* The reaper: a thread that does nothing but vkDestroySwapchainKHR, for

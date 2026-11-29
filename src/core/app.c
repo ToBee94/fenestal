@@ -2818,24 +2818,14 @@ static int gpu_number(const App *a, int k, int i) FNL_REQUIRES(a->lock)
 static void inventory_say(App *a, int k)
 {
 	int number[GPU_LIST_MAX];
-	char via[GPU_LIST_MAX][GPU_VIA_MAX];
 	const int n = a->inv_n;
 	fnl_mutex_lock(&a->lock);
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < n; i++)
 		number[i] = gpu_number(a, k, i);
-		/* Copied from the entry, never from a literal shorter than it. */
-		if (i < a->gpu_part_n[k])
-			memcpy(via[i], a->gpu_part[k][i].via, sizeof via[i]);
-		else
-			via[i][0] = '\0';
-	}
 	const bool spans = a->gpu_spans;
 	fnl_mutex_unlock(&a->lock);
 	for (int i = 0; i < n; i++) {
-		if (via[i][0])
-			fnl_log(FNL_LOG_INFO, "GPU %d: %s (%s, %s via %s)", number[i],
-					a->inv_name[i], a->inv_kind[i], a->renderer->name, via[i]);
-		else if (spans)
+		if (spans)
 			fnl_log(FNL_LOG_INFO, "GPU %d: %s (%s, %s)", number[i],
 					a->inv_name[i], a->inv_kind[i], a->renderer->name);
 		else
@@ -3086,10 +3076,9 @@ void app_gpu_list_say(App *a)
 	memcpy(list, a->gpu_list, (size_t)m * sizeof list[0]);
 	fnl_mutex_unlock(&a->lock);
 	for (int i = 0; i < m; i++)
-		fnl_log(FNL_LOG_INFO, "GPU %d: %s (%s, %s%s%s)", i + 1, list[i].name,
+		fnl_log(FNL_LOG_INFO, "GPU %d: %s (%s, %s)", i + 1, list[i].name,
 				app_gpu_kind_word(list[i].kind),
-				app_renderer_name(list[i].renderer),
-				list[i].via[0] ? " via " : "", list[i].via);
+				app_renderer_name(list[i].renderer));
 }
 
 static void *gpu_lister(void *arg)

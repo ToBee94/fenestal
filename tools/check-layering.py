@@ -103,13 +103,7 @@ ALLOWED = {
 # so it is the window's, as a Wayland surface is, and the bridges take it
 # from there.
 #
-# present_dxgi.c is the Vulkan renderer's way to a DXGI swapchain on Win32,
-# where a swapchain of Vulkan's own is made anew at every size and Intel's
-# driver is slow at it: the frames are drawn into images shared with
-# Direct3D 11 and presented by it, so it names DXGI as a bridge names a
-# window server, and no other file of the renderer does.
 EXCUSED: dict[tuple[str, str], set[str]] = {
-    ('src/renderer/vulkan', 'd3d12'): {'present_dxgi.c'},
     ('src/backend/cocoa', 'metal'): {'cocoa.m'},
 }
 

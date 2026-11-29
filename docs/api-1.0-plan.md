@@ -683,7 +683,7 @@ decisions of section 2, as executed:
 - **D1** the fixtures are removed from the descriptors; `FNL_SCALE120`,
   `FNL_LATE_LATCH_MS` and a number in `FNL_GPU` replace them.
 - **D2** `FnlVulkanSetup`, `FnlVulkanGpu::api_version`, instance at the
-  highest version up to 1.3, `VK_EXT_memory_budget` enabled where offered.
+  highest version up to 1.4, `VK_EXT_memory_budget` enabled where offered.
 - **D3** names kept, convention documented, `FnlMode` anonymous.
 - **D4** in 1.0: identity, `FnlBackend`, the output-list event (KMS
   included), position with `positioned`, the Vulkan setup. Deferred: TODO

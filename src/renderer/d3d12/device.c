@@ -67,7 +67,6 @@ bool d3d_wait_idle(App *a)
 		ID3D12Fence_SetEventOnCompletion(g->fence, v, g->fence_event);
 		WaitForSingleObject(g->fence_event, FENCE_WAIT_MS);
 	}
-	d3d_via11_idle(a);
 	return true;
 }
 
@@ -518,15 +517,9 @@ static FnlResult create_device_objects(App *a)
 
 	make_timestamps(a);
 	FNL_TRY(d3d_make_heaps(a));
-	/* The device's own swapchain first, measured at rest (frame.c), unless
-	 * FNL_D3D12_DXGI11 decides it. Made before the sample count and the
-	 * palette because it resolves the output's colour -- the formats and the
-	 * target's unit both are built for (d3d_bridge_swapchain). */
-	const int forced = d3d_via11_forced();
-	g->via11_on      = forced == 1;
-	g->via11_settled = g->via11_forced = forced >= 0;
-	g->via11_switch                    = false;
-	g->via11_seen = g->via11_late = 0;
+	/* The device's own swapchain first. Made before the sample count and
+	 * the palette because it resolves the output's colour -- the formats
+	 * and the target's unit both are built for (d3d_bridge_swapchain). */
 	FNL_TRY(d3d_bridge_swapchain(a, true));
 	choose_samples(a);
 	/* Linear light in and out, whether the views encode on write (_SRGB over
@@ -567,7 +560,6 @@ static void destroy_device_objects(App *a, bool save_cache)
 	}
 	d3d_shown_stop(a);
 	D3D_RELEASE(g->swapchain);
-	d3d_via11_end(a);
 	D3D_RELEASE(g->rtv_heap);
 	D3D_RELEASE(g->dsv_heap);
 	D3D_RELEASE(g->srv_heap);
