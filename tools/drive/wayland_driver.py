@@ -386,8 +386,7 @@ class Driver:
         self.gain = gain or (lambda: 1.0)
         # A second way to aim, for an environment that has one: called with the
         # window point, it returns where the pointer now is, or None. Tried
-        # first, with the echo behind it -- a wine window's titlebar is
-        # non-client area and echoes no motion.
+        # first, with the echo behind it.
         self.aim = aim
         # Every wait here is "how long may the app take to echo this", and a
         # sanitizer build takes several times as long.
@@ -419,7 +418,7 @@ class Driver:
 
     def _monitor(self, out):
         """The output the echo names, as the caller's monitors() gives it,
-        or None where the names are not this desktop's (wine's DISPLAY1)."""
+        or None where the names are not this desktop's."""
         if not self.monitors:
             return None
         want = out.split()[0]
@@ -554,9 +553,9 @@ class Driver:
         # The step has to be under the window's smaller dimension, in the
         # space the sweep moves in. The echo gives it in the window's own
         # points, which on an environment whose points are not the portal's
-        # (an X window at a scale, wine's DISPLAY1) are larger than the
-        # portal's, so a third of the echo's figure is under the window
-        # there too. 160 is the floor: no window is narrower than that.
+        # (an X window at a scale) are larger than the portal's, so a third
+        # of the echo's figure is under the window there too. 160 is the
+        # floor: no window is narrower than that.
         st = self.s.state() or {}
         area = st.get("area") or (0, 0)
         small = min(area) if area and min(area) > 0 else 0

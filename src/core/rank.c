@@ -411,10 +411,10 @@ static void display_now(App *a, char *out, size_t size)
 	}
 	snprintf(out, size, "%s %dx%d@%u", name, w, h, (mhz + 500) / 1000);
 	/* A rate not said yet -- X11 reads it a pump turn after the window
-	 * opens, after the ranking has picked the GPU, and so does Win32 under
-	 * wine -- is the one kept for this output at this size. Keyed @0, the
-	 * start would be ordered by figures that are not this display's, and
-	 * the rate's arrival would read as a move to another display. */
+	 * opens, after the ranking has picked the GPU -- is the one kept for
+	 * this output at this size. Keyed @0, the start would be ordered by
+	 * figures that are not this display's, and the rate's arrival would
+	 * read as a move to another display. */
 	char pre[RANK_DISPLAY_MAX];
 	snprintf(pre, sizeof pre, "%s %dx%d@", name, w, h);
 	const size_t len = strlen(pre);
@@ -437,8 +437,7 @@ static void display_now(App *a, char *out, size_t size)
 	/* And the other way round: figures kept @0, where the first start on
 	 * this output knew no rate, are this rate's once it is known and none
 	 * are kept for it -- or the output is measured again under a second
-	 * name (wine's DISPLAY1, @0 and @60, 2026-10-31). Kept so in the file
-	 * where the ranking writes one. */
+	 * name. Kept so in the file where the ranking writes one. */
 	/* A display name with no room for its "0" was never kept @0 either:
 	 * the kept names are cut at the same size. */
 	if (len + 2 > RANK_DISPLAY_MAX)

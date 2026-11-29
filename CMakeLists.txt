@@ -2314,8 +2314,8 @@ endif()
 #              the cold open and the warm ones
 #
 # Built with every tree because the measurements that matter are taken
-# under the sanitizers and under wine, the trees a hand-written compile line
-# gets wrong; nothing in the build runs it. A consumer that takes no interop
+# under the sanitizers, the trees a hand-written compile line gets wrong;
+# nothing in the build runs it. A consumer that takes no interop
 # header, so linking it proves the plain-window half of the link line, which
 # the testbed cannot, and lifecycle.c's functions named as the library's
 # internals prove the archive exports only the API.

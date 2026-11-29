@@ -7,11 +7,9 @@
     python3 tools/drive/stress.py wayland-vulkan     # Wayland
     python3 tools/drive/stress.py win64-vulkan-native    # ... on a laptop
     python3 tools/drive/stress.py win64-vulkan-native@schenker:intel
-    python3 tools/drive/stress.py win64-vulkan-wl    # wine, on Wayland
     python3 tools/drive/stress.py x11-vulkan-bare    # X11, no manager
     python3 tools/drive/stress.py wayland-vulkan-bare    # weston, no desktop
     python3 tools/drive/stress.py kms-vulkan-bare    # no window server
-    python3 tools/drive/stress.py win64-vulkan-cage-bare  # wine there, on cage
     python3 tools/drive/stress.py --variant tsan     # under a checker
     python3 tools/drive/stress.py --capture          # opt in to pictures
 
@@ -76,7 +74,7 @@ report -- see testbed.py.
 A desktop, and a one-time portal consent
 (`python3 tools/drive/wayland_driver.py --consent`), which every environment
 needs because the portal is the one way in. Beyond that wayland-vulkan wants
-a compositor, x11-vulkan an X server and win64-vulkan wine.
+a compositor and x11-vulkan an X server.
 win64-vulkan-native wants a Windows laptop that ssh reaches, and is a round
 for each FNL_DRIVE_NATIVE lists: see native_driver.py. x11-vulkan-bare wants
 a Linux machine with Xorg and no window manager, and is a round for each
@@ -686,8 +684,7 @@ def drawn_pointer(r, name="the pointer is drawn where it is"):
 def layout_types(r, typed):
     """Every key of LAYOUT_TYPES' table for the layout the window types
     through, under text entry: what the legend says, AltGr and the 102nd
-    key's included, and the dead keys composed by the library's table --
-    where the library composes them (Environment.COMPOSED_ELSEWHERE).
+    key's included, and the dead keys composed by the library's table.
 
     One check for the keys and one for the dead keys, each naming every
     stroke that typed something else. A dead key left held by a failure is
@@ -724,9 +721,6 @@ def layout_types(r, typed):
     ):
         if what == "dead" and not table[what]:
             r.skip(title, "the layout has no dead keys")
-            continue
-        if what == "dead" and b.COMPOSED_ELSEWHERE:
-            r.skip(title, b.COMPOSED_ELSEWHERE)
             continue
         wrong = []
         for strokes, want in table[what]:
@@ -1037,13 +1031,10 @@ def title_names(b, parts):
     return rnd in title and " ".join(gpu.split()) in title
 
 
-def unmovable(b, name, renderer):
-    """Why the round does not move to a GPU it lists, or None: a renderer
-    that will not draw here (Environment.NO_MOVE_TO), or NVIDIA's own
+def unmovable(b, name):
+    """Why the round does not move to a GPU it lists, or None: NVIDIA's own
     driver under ThreadSanitizer, which a round does not start on either
     (_OnBare.start() says why) -- NVK names itself, and is Mesa's."""
-    if renderer in b.NO_MOVE_TO:
-        return b.NO_MOVE_TO[renderer]
     if (
         getattr(b, "variant", "") == "tsan"
         and "NVIDIA" in name
@@ -1097,7 +1088,7 @@ def gpu_moves(r):
         if back and not away:
             r.skip("and back to the GPU it opened on", "no move away was made")
             continue
-        why = unmovable(b, *listed[n])
+        why = unmovable(b, listed[n][0])
         if why:
             r.skip(
                 "the GPU box moves the window to GPU %d, drawn with %s"
@@ -1154,10 +1145,9 @@ def gpu_moves(r):
                 area0,
             ),
         )
-        # Drawn and shown are two things: under wine on a bare Xorg with
-        # no Xcomposite every frame after a move is drawn and the window
-        # keeps the one the move left, which has no black in it. So the
-        # picture is read twice, and a moving scene must have moved.
+        # Drawn and shown are two things: a frame can be drawn and the
+        # window keep the one before it. So the picture is read twice, and
+        # a moving scene must have moved.
         if r.can("read-pixels"):
             first = b.scene_row()
             time.sleep(LIVE_APART)
@@ -1280,7 +1270,7 @@ def gpu_driver_moves(r):
         (
             w
             for w in (
-                row_unmovable(b, "GPU, on " + d, b.RENDERER)
+                row_unmovable(b, "GPU, on " + d)
                 for d in (bound, other)
             )
             if w
@@ -1466,13 +1456,11 @@ def every_pair(nodes):
     return walk
 
 
-def row_unmovable(b, name, renderer):
+def row_unmovable(b, name):
     """unmovable() for a row of gpu_rows(): a move entry by the driver it
     names, which is NVIDIA's own where it says `on nvidia`."""
     if ", on " not in name:
-        return unmovable(b, name, renderer)
-    if renderer in b.NO_MOVE_TO:
-        return b.NO_MOVE_TO[renderer]
+        return unmovable(b, name)
     if getattr(b, "variant", "") == "tsan" and name.endswith(", on nvidia"):
         return "ThreadSanitizer cannot follow NVIDIA's own driver"
     return None
@@ -1509,8 +1497,8 @@ def gpu_every_pair(r):
         return
     out = {
         n: why
-        for n, (name, rnd) in rows.items()
-        if (why := row_unmovable(b, name, rnd))
+        for n, (name, _rnd) in rows.items()
+        if (why := row_unmovable(b, name))
     }
     for n, why in sorted(out.items()):
         r.skip("%s: GPU %d" % (title, n), why)
@@ -1788,39 +1776,33 @@ def sizes_after_move(r, area):
             "%s -> %s" % (area, st["area"]),
         )
     if r.can("edge-resize"):
-        regrow = getattr(b, "REGROW_UNHELD", "")
-        if regrow and len(b.monitors()) > 1:
-            r.skip("after the move, the bottom-right edge resizes", regrow)
-            if r.can("read-pixels"):
-                r.skip("and the frame fills the window", regrow)
-        else:
-            gx, gy = room_to_grow(r, 120, 80)
-            w, h = area[0], area[1] + BAR_H
-            m = b.mark()
-            b.drag(w - 2, h - 2, w - 2 + gx, h - 2 + gy, steps=12)
-            b.settle("resize", m, 1.5)
-            b.quiet(PAUSE)
-            grown = b.refresh()["area"]
-            # Grown both ways, by however much the screen had room for.
-            check(
-                "after the move, the bottom-right edge resizes",
-                grown[0] > area[0] and grown[1] > area[1],
-                "%dx%d -> %dx%d" % (area + grown),
-            )
-            if r.can("read-pixels"):
-                black = b.content_black_pct()
-                if black is None:
-                    r.skip(
-                        "and the frame fills the window",
-                        "no picture of the window",
-                    )
-                else:
-                    check(
-                        "and the frame fills the window",
-                        black < 40.0,
-                        "%.0f%% black" % black,
-                    )
-            area = grown
+        gx, gy = room_to_grow(r, 120, 80)
+        w, h = area[0], area[1] + BAR_H
+        m = b.mark()
+        b.drag(w - 2, h - 2, w - 2 + gx, h - 2 + gy, steps=12)
+        b.settle("resize", m, 1.5)
+        b.quiet(PAUSE)
+        grown = b.refresh()["area"]
+        # Grown both ways, by however much the screen had room for.
+        check(
+            "after the move, the bottom-right edge resizes",
+            grown[0] > area[0] and grown[1] > area[1],
+            "%dx%d -> %dx%d" % (area + grown),
+        )
+        if r.can("read-pixels"):
+            black = b.content_black_pct()
+            if black is None:
+                r.skip(
+                    "and the frame fills the window",
+                    "no picture of the window",
+                )
+            else:
+                check(
+                    "and the frame fills the window",
+                    black < 40.0,
+                    "%.0f%% black" % black,
+                )
+        area = grown
     return area
 
 
@@ -2064,27 +2046,20 @@ def maximize_and_restore(r, st, area0, base, mon, f11):
         )
     r.shot("maximized")
 
-    if b.MAXIMIZED_LOST_IN_FULLSCREEN:
-        for name in (
-            "fullscreen from maximized goes fullscreen",
-            "leaving fullscreen returns to maximized",
-        ):
-            r.skip(name, b.MAXIMIZED_LOST_IN_FULLSCREEN)
-    else:
-        r.transition(f11)
-        st = b.refresh()
-        check(
-            "fullscreen from maximized goes fullscreen",
-            st["fs"] is True,
-            str(st["area"]),
-        )
-        r.transition(f11)
-        st = b.refresh()
-        check(
-            "leaving fullscreen returns to maximized",
-            st["max"] is True and st["area"] == maxarea,
-            "%s -> %s" % (maxarea, st["area"]),
-        )
+    r.transition(f11)
+    st = b.refresh()
+    check(
+        "fullscreen from maximized goes fullscreen",
+        st["fs"] is True,
+        str(st["area"]),
+    )
+    r.transition(f11)
+    st = b.refresh()
+    check(
+        "leaving fullscreen returns to maximized",
+        st["max"] is True and st["area"] == maxarea,
+        "%s -> %s" % (maxarea, st["area"]),
+    )
 
     w = st["area"][0]
     r.transition(lambda: b.click(*r.btn("max", w)))
@@ -2273,9 +2248,7 @@ def run(r):
     # window *is* its output, so the area it reports is that monitor's size.
     # The only way the Wayland environment can answer it at all.
     tgt = b.target_monitor()
-    if tgt and b.PIN_UNHELD:
-        r.skip("fullscreen is the monitor the round is pinned to", b.PIN_UNHELD)
-    elif tgt:
+    if tgt:
         px = st["px"]
         want = b.fullscreen_px(tgt)
         check(
@@ -2389,78 +2362,65 @@ def run(r):
         # "alive" is also true of a window showing an image from three sizes
         # ago.
         area = grown
-        regrow = getattr(b, "REGROW_UNHELD", "")
-        if regrow and len(b.monitors()) > 1:
-            # The corner is in the part of the window the driver shows no
-            # pointer to (REGROW_UNHELD): aiming there again is the
-            # driver's fault, and the round cannot make it.
-            r.skip("alive after eight drag-resizes", regrow)
-            if r.can("read-pixels"):
-                r.skip("the frame still fills the window after a resize",
-                       regrow)
-        else:
-            for i in range(8):
-                w, h = area[0], area[1] + BAR_H
-                d = 40 if i % 2 == 0 else -40
-                m = b.mark()
-                b.drag(w - 2, h - 2, w - 2 + d, h - 2 + d, steps=6,
-                       settle=0.25)
-                # The next one aims at the corner the application reports
-                # now.
-                area = sized(m, QUIET)
-            # The frames for the last one presented.
-            b.quiet(PAUSE)
-            check("alive after eight drag-resizes", b.alive(),
-                  "%dx%d" % area)
-            if r.can("read-pixels"):
-                black = b.content_black_pct()
-                if black is None:
-                    r.skip(
-                        "the frame still fills the window after a resize",
-                        "no picture of the window",
-                    )
-                else:
-                    check(
-                        "the frame still fills the window after a resize",
-                        black < 40.0,
-                        "%.0f%% black" % black,
-                    )
+        for i in range(8):
+            w, h = area[0], area[1] + BAR_H
+            d = 40 if i % 2 == 0 else -40
+            m = b.mark()
+            b.drag(w - 2, h - 2, w - 2 + d, h - 2 + d, steps=6,
+                   settle=0.25)
+            # The next one aims at the corner the application reports
+            # now.
+            area = sized(m, QUIET)
+        # The frames for the last one presented.
+        b.quiet(PAUSE)
+        check("alive after eight drag-resizes", b.alive(),
+              "%dx%d" % area)
+        if r.can("read-pixels"):
+            black = b.content_black_pct()
+            if black is None:
+                r.skip(
+                    "the frame still fills the window after a resize",
+                    "no picture of the window",
+                )
+            else:
+                check(
+                    "the frame still fills the window after a resize",
+                    black < 40.0,
+                    "%.0f%% black" % black,
+                )
 
         # The floor from below: the corner carried to the window's own left
         # edge, inside the window so that no screen has to have room for
         # it, and the width the window stops at. Then back.
-        if b.FLOOR_UNHELD:
-            r.skip("the window goes no narrower than its floor", b.FLOOR_UNHELD)
-        else:
-            # The corner on the screen first: the drags above may have left
-            # it past the monitor's edge, where no pointer can take it, or
-            # under a taskbar, which the default spare clears.
-            room_to_grow(r, 0, 0)
-            before = b.refresh()["area"]
-            w, h = before[0], before[1] + BAR_H
-            m = b.mark()
-            b.drag(w - 2, h - 2, 40, h - 2, steps=12)
-            least = sized(m)
-            # Where the library sizes its own window the floor is rounded
-            # up to the step it resizes in (Environment.FLOOR_STEP).
-            floor = FLOOR_W
-            if b.FLOOR_STEP:
-                g = b.refresh()["scale"] / 120.0
-                px = -(-round(FLOOR_W * g) // b.FLOOR_STEP) * b.FLOOR_STEP
-                floor = round(px / g)
-            check(
-                "the window goes no narrower than its floor",
-                near(least[0], floor),
-                "%d wide, the floor %d" % (least[0], floor),
-            )
-            m = b.mark()
-            b.drag(least[0] - 2, least[1] + BAR_H - 2, w - 2, h - 2, steps=12)
-            back = sized(m)
-            check(
-                "and grows back from it",
-                near(back[0], before[0], 4),
-                "%dx%d -> %dx%d" % (before + back),
-            )
+        # The corner on the screen first: the drags above may have left
+        # it past the monitor's edge, where no pointer can take it, or
+        # under a taskbar, which the default spare clears.
+        room_to_grow(r, 0, 0)
+        before = b.refresh()["area"]
+        w, h = before[0], before[1] + BAR_H
+        m = b.mark()
+        b.drag(w - 2, h - 2, 40, h - 2, steps=12)
+        least = sized(m)
+        # Where the library sizes its own window the floor is rounded
+        # up to the step it resizes in (Environment.FLOOR_STEP).
+        floor = FLOOR_W
+        if b.FLOOR_STEP:
+            g = b.refresh()["scale"] / 120.0
+            px = -(-round(FLOOR_W * g) // b.FLOOR_STEP) * b.FLOOR_STEP
+            floor = round(px / g)
+        check(
+            "the window goes no narrower than its floor",
+            near(least[0], floor),
+            "%d wide, the floor %d" % (least[0], floor),
+        )
+        m = b.mark()
+        b.drag(least[0] - 2, least[1] + BAR_H - 2, w - 2, h - 2, steps=12)
+        back = sized(m)
+        check(
+            "and grows back from it",
+            near(back[0], before[0], 4),
+            "%dx%d -> %dx%d" % (before + back),
+        )
 
     if r.can("grab-ring"):
         # The transparent margin outside the window, which is the Wayland
@@ -3315,9 +3275,9 @@ def run(r):
         drawing = visible_fps is not None and visible_fps >= DRAWING_FPS
         st = b.refresh()
         # Waited for on the manager's own word, and clicked once more if that
-        # word never comes: a wine titlebar is non-client area and echoes no
-        # press, so nothing else says whether the click landed -- and a click
-        # that did not leaves a visible window to be measured as a hidden one.
+        # word never comes: nothing else says whether the click landed -- and
+        # a click that did not leaves a visible window to be measured as a
+        # hidden one.
         for attempt in range(2):
             b.click(*r.btn("min", st["area"][0]))
             end = time.time() + 3.0
@@ -4142,9 +4102,9 @@ def two_window(b, r):
     # Back to the second's own pointer after the hide: its registration comes
     # back with it.
     if held(second, "the second window, shown again"):
-        # Under wine the click that captures hands the focus to the first
-        # window for a moment, and the motion made then arrives nowhere: the
-        # focus is waited for and asked back, as the first window's is.
+        # The click that captures can hand the focus to the first window for
+        # a moment, and the motion made then arrives nowhere: the focus is
+        # waited for and asked back, as the first window's is.
         time.sleep(1.5 * b.patience())
         focus_on(second)
         relative_arrives("the second window, shown again")
@@ -4249,11 +4209,11 @@ def two_window(b, r):
         else:
             focus_on(second)
             wpt = second.geom[2] / b._gain()
-            # Onto the button, then the focus again: under wine a window that
-            # takes the focus is raised over the other, and a pointer move to
-            # the bar can hand the focus back and leave the first on top of
-            # the button. The press does not move the pointer, so what it
-            # hits is the window raised last.
+            # Onto the button, then the focus again: a window that takes the
+            # focus is raised over the other, and a pointer move to the bar
+            # can hand the focus back and leave the first on top of the
+            # button. The press does not move the pointer, so what it hits
+            # is the window raised last.
             b.move_to(int(wpt - 24), 17)
             focus_on(second)
             b.click_here()
@@ -4331,8 +4291,8 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
         args.validation == "auto" and args.variant in ("asan", "tsan", "gc")
     )
     # The library's instance alone (FNL_VK_VALIDATION), not the loader's
-    # every instance: vkd3d-proton's is wine's, and the layer's own lock
-    # order in a foreign instance failed rounds that were ours.
+    # every instance: the layer's own lock order in a foreign instance
+    # failed rounds that were ours.
     if validate:
         if not ledger.layer():
             os.environ["FNL_VK_VALIDATION"] = "1"
@@ -4395,7 +4355,6 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                 skipped=str(e),
                 layer=ledger.layer() and b.RENDERER == "vulkan",
                 **ledger.bound(b),
-                **ledger.wine(b),
             )
             if given_back(hold):
                 break
@@ -4437,7 +4396,6 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                 fails=["the program started"],
                 **kept_log(b, r),
                 **ledger.bound(b),
-                **ledger.wine(b),
             )
             if given_back(hold):
                 break
@@ -4564,8 +4522,8 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
                     two_window(b, r2)
                 except B.Unavailable as e:
                     # Not this environment's second program: a machine that
-                    # went away, a wineserver still up. The harness's rule is
-                    # a skip, as the first program's start is.
+                    # went away. The harness's rule is a skip, as the first
+                    # program's start is.
                     r2.skip(
                         "a second window opens beside the first", str(e)
                     )
@@ -4601,7 +4559,6 @@ def run_rounds(run, description, program=None, pictures=False, program_args=()):
             asked=b.gpu,
             layer=layered,
             **ledger.bound(b),
-            **ledger.wine(b),
             checks=sum(len(x.oks) + len(x.fails) for x in both),
             failed=sum(len(x.fails) for x in both),
             na=sum(len(x.skips) for x in both),

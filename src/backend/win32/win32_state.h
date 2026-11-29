@@ -62,10 +62,9 @@ struct BackendHostState {
 	 * window to want it owns it, since RegisterRawInputDevices is
 	 * last-writer-wins, and a per-window flag cannot say whose the process
 	 * has now. raw_target is the window it is pointed at -- the capturing
-	 * one, else the one in front, whose wheel is read from raw input under
-	 * wine -- and raw_saved the program's own registration, as raw_point()
-	 * last found the program holding it, put back by raw_give() when no
-	 * window wants it. [main] */
+	 * one, else the one in front -- and raw_saved the program's own
+	 * registration, as raw_point() last found the program holding it, put
+	 * back by raw_give() when no window wants it. [main] */
 	bool raw_owned;
 	HWND raw_target;
 	RAWINPUTDEVICE raw_saved;
@@ -113,18 +112,8 @@ struct BackendState {
 	/* Pointer capture, whose flag is App::pointer_captured. The cursor is
 	 * clipped and hidden, and relative motion comes from raw input:
 	 * differences of position stop at the clip edge. The registration
-	 * itself is the host's (BackendHostState::raw_owned). */
-	/* Under wine the wheel is read from raw input as well, which wine's
-	 * server never merges: a WM_MOUSEWHEEL it merges a step into after
-	 * handing the message out loses that step (DESIGN *Wine on the bare
-	 * machine*). wheel_raw is raw input asked for at open for that. */
-	bool wheel_raw;
-	/* Raw wheel steps whose merged echo has not arrived, each consumed by
-	 * the WM_MOUSEWHEEL wheel_raw_here() accepts: a count and not a flag, so
-	 * a message with no raw counterpart is not dropped for the window's
-	 * life. */
-	int  wheel_raw_owed;
-	/* Whether this backend has taken one off ShowCursor's process-wide
+	 * itself is the host's (BackendHostState::raw_owned). cursor_hidden is
+	 * whether this backend has taken one off ShowCursor's process-wide
 	 * display count. */
 	bool cursor_hidden;
 

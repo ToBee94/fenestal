@@ -36,7 +36,7 @@ has the latest of each from the ledger, with how many commits old it is.
 
 | name | CPU | GPU(s) | system |
 |---|---|---|---|
-| desktop | i7-2700K | RX 590 (RADV, Mesa 26.0.8) | Ubuntu, kernel 7.0, GNOME; wine 10.0 |
+| desktop | i7-2700K | RX 590 (RADV, Mesa 26.0.8) | Ubuntu, kernel 7.0, GNOME |
 | aspire | i7-6700HQ | HD 530, GTX 960M | live key (Arch, kernel 7.2.11, Mesa 26.2.6, NVIDIA 580.196.07) or Windows 26H2 |
 | schenker | i7-7700HQ | HD 630, GTX 1050 Ti | live key (as aspire's), Windows 26H2 or macOS 26.7.1 |
 | thinkpad | i3 M 370 | none Vulkan drives: lavapipe | live key (Arch, Mesa 26.2.6) |
@@ -55,8 +55,8 @@ layer. schenker goes into Windows and macOS from a cold start
 One release build of each tree, driven in every environment the harness
 reaches: the bare machines on their keys, schenker and aspire booted once
 on each of the key's two NVIDIA entries; both laptops on Windows, each
-GPU; schenker on macOS; the two VirtualBox guests; this desktop. 72
-rounds, every one passing at its first run but one, rerun below.
+GPU; schenker on macOS; the two VirtualBox guests; this desktop. Every
+round passed at its first run.
 `--capture` was off, so the picture checks are among the not
 applicable, and the bare rounds had `MESA_VK_WSI_DEBUG=noshm`. Each cell
 is the device, then checks / failed / not applicable (a check whose need
@@ -66,10 +66,6 @@ the environment does not meet).
 |---|---|---|
 | `wayland-vulkan` | RX 590 | 73 / 0 / 9 |
 | `x11-vulkan` | RX 590 | 102 / 0 / 4 |
-| `win64-vulkan` (wine) | RX 590 | 86 / 0 / 5 |
-| `win64-d3d12` (wine) | RX 590 | 89 / 0 / 4 |
-| `win64-vulkan-wl` | RX 590 | 53 / 0 / 14 |
-| `win64-d3d12-wl` | RX 590 | 56 / 0 / 13 |
 | `win64-vulkan-vm@win10`, `@win11` | lavapipe | 88 / 0 / 7 each |
 | `win64-d3d12-vm@win10`, `@win11` | WARP | 88 / 0 / 7 each |
 | `win64-vulkan-native@aspire` | HD 530 / GTX 960M, through DXGI | 98 / 0 / 8 each |
@@ -93,26 +89,10 @@ the other driver and back on the way.
 | `kms-vulkan-bare` | lavapipe 55 / 0 / 15 | V3D 58 / 0 / 16 | | | | |
 | `kms-vulkan-bare@…:nouveau` | | | HD 530 97 / 0 / 24 | HD 530 97 / 0 / 24 | HD 630 97 / 0 / 24 | HD 630 97 / 0 / 24 |
 | `kms-vulkan-bare@…:nvidia` | | | HD 530 97 / 0 / 24 | HD 530 97 / 0 / 24 | HD 630 97 / 0 / 24 | HD 630 97 / 0 / 24 |
-| `win64-vulkan-bare` | modesetting 59 / 0 / 9 | | GTX 960M 73 / 0 / 8 | GTX 960M 73 / 0 / 8 | NVIDIA-G0 73 / 0 / 8 | HD 630 73 / 0 / 8 |
-| `win64-d3d12-bare` | modesetting 71 / 0 / 7 | | GTX 960M 79 / 0 / 7 | GTX 960M 79 / 0 / 7 | NVIDIA-G0 79 / 0 / 7 | GTX 1050 Ti (NVK) 79 / 0 / 7 |
-| `win64-vulkan-wl-bare` | lavapipe 41 / 0 / 17 | | GTX 960M 54 / 0 / 16 | GTX 960M 54 / 0 / 16 | GTX 1050 Ti 54 / 0 / 16 | HD 630 54 / 0 / 16 |
-| `win64-d3d12-wl-bare` | llvmpipe 52 / 0 / 15 | | GTX 960M 60 / 0 / 15 | GTX 960M 60 / 0 / 15 | GTX 1050 Ti 60 / 0 / 15 | GTX 1050 Ti (NVK) 60 / 0 / 15, second run |
-| `win64-vulkan-cage-bare` | lavapipe 37 / 0 / 15 | | GTX 960M 48 / 0 / 14 | GTX 960M 48 / 0 / 14 | GTX 1050 Ti 48 / 0 / 14 | HD 630 48 / 0 / 14 |
-| `win64-d3d12-cage-bare` | llvmpipe 45 / 0 / 13 | | GTX 960M 54 / 0 / 13 | GTX 960M 54 / 0 / 13 | GTX 1050 Ti 54 / 0 / 13 | GTX 1050 Ti (NVK) 54 / 0 / 13 |
 
-The one round that did not pass at its first run, wine's Direct3D 12 on
-weston on schenker's nouveau entry, lost its window to the harness after
-an edge resize, 13 checks in, the program still drawing at the size the
-drag left; run again on the same boot it passed, as did weston's own
-Vulkan round beside it. It is TODO's NVK-under-weston item, met again.
-
-The Pi has no wine, so its six wine environments are skipped; its X11
-and Wayland rounds run on the output its kernel line forces on. Under
-wine the device is the program's own account of it: wine names a GPU
-the X server drives with `modesetting` after that driver, and schenker's
-NVIDIA GPU as `NVIDIA-G0` under Xorg. The devices are each round's
-`GPU in use` line, which the ledger now reads off the program's opening
-alone (`ledger.device()`).
+The Pi's X11 and Wayland rounds run on the output its kernel line forces
+on. The devices are each round's `GPU in use` line, which the ledger now
+reads off the program's opening alone (`ledger.device()`).
 
 ### This desktop's console, 2026-10-24 at `60f6862`
 
@@ -167,8 +147,8 @@ CPU as per cent of one core (above 100 is more than one). 12 s a cell, CPU
 over 6 s of it. `draw` asks for every frame and no size; `border` is
 `fenestal-testbed` with its corner carried in and out by the harness, so it has
 the testbed's scene in it and is read across, not down. A dash is an
-environment whose border the harness cannot drag. The wine columns' CPU is
-wine's too. The frames are the presents the pace mode counts while it
+environment whose border the harness cannot drag. The frames are the
+presents the pace mode counts while it
 drives (`fnl_frame_stats()`), never the library's `--frame-times` lines,
 which a window resting between two sizes does not print (DESIGN *At
 rest*).
@@ -179,20 +159,19 @@ The `border` row is measured again (2026-10-31, `1d987ac`, two sweeps):
 `pace.py` now counts the frames the `--frame-times` lines report under
 the press, over the time they span (`frames_between()`), where it had
 averaged lines picked by position and taken the drag's resting lines
-with the rest. Its CPU is unchanged; its frames are lower, most of all
-Direct3D 12's, which the old count read near 60.
+with the rest. Its CPU is unchanged; its frames are lower.
 
-| sizes/s | wayland-vulkan | x11-vulkan | win64-vulkan | win64-d3d12 | win64-vulkan-wl | win64-d3d12-wl |
-|---|---|---|---|---|---|---|
-| idle | 0, 0.3% | 0, 0.3% | 0, 0.7% | 0, 0.5% | 0, 0.5% | 0, 0.5% |
-| 5 | 20, 1.5% | 20, 3.2% | 19, 4.2% | 19, 5.8% | 19, 3.0% | 19, 5.0% |
-| 15 | 47, 3.0% | 48, 7.8% | 46, 10.5% | 46, 12.5% | 45, 7.2% | 45, 12.5% |
-| 30 | 60, 3.5% | 59, 11.3% | 60, 15.5% | 59, 14.3% | 59, 9.5% | 59, 17.8% |
-| 45 | 60, 3.7% | 60, 14.0% | 60, 15.5% | 59, 14.8% | 59, 11.7% | 59, 18.2% |
-| 60 | 60, 3.8% | 60, 15.2% | 60, 14.8% | 58, 14.7% | 59, 11.0% | 59, 17.7% |
-| 250 | 60, 5.5% | 60, 15.3% | 60, 16.0% | 58, 14.8% | 59, 12.5% | 59, 19.5% |
-| draw | 60, 8.3% | 60, 8.2% | 60, 7.7% | 60, 11.0% | 60, 7.7% | 60, 10.2% |
-| border | -- | 52-57, 12.6-12.9% | 53-56, 13.8-15.6% | 35-37, 14.6-15.2% | 55-58, 14.4% | 18-23, 20.0-20.7% |
+| sizes/s | wayland-vulkan | x11-vulkan |
+|---|---|---|
+| idle | 0, 0.3% | 0, 0.3% |
+| 5 | 20, 1.5% | 20, 3.2% |
+| 15 | 47, 3.0% | 48, 7.8% |
+| 30 | 60, 3.5% | 59, 11.3% |
+| 45 | 60, 3.7% | 60, 14.0% |
+| 60 | 60, 3.8% | 60, 15.2% |
+| 250 | 60, 5.5% | 60, 15.3% |
+| draw | 60, 8.3% | 60, 8.2% |
+| border | -- | 52-57, 12.6-12.9% |
 
 ### The laptops on Linux, Intel GPUs and lavapipe
 
@@ -213,33 +192,28 @@ by `FNL_GPU`.
 | draw | 60, 11.1% | 60, 8.4% | 60, 75.8% | 60, 10.9% | 60, 8.6% | 30, 40.7% | 60, 8.9% | 60, 7.0% | 60, 86.8% |
 | border | 60, 45.8% | 60, 41.8% | 40, 298% | -- | -- | -- | -- | -- | -- |
 
-### The thinkpad, its Linux and Windows trees, 2026-11-01 at `63c31e4`
+### The thinkpad's Linux tree, 2026-11-01 at `63c31e4`
 
-The `linux` tree on Xorg, weston and KMS, and the `win64` tree under wine
-11.21 on Xorg, weston and cage, Vulkan and then Direct3D 12 on
-vkd3d-proton, all drawn by lavapipe. Two sweeps; a range is the two. Run
-as:
+The `linux` tree on Xorg, weston and KMS, all drawn by lavapipe. Two
+sweeps; a range is the two. Run as:
 
 ```sh
 FNL_DRIVE_BARE=thinkpad MESA_VK_WSI_DEBUG=noshm python3 tools/drive/pace.py \
     x11-vulkan-bare@thinkpad wayland-vulkan-bare@thinkpad \
-    kms-vulkan-bare@thinkpad win64-vulkan-bare@thinkpad \
-    win64-vulkan-wl-bare@thinkpad win64-vulkan-cage-bare@thinkpad \
-    win64-d3d12-bare@thinkpad win64-d3d12-wl-bare@thinkpad \
-    win64-d3d12-cage-bare@thinkpad
+    kms-vulkan-bare@thinkpad
 ```
 
-| sizes/s | bare | weston | kms | wine bare | wine weston | wine cage | d3d12 bare | d3d12 weston | d3d12 cage |
-|---|---|---|---|---|---|---|---|---|---|
-| idle | 0, 0.3% | 0, 0.2-0.3% | 0, 0.2% | 0, 1.1-1.2% | 0, 1.0-1.1% | 0, 1.2-1.3% | 0, 10.7-77.1% | 0, 23.1-30.5% | 0, 30.2-33.8% |
-| 5 | 19-20, 17.5-18.9% | 19, 13.2-13.3% | 0, 0.2-0.3% | 20, 17.8-18.8% | 19-20, 19.8-21.7% | 0, 1.3% | 19, 44.0-44.4% | 19, 60.1-60.6% | 0, 9.8-15.8% |
-| 15 | 45, 46.5-46.6% | 46, 34.2-34.5% | 0, 0.2-0.3% | 46-47, 44.9-45.2% | 47, 53.2-53.4% | 0, 1.5% | 45, 92.9-95.6% | 38-45, 98.7-116.2% | 0, 10.7-11.6% |
-| 30 | 60, 64.5-67.5% | 59, 44.1-44.7% | 0, 0.2% | 60, 62.0-65.7% | 60, 75.3-79.8% | 0, 2.0% | 52, 107.6-108.5% | 36-48, 102.0-136.3% | 0, 8.2-12.2% |
-| 45 | 60, 67.0-67.1% | 60, 45.6-46.7% | 0, 0.3% | 60, 70.8-71.4% | 61-62, 81.4-87.2% | 0, 2.5-2.6% | 52-53, 115.4-118.7% | 46-54, 134.9-140.1% | 0, 11.2-23.8% |
-| 60 | 60, 68.4% | 60, 46.7-46.8% | 0, 0.3-0.5% | 60, 72.9-74.2% | 60-61, 84.2-85.1% | 0, 3.1-3.3% | 47-50, 108.9-109.1% | 34-50, 101.4-117.8% | 0, 14.8-15.7% |
-| 250 | 60, 68.5-68.7% | 60, 47.8-48.2% | 0, 1.3% | 60, 75.1-76.5% | 60, 87.8-88.2% | 0, 9.7-9.8% | 46-47, 104.9-108.3% | 50-51, 136.0-136.3% | 0, 17.4-17.7% |
-| draw | 60, 59.2-59.6% | 30, 30.8-31.3% | 60, 67.1% | 70-72, 74.8-77.3% | 36-37, 34.6-36.3% | 59, 66.6% | 51, 148.1-148.5% | 36, 110.0-110.6% | 51, 143.9-145.0% |
-| border | 39-40, 185.4-185.7% | -- | -- | 36-37, 182.4-183.4% | 33, 176.5-178.4% | -- | 14-15, 202.7-203.1% | 15-16, 188.9-189.4% | -- |
+| sizes/s | bare | weston | kms |
+|---|---|---|---|
+| idle | 0, 0.3% | 0, 0.2-0.3% | 0, 0.2% |
+| 5 | 19-20, 17.5-18.9% | 19, 13.2-13.3% | 0, 0.2-0.3% |
+| 15 | 45, 46.5-46.6% | 46, 34.2-34.5% | 0, 0.2-0.3% |
+| 30 | 60, 64.5-67.5% | 59, 44.1-44.7% | 0, 0.2% |
+| 45 | 60, 67.0-67.1% | 60, 45.6-46.7% | 0, 0.3% |
+| 60 | 60, 68.4% | 60, 46.7-46.8% | 0, 0.3-0.5% |
+| 250 | 60, 68.5-68.7% | 60, 47.8-48.2% | 0, 1.3% |
+| draw | 60, 59.2-59.6% | 30, 30.8-31.3% | 60, 67.1% |
+| border | 39-40, 185.4-185.7% | -- | -- |
 
 ### The laptops on Linux, NVIDIA's own driver
 
@@ -630,17 +604,6 @@ display's rate, as DESIGN *Ranked by measured frame rate* says it does.
   schenker's weston at 27.0% from 30 sizes a second the commit before
   and 5.6% with it, built side by side (DESIGN *A swapchain larger than
   the window*).
-- **wine with Vulkan costs what the native program does, and a little
-  more on weston**: its rates match the `linux` tree's row by row on the
-  thinkpad, at up to 8 points more of a core on Xorg and 7 to 40 more
-  on weston, and its border 36-37 against 39-40. cage refuses every
-  size as KMS does, being a kiosk. Under Direct3D 12 on vkd3d-proton
-  the machine's two cores are the limit: 46 to 53 from 30 sizes a
-  second at more than a core, a resting window still 11 to 77% (the
-  77 the first sweep, on a prefix made that boot), and the two sweeps
-  apart by up to 14 fps on weston where every other column agrees
-  within 2. `draw` under wine on Xorg presented 70 to 72 a second on a
-  60 Hz panel.
 - **CPU across columns compares the machines, not the environments.**
   aspire and schenker cost about the same now on every server, as they
   did in the last set.

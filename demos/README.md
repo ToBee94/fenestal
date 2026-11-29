@@ -88,15 +88,6 @@ Keep a tree's files together when copying it elsewhere: the `-dyn`
 programs load the shared library from their own folder, and on a Mac the
 Vulkan demos load MoltenVK from there.
 
-The Windows programs also run under wine. For `motion2.exe` or
-`texture2.exe` on Direct3D 12 there, `tools/vkd3d_proton.py` stages
-vkd3d-proton beside a copy of the program, since wine 10's own Direct3D 12
-does not run DXIL:
-
-```sh
-python3 tools/vkd3d_proton.py --run build/win64/release/motion2.exe
-```
-
 ## Adding a demo
 
 Copy a demo folder here and rename it and the names in its

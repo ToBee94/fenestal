@@ -71,10 +71,8 @@ typedef struct FnlRendererVtbl {
 	 * one's. At most `max`; 0 where it would draw nothing here. On a
 	 * thread of its own after the first frame (app_gpu_list_others()), and
 	 * again after a move to another kernel driver or a GPU's hotplug, which
-	 * change what each lists; or on the main thread before the one drawing
-	 * is built where the renderers share a driver
-	 * (FnlBackendVtbl::shared_driver). Each entry's name, kind and
-	 * renderer, as the pick's own list has them. */
+	 * change what each lists. Each entry's name, kind and renderer, as the
+	 * pick's own list has them. */
 	int (*list_gpus)(App *a, GpuEntry *out, int max);
 
 	/* ---- which thread holds the device -------------------------------- */

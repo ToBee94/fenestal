@@ -500,11 +500,6 @@ static bool submit(App *a, uint32_t slot)
  * scanning is reported to answer at once rather than not at all (games
  * spin on it with a display off), which ends here at ACK_SHOWN_VBLANKS;
  * one that does not answer is not handled, and not measured here.
- * Under wine the statistics are polled every millisecond instead, within
- * ACK_SHOWN_WAIT_S: DXVK's WaitForVBlank waits for no blank but for one
- * estimated from the refresh rate, spinning on the clock through the end
- * of it, which was most of a drag's CPU there (DESIGN *Measured on
- * Windows itself*).
  * DISJOINT, which the statistics say while they cannot be trusted, is
  * waited through; a lost device is the next frame's to find
  * (d3d_device_lost()); a swapchain that answers anything else is not asked
@@ -537,8 +532,7 @@ static ShownSaid wait_shown(App *a, UINT want, IDXGIOutput *out)
 					(unsigned long)hr);
 			return SHOWN_REFUSED;
 		}
-		if (now_seconds() >= end ||
-			(!g->blank_estimated && blanks == ACK_SHOWN_VBLANKS))
+		if (now_seconds() >= end || blanks == ACK_SHOWN_VBLANKS)
 			break;
 		/* A blank is counted only where one was waited for: a 1 ms sleep
 		 * in its place would let the count run out in 3 ms, with the
@@ -677,8 +671,7 @@ static void shown_begin(App *a)
 		FAILED(IDXGISwapChain3_GetLastPresentCount(g->swapchain, &want)))
 		return;
 	IDXGIOutput *out = NULL;
-	if (!g->blank_estimated &&
-		FAILED(IDXGISwapChain3_GetContainingOutput(g->swapchain, &out)))
+	if (FAILED(IDXGISwapChain3_GetContainingOutput(g->swapchain, &out)))
 		out = NULL;
 	if (!threaded) {
 		const ShownSaid said = wait_shown(a, want, out);
@@ -855,15 +848,7 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	 * swapchain will take another frame. Not a device wait, so not in
 	 * device_block; added to the present's, as an acquire's block is.
 	 *
-	 * Never on the frame that answers a size (cfg_pending). The window's
-	 * thread is held in size_await() until that frame is shown, and under
-	 * wine on Wayland the object is not signalled while it is: measured,
-	 * the wait ran out its whole bound and so did the size's, on every
-	 * maximize, and the window stopped waiting on sizes. Skipped, the
-	 * present goes through (110 to 175 ms at 4K there) and the size is
-	 * answered; the frame after waits as usual.
-	 *
-	 * Nor under sync interval 0, which is vsync off: in a window DWM
+	 * Never under sync interval 0, which is vsync off: in a window DWM
 	 * composes, the object is released as DWM takes the queued frame,
 	 * once a refresh, so waiting on it holds "off" to the display's rate
 	 * (measured on both laptops: 8 to 22% of a core flat out, where
@@ -896,7 +881,7 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	a->device_block = t_lat - t_fence;
 	bool skipped = false;
 	if (g->frame_wait && !g->frame_waited) {
-		if (cfg_pending || g->interval == 0) {
+		if (g->interval == 0) {
 			skipped = true;
 		} else {
 			/* A wait that ran out its bound took nothing from the object,

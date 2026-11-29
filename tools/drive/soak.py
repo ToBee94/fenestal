@@ -19,10 +19,8 @@
 #   python3 tools/drive/soak.py x11-vulkan --variant asan --minutes 30
 #
 # The target is one of this desktop's environments (environment.py), which
-# says the tree, what runs the program, the backend it is told to open and
-# the renderer it is told to draw with -- win64-vulkan and win64-d3d12 are the
-# one win64 tree, the second run from the copy it stages beside
-# vkd3d-proton.
+# says the tree, the backend it is told to open and the renderer it is told
+# to draw with.
 #
 # Opt-in: nothing runs it, and it holds a window on the desktop for as long as
 # it is told. It sends no input. What it leaves is a line in the ledger.
@@ -155,8 +153,7 @@ def main():
                                 '; '.join(failed) or 'held'))
     ledger.record('soak', ledger.place(args.target), args.variant,
                   checks=2, failed=len(failed), fails=failed,
-                  minutes=args.minutes, rss_base=base, rss_end=end,
-                  **ledger.wine(cls))
+                  minutes=args.minutes, rss_base=base, rss_end=end)
     return 1 if failed else 0
 
 

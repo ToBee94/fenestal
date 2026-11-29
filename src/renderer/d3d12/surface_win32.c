@@ -187,23 +187,9 @@ static FnlResult swapchain_create(App *a)
 	/* What presents: this device's queue. */
 	IUnknown *by = (IUnknown *)g->queue;
 	IDXGISwapChain1 *sc1 = NULL;
-	HRESULT hr = FNL_FAULT("d3d12-no-scaling-none")
-					 ? E_INVALIDARG
-					 : IDXGIFactory4_CreateSwapChainForHwnd(
-						   g->factory, by,
-						   win32_present_hwnd(a->backend_state), &d, NULL,
-						   NULL, &sc1);
-	/* A DXGI that will not scale "none" -- older wine -- stretches, and
-	 * a resize then shows the old frame stretched until the new one. */
-	if (FAILED(hr)) {
-		fnl_log(FNL_LOG_WARN, "the swapchain would not leave its frames "
-				"unscaled (0x%08lx); they are stretched while the window "
-				"resizes", (unsigned long)hr);
-		d.Scaling = DXGI_SCALING_STRETCH;
-		hr = IDXGIFactory4_CreateSwapChainForHwnd(
-			g->factory, by, win32_present_hwnd(a->backend_state), &d, NULL,
-			NULL, &sc1);
-	}
+	HRESULT hr = IDXGIFactory4_CreateSwapChainForHwnd(
+		g->factory, by, win32_present_hwnd(a->backend_state), &d, NULL, NULL,
+		&sc1);
 	if (FAILED(hr))
 		return d3d_fail(FNL_ERR_SYSTEM, "CreateSwapChainForHwnd", hr);
 	hr = IDXGISwapChain1_QueryInterface(sc1, &IID_IDXGISwapChain3,
@@ -344,9 +330,6 @@ FnlResult d3d_bridge_swapchain(App *a, bool recolour)
 	/* A new swapchain is asked for statistics again (frame.c). */
 	g->no_stats = false;
 	g->stats_unseen = 0;
-	/* Wine: ntdll exports wine_get_version under wine and nowhere else. */
-	const HMODULE nt = GetModuleHandleW(L"ntdll.dll");
-	g->blank_estimated = nt && GetProcAddress(nt, "wine_get_version");
 	g->frame_owed = 0;
 	return FNL_OK;
 }

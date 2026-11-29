@@ -256,9 +256,8 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   `tools/check-tables.py`: every `FnlKey` in the three key tables and
   `KEY_NAMES`, every event, button and cursor named or mapped, and every
   `FnlDrawState` field compared in `fnl_draw_state_eq()`.
-- `./run_all.sh` starts the release testbed four ways at once with the
-  same arguments -- the Linux tree on Wayland and X11, the Windows tree
-  under wine with Direct3D 12 and Vulkan -- and builds nothing.
+- `./run_all.sh` starts the release testbed twice at once with the same
+  arguments -- the Linux tree on Wayland and X11 -- and builds nothing.
 - Clean means `rm -rf build`. `build/` is one gitignore entry for every tree,
   and `build.sh` has no clean mode. It also takes `build/drive/` (the
   harness's logs and pictures) and `build/run/` (`run_all.sh`'s logs).
@@ -269,43 +268,16 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   the `linux` tree). It is a real X11 window on
   XWayland, so `xwininfo -root -tree` finds it and `import -window <id>`
   captures it. `tools/drive/stress.py` is the round, and it drives every
-  environment rather than one: three builds, and nineteen ways of
-  running them (`ALL` in `environment.py`), each below; every one names
-  its renderer to the program by `FNL_RENDERER`, and every Linux one its
+  environment rather than one: three builds, and every way of running
+  them (`ALL` in `environment.py`), each below; every one names its
+  renderer to the program by `FNL_RENDERER`, and every Linux one its
   backend by `FNL_BACKEND`.
   Unlike the native Wayland window this one can be captured directly,
   which makes it the cheapest way to *look* at a frame.
-  The three Win32 environments have Direct3D 12
-  twins, the same `win64` tree told `FNL_RENDERER=d3d12`: `win64-d3d12`,
-  `-wl` and `-native`. Its shaders are DXIL from Microsoft's `dxc`
-  (`tools/dxc.py`, pinned, which `build.sh` names as `FNL_DXC`), and wine
-  10.0's own vkd3d runs no DXIL, so the two wine environments run on
-  vkd3d-proton with DXVK's `dxgi.dll` (`tools/vkd3d_proton.py`, pinned),
-  staged with a copy of the program under `build/drive/` and loaded by
-  `WINEDLLOVERRIDES`; never put those DLLs into a tree, where on Windows
-  they would shadow the system's.
-- **The Windows build can be run here, under wine.** Launching
-  `build/win64/release/fenestal-testbed.exe` opens a real X11 window on
-  XWayland; Vulkan goes through winevulkan onto the same RADV the native build
-  uses. Same harness. Wine is not Windows and the code says so where they
-  are known to differ.
-- **And under wine on the compositor itself.** `win64-vulkan-wl` is the same
-  binary with `DISPLAY` unset, which is all it takes for wine to draw
-  through `winewayland.drv`; an environment and not a build. The two wine
-  environments share a wine server, so each waits for
-  the other's to exit before it starts (`wine_clear()` in
-  `environment.py`) — a program started sooner gets the wrong driver or no
-  window. Wine 10.0's Wayland
-  driver has no clipboard, and the round skips that section for it -- by
-  looking for `wl_data_device` in the loaded `winewayland.so` and not by
-  version, so a later wine turns the section on by itself.
-  `FNL_DRIVE_WINE=stable` (`devel`, `staging`, or a path) puts the four
-  wine environments on WineHQ's build under `/opt` instead, in a prefix of
-  its own under the state directory, with each wine declaration held
-  only for the wines it was seen to hold for (`WINE_HELD`) and the version
-  in the ledger; `FNL_DRIVE_VKD3D=wine` puts
-  the d3d12 ones on wine's own vkd3d. Never point a later wine at
-  `~/.wine`: it upgrades the prefix past 10.0.
+  The Win32 environments have a Direct3D 12 twin, the same `win64` tree
+  told `FNL_RENDERER=d3d12`: `win64-vulkan-native` and
+  `win64-d3d12-native`. Its shaders are DXIL from Microsoft's `dxc`
+  (`tools/dxc.py`, pinned, which `build.sh` names as `FNL_DXC`).
 - **And on a Windows laptop with a GPU of its own, over ssh.**
   `win64-vulkan-native` is a Windows desktop asked by an agent
   (`tools/drive/native_driver.py`): the same agent, which there also sends
@@ -378,8 +350,8 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   over root ssh (`--driver <name> <driver>` by hand), drawn on, and moved
   to the other driver and back from the titlebar's GPU box by the round's
   hands (`FNL_GPU_DRIVER=switch` sent). KMS's
-  alone, as the library's own move (`FNL_GPU_DRIVER`) is; under Xorg,
-  weston or cage the boot entry chooses the driver (DESIGN *Another kernel
+  alone, as the library's own move (`FNL_GPU_DRIVER`) is; under Xorg or
+  weston the boot entry chooses the driver (DESIGN *Another kernel
   driver, with the window open*). The keys' nouveau entry puts NVIDIA's
   Vulkan and layer files aside at boot; a round on a driver puts them
   back for itself (`nvidia_userspace()`), and every other round first has
@@ -416,8 +388,8 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   `build/`. Where it and this tree's checkout are is `CLAUDE.local.md`'s.
   The Raspberry Pi 4 (`pi4`, Arch Linux ARM, in `bare-hosts`) is one more:
   `bare_driver.TREES` sends a machine the tree its `uname -m` takes,
-  `linux-arm64` there, and an environment with no tree for it -- the
-  Windows ones, with no wine on ARM -- is skipped with the reason. With no
+  `linux-arm64` there, and an environment with no tree for it is skipped
+  with the reason. With no
   monitor, its HDMI-A-1 is forced on by the kernel's line.
 - **And on the same machine with weston, or with nothing.**
   `wayland-vulkan-bare` is the same binary, as `wayland`, on that machine's
@@ -453,16 +425,6 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
   The KMS window cannot be resized, so the round's size sections
   declare `resizable` and are skipped there. `pace.py` has a column for
   each, `weston@thinkpad` and `kms@thinkpad`, beside `bare@thinkpad`.
-- **And the Windows tree there, under wine.** `win64-vulkan-bare`,
-  `win64-vulkan-wl-bare` and `win64-vulkan-cage-bare` (and the `d3d12`
-  twin of each: six) run the program under wine on that
-  machine's Xorg, weston, and cage -- a kiosk compositor on the DRM node,
-  since wine has no KMS driver (unit `fenestal-cage`; `--cage <name>`).
-  The prefix is in `/tmp`, made per boot with `Managed=N`
-  (`WINE_PREFIX_UP`); the cage round's hands are an absolute pointer,
-  since cage's is accelerated. What is wine's and not the library's is
-  declared and skipped with the reason (`COMPOSED_ELSEWHERE`,
-  `MAXIMIZED_LOST_IN_FULLSCREEN`); DESIGN *Wine on the bare machine*.
 - **Never use XTEST here — not in the harness, not in a throwaway script.**
   XWayland runs with `-enable-ei-portal`, so each process's first
   `xtest.fake_input` raises a RemoteDesktop consent dialog the user has to
@@ -475,7 +437,7 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
 - **The harness types into the desktop, so it asks first.** A portal key goes
   to whatever the compositor has focused. `environment.py` checks before
   every key (`keyboard_is_ours()`: the X server's focus and `_NET_ACTIVE_WINDOW`
-  together on X11 and wine, the echoed focus events on Wayland) and raises
+  together on X11, the echoed focus events on Wayland) and raises
   `InputRefused` if it cannot show the key is going to the window under test.
   Do not send keys through `b.portal` directly; that bypasses it. The rounds
   also overwrite the clipboard, and switch GNOME's keyboard layout to
@@ -571,8 +533,8 @@ modes are `pace` and `lifecycle` -- and each demo's two, `<name>` and
 - **Performance is `tools/drive/pace.py`.** It runs `fenestal-dev pace` — a
   caller that asks for its own sizes from a thread of its own, built into
   every tree —
-  in every desktop environment the harness has a column for — Wayland,
-  X11 and wine, each with every renderer it runs — at a sweep of rates and
+  in every desktop environment the harness has a column for — Wayland and
+  X11, each with every renderer it runs — at a sweep of rates and
   tabulates frames presented and CPU. One instrument across them is the
   point: a pacing figure in one environment alone reads as "this client is
   fast". Takes a target,
@@ -605,7 +567,7 @@ something to run over the tree. `.claude/hooks/style-check.sh` checks the
 mechanical part on uncommitted lines only: C, shader and CMake sources, and the
 scripts under `tools/` with `build.sh` and `run_all.sh`. The Python under
 `tools/` is held to `ruff check tools` (`ruff.toml` says what is left out and
-why), clean, and to `mypy`, whose five findings in `environment.py` -- class
+why), clean, and to `mypy`, whose four findings in `environment.py` -- class
 attributes defaulting to an empty `()`, `[]`, `{}` or `frozenset()` that
 subclasses override -- are the baseline (beside the missing stubs for PIL, Xlib,
 dbus, gi and numpy); ruff and mypy are user-installed (`pipx`).

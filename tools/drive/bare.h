@@ -8,8 +8,8 @@
  * (`--stage`). bare_driver.py is the account this follows -- the host file,
  * the two distributions' package names and paths, the facts and status the
  * scripts print -- with the parts a round needs and not the server
- * management (Xorg, weston, cage, the GPU's driver move), which stays
- * Python's until C's checks need it.
+ * management (Xorg, weston, the GPU's driver move), which stays Python's
+ * until C's checks need it.
  *
  * POSIX only: ssh, scp and a shell are how a machine is reached, and a
  * Windows round drives its own window.
@@ -51,12 +51,6 @@ bool bare_up(const char *name);
  * taken and saved, as bare_driver.py's weston_up(). False where it would not
  * start, with what the unit said. */
 bool bare_weston(const char *name);
-
-/* cage started on the round's VT with nothing of its own in front
- * (`--cage`), its environment in the machine's DRIVE_DIR and the VT taken
- * and saved, as bare_driver.py's cage_up() with no output named. False where
- * it would not start, with what the unit said. */
-bool bare_cage(const char *name);
 
 /* tools/gpu-driver.sh on the machine as root (`--driver <machine>
  * <driver>`): the NVIDIA GPU moved to another kernel driver, and NVIDIA's

@@ -344,15 +344,11 @@ static void draw_status(FnlApp *app, const FnlFrame *f)
 
 	/* Which platform this is, the renderer on the backend: the window looks
 	 * the same on each. The library publishes both halves; the phrasing is
-	 * the caller's. And what that backend is itself on, where it is not the
-	 * machine: a Win32 window under wine is an X11 or a Wayland one to the
-	 * desktop. */
-	const char *host = fnl_window_host(app);
+	 * the caller's. */
 	char how[64];
 	testbed_renderer_label(app, how, sizeof how);
-	snprintf(plat, sizeof plat, "Platform  %s on %s%s%s%s", how,
-			 fnl_backend_name(app), host[0] ? " (" : "", host,
-			 host[0] ? ")" : "");
+	snprintf(plat, sizeof plat, "Platform  %s on %s", how,
+			 fnl_backend_name(app));
 
 	if (fnl_is_pointer_captured(app)) {
 		/* In pixels of the area this frame has, converted from the stored

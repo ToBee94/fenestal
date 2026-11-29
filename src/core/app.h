@@ -2468,18 +2468,6 @@ struct FnlApp {
 	int gpu_part_n[GPU_SPAN_MAX];
 	int gpu_part_cur;
 	bool gpu_spans;
-	/* Where the renderers share a driver (FnlBackendVtbl::shared_driver),
-	 * what each of gpu_early_r listed before the one
-	 * drawing was built, which app_gpu_list_others() publishes in place
-	 * of listing it then. The main thread's in fnl_init(), and the render
-	 * thread's again at a move to another kernel driver, before the
-	 * renderer is built on the GPU moved (gpu_relist_landing()); read by
-	 * the lister, which is started after each and joined before the
-	 * second. */
-	const FnlRendererVtbl *gpu_early_r[GPU_SPAN_MAX];
-	GpuEntry gpu_early[GPU_SPAN_MAX][GPU_LIST_MAX];
-	int gpu_early_c[GPU_SPAN_MAX];
-	int gpu_early_n;
 
 	/* ---- shared: atomics -----------------------------------------------
 	 * Guarded by nothing but compiler.h's shim. Grouped by who stores: the

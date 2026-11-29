@@ -12,8 +12,7 @@
 #
 # The target is one of this desktop's Linux environments (environment.py),
 # which says the tree, the backend the program is told to open and the
-# renderer it is told to draw with; a program under wine is signalled
-# through wine, which is not this round.
+# renderer it is told to draw with.
 #
 # A run passes when the program exits within its bound -- with status 0 when
 # the handler had been installed, or killed by the signal when it arrived

@@ -658,9 +658,9 @@ frames are invited, as on X11 and Win32 it reads the same.
 
 **Driven.** The Pi is a bare machine (`bare_driver.py --setup pi4`), and
 the harness sends each machine the tree its `uname -m` takes
-(`bare_driver.TREES`): `linux-arm64` on ARM, where the Windows
-environments are skipped, there being no wine. `install()` refuses a
-program built for another processor and names the tree. The first
+(`bare_driver.TREES`): `linux-arm64` on ARM, where the Windows environments
+are skipped. `install()` refuses a program built for another processor and
+names the tree. The first
 `kms-vulkan-bare@pi4` round, release, with `--capture`: 63 checks, none
 failed, 7 not applicable, in 73 s -- the German layout's dead keys, the
 mode rows, the moves to llvmpipe under Vulkan and back to
@@ -750,24 +750,10 @@ Windows loads them: the stress round's first runs on Windows itself
 (2026-10-20, `e8e43da`) passed whole on WARP in both guests and on each
 of the laptops' four GPUs, Intel's HD 530 and 630 and NVIDIA's GTX 960M
 and 1050 Ti, every pipeline state built from these containers. DXBC 5.1
-was the alternative, and the one HLSL compiler packaged here
-(`vkd3d-compiler` 1.2) has no HLSL front end. The root signature is
+was the alternative, and the one HLSL compiler packaged here has no HLSL
+front end. The root signature is
 serialised at run time rather than declared in the HLSL, so the shaders
 stay what `spirv-cross` wrote.
-
-Under wine, DXIL is the catch: the vkd3d that wine 10.0 bundles in
-`wined3d.dll` parses the container and answers `VKD3D_ERROR_NOT_IMPLEMENTED`
-(DXIL is on by default only from vkd3d 1.16), so every pipeline state is
-refused. The wine environments therefore run on vkd3d-proton, with DXVK's
-`dxgi.dll` beside it (`tools/vkd3d_proton.py`): wine's own DXGI makes a
-D3D12 swapchain through wined3d's vkd3d, and handed vkd3d-proton's device
-it reads through a null pointer (`wined3d+0x103eb4`, from
-`CreateSwapChainForHwnd`). The harness stages the program with the three
-DLLs in a directory of its own and loads them by override; a tree never
-holds them, since on Windows a `d3d12.dll` beside the program would be
-loaded in place of the system's. WineHQ's 11.0 and 11.21 run DXIL on
-their own vkd3d (*Wine 11 on this desktop*), and `FNL_DRIVE_VKD3D=wine`
-puts the Direct3D 12 environments on it.
 
 ### Using it from another project
 
@@ -1079,8 +1065,8 @@ two frames a second. Such a frame is drawn with the window left at rest
 (`rest_owed()`), as a sampled one is: woken, the next turn would run the pacing
 for a frame it does not draw, and on X11 the display hold would read each of
 them, a fifth or a half of a second apart, as a missed frame and deepen the
-queue it keeps shallow. Where the thread's CPU time is not known (Windows under
-wine) the CPU figure is the wall clock over the counted frames alone
+queue it keeps shallow. Where the thread's CPU time is not known the CPU
+figure is the wall clock over the counted frames alone
 (`App::wall_cost`), not `late_cost`, which the pacing keeps over every frame. A
 caller that wants the frame's figures live at rest still asks
 `fnl_set_cost_sampling()`, and the panel's frames then count as every sampled
@@ -1095,12 +1081,7 @@ figure being llvmpipe's own workers at idle, which drew two frames in the
 12 s. A minute at rest on X11 with vsync, the panel up: 88 frames over 88
 `frame at rest: N drawn` lines (1.47 a second) and not one frame line, 0.38 %
 of a core; the scene moving then gives `miss 0/0` and `hold 0.00`, so the
-display hold never deepened. Under wine, where the thread's CPU
-time is not known, `--frame-cpu-log` -- and not `--footprint-log`, which asks
-for cost sampling and so counts the panel's rest frames -- shows the
-per-frame CPU held at 0.35 ms through a rest of nine panel frames in 12 s
-drawn for the figures, with no frame line: the last moving frames' figure,
-not the panel's own. `--frame-times` with the
+display hold never deepened. `--frame-times` with the
 testbed's `--frame-stats-log` (X11, RX 590, 2026-11-05): at rest from
 startup the panel drew a rest frame a half second and the totals counted
 every one -- frames and rows both 124 to 127, GPU 35621 to 36830 us, 403 us
@@ -1932,7 +1913,6 @@ tools/probe/cpubench.c  raw float throughput by thread count
 tools/probe/dibtest.c   what a software present costs: the copy and the blit
 tools/probe/sampler.c   a sampling profiler that needs no elevation
 tools/probe/stacks.c    every thread's call stack, for a program that stopped
-tools/probe/wherewin.c  where Windows says a window and the pointer are
 tools/probe/modes.c     a desktop's displays, adapters and rates; sets one
 tools/probe/scale.c     a display's scale, as Settings has it; sets it
 tools/probe/nap.c       sleep, a timer to wake by, and input once awake
@@ -1970,9 +1950,8 @@ tools/check-crt.cmake         the import-table check that the mingw tree
 tools/macos_universal.py      joins the two macOS slices with lipo
 CMakeLists.txt the build of one tree
 build.sh       the build as one command: every tree, or one target and variant
-run_all.sh     the release testbed four ways at once, with the same options:
-               Wayland and X11, and under wine Direct3D 12 and Vulkan; it
-               builds nothing
+run_all.sh     the release testbed twice at once, with the same options:
+               Wayland and X11; it builds nothing
 fenestal.map   the shared object's exported surface, as a version script
 tsan.supp      ThreadSanitizer suppressions, with the reasoning for each
 lsan.supp      LeakSanitizer suppressions, the same
@@ -2124,11 +2103,10 @@ trees built without a warning from it or anything else. A tag of each
 backend's own is the change to make if a checker ever objects.
 
 **Measured** (2026-10-22). Every Linux environment, each named its
-backend, passed its round with none failed: the four of this desktop at
-`release`, `asan`, `tsan` and `gc` (58 to 80 checks), the six of the bare
-machine at `release` (43 to 66), and the wine environments' three trees
-beside them, whose Win32 changed by its table's three entries. Unforced,
-the choice is the one `absent()` predicts:
+backend, passed its round with none failed: the two of this desktop at
+`release`, `asan`, `tsan` and `gc` (58 to 80 checks), and the six of the
+bare machine at `release` (43 to 66). Unforced, the choice is the one
+`absent()` predicts:
 
 | session | opened, and the line |
 |---|---|
@@ -2228,8 +2206,8 @@ ran until stopped 40 s later; `vulkaninfo.exe` beside the same file found
 no loader, which shows the shadow holds. A program started so writes its
 GPU ranking without Vulkan's entries, so those files were deleted after.
 The stress rounds the same day passed with the scenes on the pointers:
-`x11-vulkan` (101 checks), `win64-vulkan` under wine (85) and
-`win64-vulkan-vm` on win10 and win11 (87 each), each moving the window to
+`x11-vulkan` (101 checks) and `win64-vulkan-vm` on win10 and win11 (87
+each), each moving the window to
 another GPU and back -- a new instance every time, the entries asked
 again.
 
@@ -2346,22 +2324,12 @@ tree's import lists were read off the built images on 2026-11-25: the
 `ucrtbase.dll` directly, with `d3d12`, `dxgi`, `GDI32`, `KERNEL32` and
 `USER32` unchanged. Every
 round passed with none failed, each saying the backend and the renderer it
-was named: the twelve bare environments on the aspire and on the thinkpad,
-Linux's six and wine's six; this desktop's four and wine's four; and both
-renderers in both guests, 72 checks each. On 2026-11-25 the four wine
-environments ran again on the UCRT tree and passed -- Vulkan on X11, 88 and
-23 checks; Direct3D 12 on X11, 92 and 23; winewayland's Vulkan, 54, and
-its Direct3D 12, 57 -- the library's `colour: srgb` report the one line
-the harness's list had not known. Unforced under plain wine, with
-no vkd3d-proton beside the program, the order steps down as built:
-`renderer: Vulkan; passed over Direct3D 12: no adapter builds the
-library's Direct3D 12 pipeline states, and there is no WARP` -- wine's own
-vkd3d makes a device and no pipeline from DXIL, which the adapter list
-asks of each adapter (`d3d_draws_on()`, *Moving to another renderer*).
+was named: the bare environments on the aspire and on the thinkpad, Linux's
+six; this desktop's two; and both renderers in both guests, 72 checks each.
 
 And the third for Linux and macOS, with the Windows laptops beside it
 (2026-10-22): every round passed with none failed, each saying its
-backend and renderer -- this desktop's four, the six Linux environments on
+backend and renderer -- this desktop's two, the six Linux environments on
 the aspire and on the thinkpad, the Mac's two (Metal and Vulkan on
 MoltenVK, 62 checks each), and on each laptop's Windows both renderers on
 each of its two devices (the aspire's HD 530 and GTX 960M, 67 checks each;
@@ -2917,15 +2885,14 @@ renderer's first pick publishes its list, and the window server, told the
 floor at open, is told it again then (`apply_size_bounds()` from
 `fnl_init()`); missed, X11's manager held the window to 556. Measured by the
 round (`stress.py`, the corner carried to the window's own left edge): 683
-(644 since the titlebar's antialiasing became one box; `FLOOR_W`) on X11 for both renderers, on Win32 on both laptops and under wine's X11
-driver. Confirmed by a width sweep of the testbed's `--width` (2026-11-22):
+(644 since the titlebar's antialiasing became one box; `FLOOR_W`) on X11 for
+both renderers and on Win32 on both laptops. Confirmed by a width sweep of
+the testbed's `--width` (2026-11-22):
 requesting 700 and 690 opens at those widths and 670 and 650 both clamp to
 683, and at 683 the bar draws every control it should -- the four checkboxes (then),
 the GPU box, the size box and the four window buttons -- with no overlap or
-truncation, the output box already given way. Wine's Wayland driver lets the
-compositor take the window to 119,
-below what the Win32 backend arms after a resize, and is declared
-(`FLOOR_UNHELD`). With no window manager (bare X11) the library resizes
+truncation, the output box already given way. With no window manager (bare
+X11) the library resizes
 its own window in steps of 16 pixels (`MANUAL_WIDTH_STEP`) and keeps the
 floor to the step: 656, from the 644 the run's floor is (`FLOOR_W` in the
 harness). On the Mac the borderless window is resizable, which
@@ -2947,8 +2914,8 @@ the monitor's, and no floor is asked for.
 
 `ptMinTrackSize` is deliberately **not** set on Win32. Bounding the resize means
 the client's idea of its size and the window's can disagree while the size is
-changing, which under wine painted a 34-point titlebar into a one-pixel window
-thirty times a second. Nothing bounds the drag, so the two cannot diverge; the
+changing, and a titlebar is then painted into a window smaller than the floor.
+Nothing bounds the drag, so the two cannot diverge; the
 timer asks `GetAsyncKeyState` for the mouse button to tell a finished drag from
 a paused one. `WM_EXITSIZEMOVE` is not usable for this — `WM_ENTERSIZEMOVE`
 arrives reliably and its partner does not, and a bracket whose closing half can
@@ -3123,8 +3090,7 @@ frame in `events_post_state()` like the other notifications, by the name
 and by the size, since two monitors alike in size are still two. The event
 carries the size and not the name, which has no upper bound an event could
 hold; `fnl_output_name()` is how it is read, as the clipboard's text is.
-The round checks it beside the move between outputs. Wine on Wayland never
-says the window moved, so it posts none there either.
+The round checks it beside the move between outputs.
 
 ### Pointer capture
 
@@ -3377,10 +3343,9 @@ other, and core takes the age from now:
 - Win32's `GetMessageTime()` is on `GetTickCount()`'s clock, in its steps
   of about 16 ms whatever `timeBeginPeriod()` asks: one input reads as a
   whole number of steps, and a mean over many reads through, since both
-  readings fall anywhere in theirs. So on Windows itself the time comes
-  from raw input instead (below), and the tick is what is left where that
-  will not run. Under wine `GetTickCount()` counts milliseconds, and the
-  tick is the time.
+  readings fall anywhere in theirs. So on Windows the time comes from raw
+  input instead (below), and the tick is what is left where that will not
+  run.
 - Cocoa's `NSEvent.timestamp` is the system's uptime, as
   `NSProcessInfo.systemUptime` is, stamped as the pump dispatches it --
   a key, modifier, mouse or wheel event only, as Win32 stamps its key and
@@ -3424,14 +3389,8 @@ drain.
 
 By kind elsewhere (2026-10-31, `1d987ac`, the testbed with
 `--frame-times`, one kind at a time, an input every 0.3 s, so each wakes
-a window at rest; each figure given to the kind echoed before it). Under
-wine on the thinkpad's bare Xorg, lavapipe at 60 Hz, uinput's hands, the
-stamp wine's millisecond tick: a key 7.75 ms (80 of 80 stamped, longest
-31.9), a middle button 7.59 (80 of 80, 26.3), a wheel step 1.24 (40 of
-40, 7.5), motion 4.06 (42 of 43) -- the one unstamped the motion an entry
-posts, 71 ms. A key's or a button's release comes 50 ms after its press,
-while lavapipe still draws the press's frame, and waits for the next;
-that is the 7 ms, where a wheel step alone is 1.2. On the Mac, Metal on
+a window at rest; each figure given to the kind echoed before it). On the
+Mac, Metal on
 the HD 630, the agent's posted CGEvents, `NSEvent.timestamp` against
 `systemUptime`: a key 1.78 ms (61 of 62 stamped), a wheel step 1.58 (23
 of 23), a button 3.69 (39 of 39; the tail of 12 to 15 ms two presses in
@@ -3461,8 +3420,8 @@ of every kind the round's hands send counted, and how many came stamped.
 Xorg on the bare machines, 507 of 507 and 509 of 509; XWayland on this
 desktop's GNOME, 395 of 395 and 396 of 396; evdev under KMS, 740 of 741 to
 744 of 744, on both kernel drivers; GNOME's Wayland, 233 of 242; weston,
-278 to 285 of 304 to 307; wine on X11, Wayland and cage, 92 to 96 in a
-hundred. So every server's clock is the library's, and what goes
+278 to 285 of 304 to 307. So every server's clock is the library's, and
+what goes
 unstamped is what the code says has no stamp of its own -- on Wayland the
 motion an enter posts. A round's mean is no figure: it holds the inputs
 around every resize, move and loss the round makes, and the longest is a
@@ -3516,19 +3475,16 @@ keep the tick's age, and a capture, which asks the process who holds the
 mouse, reads its motion from the process's registration pointed at the
 window. One registration a device is all a process has and the last made
 wins, so it is the host's and not a window's: `raw_point()` points it at
-the capturing window, else at the one in front -- which under wine is
-where the wheel is read -- and `raw_give()` puts back the program's own,
-what it had when it last held the device, when no window wants it, so a
-window opening, closing or taking the focus cannot take another's capture
-or wheel echo away. Seen on aspire (2026-10-31, a probe of the library's
-that registers both devices on a window of its own, before `fnl_init()`
-and after): a key typed into another program in front reaches no report
-and counts no input; registered before, the library leaves both devices
-to the program; after, the program takes them from the thread; and the
-capture works in both. Before the give-back the program's mouse ended at
-the first capture, for the life of the process. Not under wine: its tick
-is a millisecond already, and its wheel is read from raw input on the
-window (*Wine on the bare machine*), which the thread would take.
+the capturing window, else at the one in front, and `raw_give()` puts back
+the program's own, what it had when it last held the device, when no
+window wants it, so a window opening, closing or taking the focus cannot
+take another's capture away. Seen on aspire (2026-10-31, a probe of the
+library's that registers both devices on a window of its own, before
+`fnl_init()` and after): a key typed into another program in front reaches
+no report and counts no input; registered before, the library leaves both
+devices to the program; after, the program takes them from the thread; and
+the capture works in both. Before the give-back the program's mouse ended
+at the first capture, for the life of the process.
 
 Measured on schenker under Windows, the testbed on Vulkan on the GTX 1050
 Ti, 60 Hz, driven by the agent's `SendInput` (which Windows hands to raw
@@ -3574,11 +3530,8 @@ too: they share virtual-key codes with the navigation cluster and the other
 Enter, so a held Up arrow would read as a held keypad 8 that no release ever
 clears. Print Screen is a release with no press, because the
 press is the shell's. And where right Alt is AltGr, Windows sends a left Ctrl
-press ahead of it. Driven under wine, the table holds for every key wine can
-place; one it cannot — its scancode comes from matching the X keymap against
-layouts it knows — arrives with a code no keyboard sends and is
-`FNL_KEY_UNKNOWN`. Print Screen delivered nothing at all there, so that row is
-the documented behaviour and **unverified**.
+press ahead of it. Print Screen's row is the documented behaviour and
+**unverified**.
 
 **Auto-repeat is delivered only to a text field.** Every binding this library
 owns is a toggle, and a held F11 fullscreening thirty times a second would be
@@ -3781,14 +3734,10 @@ A real dead key from a real layout is driven wherever the window types
 through this desktop's: the round switches GNOME's input source to German
 with its dead keys under the running window (`desk-layout`), types, and
 switches back. On Wayland that is the compositor's input method, on X11 the
-library's composer, under wine on X11 wine's: all three type nothing for the
-accent, `é` after it and `ù` after Shift's, and the key is `´` again once
-the layout is back. Where they differ is theirs to — the accent and a space
-are U+0027 through the input method and under wine and U+00B4 from the
-library — so the check takes either. A dead key made by editing the X
-keymap under wine was tried first and is no test of anything: the accent and
-the letter arrived apart, U+00B4 U+0065, and keys after it came without
-their presses.
+library's composer: both type nothing for the accent, `é` after it and `ù`
+after Shift's, and the key is `´` again once the layout is back. Where
+they differ is theirs to — the accent and a space are U+0027 through the
+input method and U+00B4 from the library — so the check takes either.
 
 The composer as Wayland's fallback is typed through in a window as well:
 GNOME always has an input method, so the round is started with it left
@@ -3813,18 +3762,11 @@ coordinates that form takes -- not the client pixels the composition
 form's point is in -- and the composition window, never shown, is put at
 it as well (`ImmSetCompositionWindow`),
 since an IME may place its candidates by that one. `imm32.dll` is opened
-at run time (`imm_load()`), off the link line. Left to `DefWindowProc`,
-wine on X11 showed a dead key's accent in a box of its own: an
-override-redirect X window of the program's, 25x36, white with the accent
-in it, at the window's bottom-left, mapped while the accent was held -- a
-watcher on the X server saw it map and unmap at each of the round's dead
-keys.
+at run time (`imm_load()`), off the link line.
 
 **Not driven:** an input method's composition on Windows itself, where a
 dead key is the layout's and composes nothing, and so where its candidate
-list lands; and any of it under wine on Wayland, which does not type
-through the desk's layout at all (see tools/drive/README.md *Driving a
-window*).
+list lands.
 
 ### The clipboard
 
@@ -4022,8 +3964,9 @@ each window with its own NSWindow, layer, delegate and render thread (below).
 The window position (`x_pt`/`y_pt`) is honoured by X11, Win32 and Cocoa, and
 ignored by Wayland (the compositor places) and KMS (a window is an output).
 Built and exercised on this desktop (release, 2026-11-23): the single-window
-rounds and the two-window check pass on `x11-vulkan`, `win64-vulkan`
-and `win64-d3d12`, Win32's process-global pointer calls -- the clip, the
+rounds and the two-window check pass on `x11-vulkan`,
+`win64-vulkan-native` and `win64-d3d12-native`, Win32's process-global
+pointer calls -- the clip, the
 show count and the raw mouse registration -- are the host's,
 both windows draw the scene (the
 testbed's scene state is per window, keyed by the app), and `find_window()`
@@ -4091,11 +4034,11 @@ The backend seam splits with it, and along a line the seam already draws:
 `open` becomes `host_open` and `window_open`, `close` becomes `window_close`
 and `host_close`, `pump`/`wakeup`/`check_error`/`absent`/`host` move to the
 host, and every entry that names a window's geometry, state, outputs, scale,
-capture, clipboard or title stays where it is. `FnlBackendVtbl` has 44
-entries and eleven are the host's — `absent`, `host`, `shared_driver`, `open`,
-`close`, `pump`, `wakeup`, `check_error` and the three `gpu_driver*`; the rest
-do not change. The renderer seam does not split at all: `create_surface` and
-everything under it is one window's — except, on Vulkan, the instance and the
+capture, clipboard or title stays where it is. `FnlBackendVtbl`'s host
+entries are `absent`, `host`, `open`, `close`, `pump`, `wakeup`,
+`check_error` and the three `gpu_driver*`; the rest do not change. The
+renderer seam does not split at all: `create_surface` and everything under
+it is one window's — except, on Vulkan, the instance and the
 device, which are the host's and are what `App::host->renderer_host` holds
 (below).
 
@@ -4343,9 +4286,9 @@ first time, and publish their keys under a `simple_mtx` TSan cannot see.
 `tsan.supp` names the three functions the reports were in
 (`object_keys_equal`, `cache_key_equal`, `radv_bind_dynamic_state`), checked
 against `x11-vulkan`'s two-window check under tsan on this desk's RX 590.
-Passing now: the two-window check on `x11-vulkan`,
-`win64-vulkan` (wine) and `win64-vulkan-native@schenker` on both of its GPUs,
-three Intel rounds and one NVIDIA round, 116 checks each; `x11-vulkan` under
+Passing now: the two-window check on `x11-vulkan` and
+`win64-vulkan-native@schenker` on both of its GPUs, three Intel rounds and
+one NVIDIA round, 116 checks each; `x11-vulkan` under
 asan; and the tsan round's own checks, its two-window check failing on the
 harness's pointer sweep of a slow build and not on a check of the library's.
 Wayland's second window is built and driven by hand (above); its round,
@@ -4494,9 +4437,7 @@ through. Both anchors are in the tables below.
 **A held turn is anchored where its hold was due, not where it came back.**
 No timed wait returns early, so an anchor read after the hold spaces every
 turn by the period *plus the wait's lateness*, and a rebuild dated the same way
-adds it again. Under wine the hold comes back 0.34–0.63 ms late (the mean of
-each second's sixty), which is two frames a second: 57–58 fps at 15 to 45
-sizes a second where X11 lost one at most. So `pace_at` is the deadline when
+adds it again. So `pace_at` is the deadline when
 the hold overran it by less than `PACE_LATE_MAX` (2 ms — more is a stall, and
 the next turn is spaced from where it ended), and a rebuild made by a paced
 turn dates from that turn's anchor rather than from its own clock read
@@ -4504,14 +4445,12 @@ turn dates from that turn's anchor rather than from its own clock read
 every rebuild that fell within a period of the last paced turn from that turn
 was tried, and read 62–63 fps on X11 at 45 and 60 sizes a second. With both
 rules, three sweeps of the table below read 60 on X11 in twenty of twenty-one
-cells, and 59–62 under wine around 60 — what is left there is the period
-estimate, which wine holds to 16.62–16.80 ms rather than X11's 16.63–16.73,
-and a hold cut short, which is meant to be early. `--frame-times` prints the
-estimate as `period`. On Windows itself it is no looser than under wine:
-at 30 and 60 sizes a second, 16.53–16.69 ms on schenker and 16.64–16.76 on
-aspire, with one cell there reaching 17.27, against wine's 16.64–18.82 in
-the same sweep. X11 also has the refresh RandR reports, and spaces by the
-larger of that and its estimate (below).
+cells -- what is left there is the period estimate and a hold cut short,
+which is meant to be early. `--frame-times` prints the estimate as `period`.
+On Windows it is no looser: at 30 and 60 sizes a second, 16.53–16.69 ms on
+schenker and 16.64–16.76 on aspire, with one cell there reaching 17.27. X11
+also has the refresh RandR reports, and spaces by the larger of that and its
+estimate (below).
 
 Safe in both directions, which is what makes it safe to leave on. An estimate
 that runs long keeps the queue draining, so the acquire goes on not blocking and
@@ -4560,10 +4499,10 @@ rested window gives; the second laptop's NVIDIA device is 57 either way,
 and the Intel devices, whose rebuild is longer than a period, are where
 they were at 29 and 34. Lowering the sixty for every estimator is the
 alternative and was not tried: it guards the late-latch delay as well. On
-the build with it: the bare round, Wayland 53, X11 74, wine 65, wine on
-Wayland 38, the two guests and the first laptop 66 each and the second 63;
-`minimal.py` on all eight, 19 each; AddressSanitizer and ThreadSanitizer on
-the two native targets, 53 and 74; and a sweep in which the four local
+the build with it: the bare round, Wayland 53, X11 74, the two guests and
+the first laptop 66 each and the second 63;
+`minimal.py`, 19 each; AddressSanitizer and ThreadSanitizer on
+the two native targets, 53 and 74; and a sweep in which the two local
 environments read 59 to 62 in every cell and the laptops what they did. None
 failed.
 
@@ -4654,27 +4593,6 @@ turn-anchored:
 | 45 | 90 → 60, 13.5 → 14.0% | 60, 7.5% | 90 → 60, 17.1 → 17.3% |
 | 60 | 60 → 60, 15.1 → 14.8% | 60, 8.6% | 62 → 59, 20.0 → 19.8% |
 | 250 | 60 → 60, 15.5 → 14.6% | 60, 10.2% | 57 → 60, 32.3 → 32.6% |
-
-The same sweep with wine's Wayland driver beside the other three, one run,
-467 s:
-
-| sizes/s | Wayland | X11 | wine on X11 | wine on Wayland |
-|---|---|---|---|---|
-| idle | 60 fps, 2.2% | 60, 2.2% | 60, 2.7% | 60, 2.5% |
-| 5 | 60, 2.7% | 59, 3.8% | 60, 5.8% | 60, 3.8% |
-| 15 | 60, 4.0% | 60, 8.8% | 60, 10.7% | 60, 6.2% |
-| 30 | 60, 5.5% | 60, 9.3% | 60, 12.8% | 60, 10.0% |
-| 45 | 60, 7.2% | 60, 10.8% | 60, 16.5% | 60, 12.7% |
-| 60 | 60, 6.7% | 60, 13.2% | 60, 21.0% | 60, 16.5% |
-| 250 | 60, 10.5% | 60, 14.5% | 60, 38.3% | 62, 32.5% |
-
-Wine costs what it cost through either driver, less through the Wayland one
-at every rate that resizes. The loop's per-second frame time in those logs,
-at 60 and at 250 sizes a second, is 16.57–16.66 and 16.18–16.70 ms under
-wine on X11 and 16.51–16.67 and 15.68–16.64 ms under wine on Wayland,
-against X11's 16.72–16.78 and 16.66–16.69: the looseness is wine's on either
-driver and not XWayland's. That is the frame as it ran and not the period
-estimate itself, which nothing prints.
 
 Wayland is the control and is flat at 60 throughout: it waits on
 `wl_surface.frame` for every vsynced frame and has no anchor to get wrong. That
@@ -4821,14 +4739,14 @@ machines: frames presented and per cent of one core. A size request is a
 change, so a rate under the refresh is now drawn at about three frames a
 request -- the one that shows it and `REST_SETTLE` after -- and not at 60.
 
-| sizes/s | x11-vulkan | wayland-vulkan | win64-vulkan (wine) | bare@thinkpad, `noshm` |
-|---|---|---|---|---|
-| idle | 60, 2.3% → 0, 0.3% | 59, 2.5% → 0, 0.2% | 60, 3.0% → 0, 0.5% | 60, 54% → 0, 0.2% |
-| 5 | 60, 4.3% → 20, 2.7% | 60, 3.0% → 20, 1.3% | 60, 5.7% → 20, 3.8% | 60, 57% → 30, 21% |
-| 15 | 60, 7.2% → 20, 4.8% | 60, 4.0% → 30, 2.5% | 60, 11.5% → 20, 6.5% | 60, 79% → 30, 66% |
-| 30 | 60, 9.7% → 60, 8.7% | 60, 5.8% → 60, 5.5% | 59, 14.8% → 60, 13.3% | 60, 98% → 60, 98% |
-| 60 | 60, 13.2% → 60, 13.0% | 60, 8.0% → 60, 8.2% | 60, 20.2% → 60, 19.3% | 60, 113% → 60, 113% |
-| 250 | 60, 14.2% → 60, 14.2% | 60, 9.5% → 60, 9.2% | 59, 20.3% → 60, 19.3% | 60, 114% → 60, 114% |
+| sizes/s | x11-vulkan | wayland-vulkan | bare@thinkpad, `noshm` |
+|---|---|---|---|
+| idle | 60, 2.3% → 0, 0.3% | 59, 2.5% → 0, 0.2% | 60, 54% → 0, 0.2% |
+| 5 | 60, 4.3% → 20, 2.7% | 60, 3.0% → 20, 1.3% | 60, 57% → 30, 21% |
+| 15 | 60, 7.2% → 20, 4.8% | 60, 4.0% → 30, 2.5% | 60, 79% → 30, 66% |
+| 30 | 60, 9.7% → 60, 8.7% | 60, 5.8% → 60, 5.5% | 60, 98% → 60, 98% |
+| 60 | 60, 13.2% → 60, 13.0% | 60, 8.0% → 60, 8.2% | 60, 113% → 60, 113% |
+| 250 | 60, 14.2% → 60, 14.2% | 60, 9.5% → 60, 9.2% | 60, 114% → 60, 114% |
 
 The thinkpad's X server took 31% of a core more at rest before, and nothing
 after; `fenestal-pace` there had been 50% lavapipe's four rasteriser threads
@@ -4896,8 +4814,7 @@ costs, compared*, which has the measurement):
   readback and copy in it, a wait that blocks out. The late-latch cap's
   `late_cost` is nearly the same span in wall time, up to the present
   call, which the pacing needs; the figure falls back to a wall-clock mean
-  (`App::wall_cost`) where the thread's CPU time is not known (Windows
-  under wine).
+  (`App::wall_cost`) where the thread's CPU time is not known.
 
 `fnl_frame_gpu_ms()` and `fnl_frame_cpu_ms()` read them from any thread;
 the testbed shows both under its counter, and `1000 / max(gpu, cpu)` as the
@@ -5677,35 +5594,6 @@ fullscreen and back, maximize and restore, and the border carried out with
 the frame looked at, on both laptops' Windows, Direct3D 12 and Vulkan on
 each GPU, all held.
 
-**Under wine on Wayland the child is there from the start.** Wine 11.20
-does not let
-a window's surface go with its swapchain: `vkDestroySurfaceKHR` parks it
-(`use_window_client_surface(FALSE)` in `win32u`) for the window's next one,
-attached and still showing its last frame, until the window is destroyed.
-Its Wayland driver puts each client subsurface directly above the window's
-own surface (`wl_subsurface_place_above()` the parent), so a child made at
-a move goes *under* that frame. Under cage the round lost the window after
-the first move on all three bare machines: wine was handing the pointer to
-the window (`WM_MOUSEMOVE` on the toplevel, traced with `+msg`), but the
-child's surface took five presents and then no more -- wlroots sends no
-frame callback to a covered surface, so the present blocked, and the
-events waiting on the next frame were never drained. Weston sends the
-callbacks, and the round passed there over a frame that was most likely
-frozen. So under wine's Wayland driver `win32_open()` makes the child
-before the window is shown, the window itself is never presented into, and
-each move destroys the child it leaves, which is what frees its surface.
-Not under its X11 driver: there a child is drawn offscreen and copied into
-the window (`X11DRV_client_surface_present()`), and with the child from
-the start every bare machine's Xorg read the window 100% black, Composite,
-Present and DRI3 all there; XWayland on this desktop read it 0% black.
-The difference is the client's, not the server's: wine there had no
-`libXcomposite.so.1` to load, so winex11 never redirected the child and
-its copy read nothing, and after a move the window kept the frame the
-move left for good (*Measured across a lift*, below). With the library
-in the bare machines' set a child shows there too; the window is still
-presented into until a move, since a child under winex11 is a copy at
-every present that the window itself does not need.
-
 **On Wayland a move presents into a subsurface of its own.** A window
 server can claim a surface's frames as well. Measured on GNOME Shell 50.1:
 a window moved from RADV -- or from radeonsi, with no explicit sync on the
@@ -5788,23 +5676,13 @@ latch counts that wait as the frame's cost and learns a shorter hold
 from latch to screen against 14.8 in the same session. Why NVIDIA's
 driver holds the subsurface's images longer is its own.
 
-**cage shows the same** (wlroots, on the same machine and GPU, 10 s
-each, 2026-10-30):
-
-| cage, the 1050 Ti | rate | missed | shown p99 | latch to screen p50 |
-|---|---|---|---|---|
-| opened there, its own surface | 59.4 fps | 2 of 594 | 33.3 ms | 17.7 ms |
-| moved there, the subsurface | 60.0 fps | 0 of 600 | 16.67 ms | 28.6 ms |
-| the HD 630, which drives the panel | 60.0 fps | 0 of 600 | 16.67 ms | 19.1 ms |
-
-**So the window keeps opening on its own surface.** On two compositors
-the own surface misses a refresh in one or two hundred where the GPU
-drawing does not drive the panel, and is clean where it does; the
-subsurface misses none and costs 4 to 11 ms on every frame. Presenting
-into a subsurface from the start would pay that on every frame of every
-window to save a rare miss that only a GPU across PRIME shows, and the
-library does not yet know which GPU drives the panel. GNOME is the one
-compositor of the three not measured so (TODO.md).
+**So the window keeps opening on its own surface.** The own surface misses a
+refresh in one or two hundred where the GPU drawing does not drive the
+panel, and is clean where it does; the subsurface misses none and costs 4 to
+11 ms on every frame. Presenting into a subsurface from the start would pay
+that on every frame of every window to save a rare miss that only a GPU
+across PRIME shows, and the library does not yet know which GPU drives the
+panel. GNOME is the one compositor of the two not measured so (TODO.md).
 
 **The list is the pick's, and the index is its order.** Each renderer's
 pick already walks every device it could draw on and logs a line per device
@@ -5954,19 +5832,6 @@ machine sat idle is a third over the rest. The list growing is an
 event says to read the list again, and its length is compared beside the
 GPU in use.
 
-**Under wine the others are listed before the one drawing is built.** There
-Direct3D 12 is vkd3d-proton on the same Vulkan driver, so the listing is a
-second Vulkan instance in the process beside a swapchain that presents
-(`FnlBackendVtbl::shared_driver`). On NVIDIA's 580 under weston and cage, both
-laptops, the window's Direct3D 12 program aborted at startup (exit code 3, no
-line): with `WINEDEBUG=+seh`, vkd3d-proton's present-wait thread called a null
-pointer inside `vkWaitForPresentKHR` within the 37 ms the Vulkan instance was
-being listed and destroyed. Wine's own table for that call is per device, so the
-null is the driver's. Not on Xorg, and not on lavapipe. So `fnl_init()` lists
-every other renderer the list spans before it builds each candidate
-(`gpu_list_early()`), and the thread after the first frame publishes what they
-said; the cost is paid at startup there, 91 ms for Vulkan's three on aspire.
-
 **A move to another renderer is a swap on the render thread.** The loop
 raises it as any move (`gpu_switch_owed()`, `App::renderer_next`), the
 caller is told `on_gpu_lost` while the old renderer still answers
@@ -5985,28 +5850,12 @@ asked of a renderer that is not there, and the build is tried each turn.
 **Driven (2026-10-23), every move across and back in each list.** This
 desktop: X11 and Wayland, each started on Vulkan, release
 and under ASan, TSan and the `gc` tree (98, 73, 99 and 74 checks, none
-failed), and wine on X11 and on Wayland from Vulkan and from Direct3D 12.
-Both laptops' Linux: X11, weston and KMS (87, 65 and
+failed). Both laptops' Linux: X11, weston and KMS (87, 65 and
 62 checks), KMS and weston under ASan and TSan. Both laptops' Windows,
 each GPU, from Direct3D 12 and from Vulkan: five GPUs listed, 91 and 92
 checks. The guests, WARP and lavapipe. The Mac: Metal to Vulkan on
-MoltenVK and back, on one GPU, 77 checks. What is not
-moved to: Direct3D 12 under wine's own vkd3d, which makes the device and
-refuses every DXIL pipeline state. Each adapter list -- the pick's and
-`list_gpus`' alike -- builds the rectangle's pipeline state on a device
-made for the question and leaves out an adapter where it is refused,
-with a line (`GPU left out: ..., whose Direct3D 12 builds none of the
-library's pipeline states`) -- under wine alone, since on Windows a
-driver runs DXIL to be a Direct3D 12 driver at all, and the build cost
-each list some 100 ms there (22 to 25 ms without it, 122 to 261 with,
-on both laptops' three adapters) -- so plain wine lists no Direct3D 12
-GPU at all: no entry in the GPU box that comes back, and none for the ranking to
-measure as nothing on every display (2026-10-31, this desktop: before, an
-"ATI Radeon HD 5600 Series" entry, wine's name, measured 0 on each of
-three displays). The harness's `NO_MOVE_TO` stays for a wine that lists
-one; the d3d12 environments load vkd3d-proton, where the adapter builds
-and is listed, and move both ways. And NVIDIA's own driver under TSan,
-which a round does not start on either. The way back, forced
+MoltenVK and back, on one GPU, 77 checks. And NVIDIA's own driver under
+TSan, which a round does not start on either. The way back, forced
 (`renderer-move-refused@1`, the gc tree, X11 here): the window drawn on
 with the renderer it had, on the GPU it had, to the end of the round.
 
@@ -6155,8 +6004,8 @@ nothing (`src/backend/kms/kms_driver.c`).
 
 **The KMS backend's alone.** A move needs the GPU held by nothing, and a
 window server can hold it where no client can let go: Xorg keeps
-NVIDIA's open through its X driver for as long as it runs, and wlroots,
-cage's library, opens every card. On KMS the program is the machine's only
+NVIDIA's open through its X driver for as long as it runs, and wlroots opens
+every card. On KMS the program is the machine's only
 display client -- the panel's card (Intel's) is its own, and the NVIDIA
 card it closes at open when it has no output to give -- so the renderer is
 all that holds the GPU. Where the NVIDIA card *is* the display's -- the
@@ -6164,7 +6013,7 @@ machine's one GPU, or `FNL_KMS_OUTPUT` naming an output wired to it -- the
 backend holds it for the window's life, and lists no move at all, said
 once at start, rather than offer one the helper refuses each time. Under a
 window server the move is refused with a line, and the other driver's boot
-entry is the way there, as it is for a round on Xorg, weston or cage.
+entry is the way there, as it is for a round on Xorg or weston.
 
 **The window stays; the renderer is built again.** What holds the GPU inside
 the process is the renderer's, and a Vulkan instance destroyed lets it go,
@@ -6203,8 +6052,8 @@ each `on_gpu_lost`, or the move is refused.
 
 The move entries are named by Vulkan's GPU alone, and the list is listed
 again once a move has landed, since a GPU's name and who can draw on it are
-its driver's (`gpu_relist_landing()`); never while a move runs, and not on
-the way back from one that missed, where the list stands.
+its driver's; never while a move runs, and not on the way back from one that
+missed, where the list stands.
 
 **Asked for through the GPU list.** With FNL_GPU_DRIVER set each GPU that
 can move is an entry more, `<GPU>, on <driver>`, which `fnl_request_gpu()`
@@ -6570,10 +6419,8 @@ window opens, so at the start, where the GPU is picked, a rate not yet
 said takes a kept display of that output and size; and figures kept @0,
 by a first start that knew no rate, become the rate's once it is known
 and none are kept for it, the file rewritten so -- or the output is
-measured again under a second name. Win32 under wine is the other
-backend that reads late: wine's DISPLAY1 was kept as `@0` and `@60` side
-by side on this desktop, three entries measured twice (2026-10-31).
-Wayland names no output before the window is shown: the start orders by
+measured again under a second name. Wayland names no output before the
+window is shown: the start orders by
 each entry's best anywhere, nothing is measured until the window enters
 an output, and it then goes to that display's first entry. The window,
 not the display, is
@@ -6768,8 +6615,7 @@ put on the CPU's clock by the queue's calibration beside a fence the CPU
 waited on -- the start after the copies' end in every trial, 80 a GPU,
 submitted apart or in one call: schenker's HD 630 by 0.006 to 0.019 ms
 and GTX 1050 Ti by 0.000 to 0.015, aspire's HD 530 by 0.005 to 0.024 and
-GTX 960M by 0.002 to 0.037, and vkd3d-proton under wine on this desktop's
-RX 590 by 0.007 to 0.02. So D3D12's span holds no tail of the frame
+GTX 960M by 0.002 to 0.037. So D3D12's span holds no tail of the frame
 before, as Vulkan's does not.
 
 What did not differ, anywhere: a top-of-pipe stamp against a
@@ -6804,11 +6650,11 @@ The clock is `CLOCK_THREAD_CPUTIME_ID` on Linux and macOS, a system call of
 about a microsecond, two a frame; on Windows `QueryThreadCycleTime()`, the
 time-stamp counter while the thread runs, turned into seconds at the counter's
 rate measured against `QueryPerformanceCounter()` from the clock's first reading
-(`GetThreadTimes()` counts 15.6 ms ticks). Wine 10.0's `QueryThreadCycleTime()`
-fails (native Windows on aspire: a 200 ms busy loop reads 193.7 ms); there, and
-wherever the time is not known, the figure falls back to a wall-clock mean over
-recording and submitting (`App::wall_cost`). `late_cost` keeps that span for the
-pacing, which needs wall time. Both means start again on another device, whose
+(`GetThreadTimes()` counts 15.6 ms ticks; on aspire a 200 ms busy loop reads
+193.7 ms). Wherever the time is not known, the figure falls back to a
+wall-clock mean over recording and submitting (`App::wall_cost`).
+`late_cost` keeps that span for the pacing, which needs wall time. Both
+means start again on another device, whose
 CPU figure can differ by the whole copy.
 
 Checked against a rate drawn, flat out: the predicted rate over the
@@ -7119,8 +6965,8 @@ its pointer-capture section, the window cycling through heights of 878,
 
 **Driven** (2026-10-24, release): every environment of this desktop and the two
 guests, the GPU box's moves across and back in each -- X11 and Wayland with
-Vulkan (101 and 73 checks), wine on X11 and on Wayland with Vulkan and Direct3D
-12 (85, 54, 88 and 57), and `win10` and `win11` with each (87 each) -- none
+Vulkan (101 and 73 checks), and `win10` and `win11` with each (87 each) --
+none
 failed, each move's `EV gpu` arriving after its dissolve within the round's
 wait. The Pi's console, 58 checks, the moves across V3D and lavapipe and back,
 none failed. The laptops on their live keys: schenker's console on nouveau and
@@ -7265,37 +7111,12 @@ black. lavapipe's first frame after a build is never seen, only its
 second -- the read-back frame covers the first. A loss on lavapipe there
 (`gc`, `FNL_FAULT=device-lost`): black from the next sample, 35 ms on,
 through the rebuild, nothing older at any point; whether the black lands
-before or after the old swapchain goes is closer than a sample. Under
-wine on bare Xorg (thinkpad, wine 11.20) a move with no transition holds
-the read-back frame as the guests do (283 ms onto lavapipe, 1080 ms back
-through vkd3d's build), but a loss does not show black: the frame on
-screen at the loss stands frozen through the rebuild, 0 black of 425
-samples, since winex11 shows a child's pixels only through its copy at
-each present (`X11DRV_client_surface_present()`), and the hold's black is
-painted into the child by GDI, which nothing copies. It is the last frame
-and never an older one.
-
-That copy needs Xcomposite, and wine loads it at run time: with no
-`libXcomposite.so.1` -- Arch makes `libxcomposite` an optional dependency
-of wine, and the bare machines' sticks have not got it -- winex11 never
-redirects the child (`client_surface_update_offscreen()`, `if
-(usexcomposite)`), copies from an unmapped window and shows nothing of
-it. Every frame after a move under wine on bare Xorg is then drawn and
-never shown: the window keeps the frame it left, the bar frozen, which
-`content_black_pct()` reads as fine, and the "100 % black" of a child
-there from the start (*Under wine on Wayland the child is there from the
-start*) is the same missing library. Lent this desktop's library for the
-one process, the frames walk on lavapipe after the move and the
-read-back frame holds through the way back. So `libxcomposite` is in the
-bare machines' package set (`bare_driver.DISTROS`, `libxcomposite1` on
-Debian), and the round no longer takes a picture with no black in it for
-a live one: after each GPU move, where the environment reads pixels, one
+before or after the old swapchain goes is closer than a sample.
+The round reads the frame itself, so a frozen one does not pass for a
+live one: after each GPU move, where the environment reads pixels, one
 full-resolution row across the scene is read twice half a second apart
 (`scene_row()`, `LIVE_APART`), and the two must differ while the scene
-moves -- the bar is narrower than `content_black_pct()`'s step. With the
-library on the thinkpad, `win64-d3d12-bare@thinkpad` passes whole, 73
-checks, the picture moving after the move away and back; with it hidden
-from one process, every pair after a move reads the same.
+moves -- the bar is narrower than `content_black_pct()`'s step.
 
 ### Composite alpha, and what pre-multiplied costs the blend state
 
@@ -8026,14 +7847,8 @@ shift in their vertex stages' shared `ScenePush`), so the star there draws a
 real TAAU picture -- the comparison of the star against MSAA and MLAA is what
 remains owed, in TODO *Temporal upscaling, measured*.
 
-What has been measured since is what it draws and that its order is agreed
-with. Direct3D 12 draws it (2026-11-22): `win64-d3d12` under wine wrote a
-`complete` benchmark record -- 59.997 fps, p99 18.45 ms over 1200 frames, the
-scene moving -- and a frame read back off the window has the star in it and
-the titlebar's TAAU box ticked, so the one renderer whose environment was shut
-when this was written is the third of the three. Windows draws it as well as
-wine: the `win10` guest, on WARP, wrote a `complete` record of 307 frames in
-20 s (2026-11-22).
+What has been measured since is what it draws: the `win10` guest, on WARP,
+wrote a `complete` record of 307 frames in 20 s (2026-11-22).
 
 The resolve's order is the validation layer's business, and the layer is
 silent on it (2026-11-22). An `asan` tree with Khronos' layer enabled in the
@@ -8711,19 +8526,6 @@ output's name and size follow the window there and back, told by
 `FNL_EVENT_OUTPUT`. 49 checks with `--capture` on the panel, 48 with
 `FNL_DRIVE_BARE_OUTPUT=HDMI-A-1`, none failed either way.
 
-**Wine on Wayland opens on its primary, which no pointer moves.** wine
-10.0's Wayland driver sorts the outputs with the one at (0,0) first and
-the rest left to right, and makes the first its primary and DISPLAY1
-(`output_info_cmp_primary_x_y()`, `dlls/winewayland.drv/display.c`). On
-this desktop mutter has DVI-D-1 at (0,159) and DP-1 at (1920,0), so with
-nothing at (0,0) the leftmost, DVI-D-1, is wine's first and its primary
-both, where GNOME's primary is DP-1. `win32_open()` makes its window
-with `CW_USEDEFAULT`, which wine puts on the primary wherever the
-pointer is (seen from inside under both of wine's drivers, 2026-10-31),
-so the round's pin by the pointer cannot reach another output there
-(`PIN_UNHELD`); DP-1 at (0,0) in GNOME's layout would make it wine's
-primary.
-
 **A suspend needs nothing here either, on lavapipe.** `fenestal-pace
 --draw` on weston, started detached as on X11, and the thinkpad put to
 sleep for a minute (`rtcwake -m mem -s 60`, deep, the kernel's entry and
@@ -9229,13 +9031,10 @@ swapchain's call, said nothing through the `asan` and `tsan` rounds of
 `x11-vulkan` and `wayland-vulkan` (2026-11-28, the layer proved mapped).
 These border figures are `pace.py`'s old count; counted over the press
 (`frames_between()`, 2026-10-31, two sweeps) `x11-vulkan` draws 52 to 57
-fps through the drag, wine's Vulkan 53 to 58, Direct3D 12 under wine
-35 to 37 on X11 and 18 to 23 on Wayland -- the last two read near 60
-before, the CPU of every column unchanged.
+fps through the drag.
 Counted again at `7f03aca` (2026-11-28, `pace.py --border`, vsync on by
-`FNL_VSYNC=1`): `x11-vulkan` 59, wine's Vulkan 60 on X11 and 59 on
-Wayland, Direct3D 12 59 and 57 -- the gap is gone; with vsync off, as it
-now is, 107, 129 and 130, and Direct3D 12 131 and 128.
+`FNL_VSYNC=1`): `x11-vulkan` 59 -- the gap is gone; with vsync off, as it
+now is, 107.
 Direct3D 12's wait is made the same way (*Measured on Windows itself*).
 
 **And where the renderer holds no ack, the backend holds it until Present says
@@ -9316,15 +9115,6 @@ a commit that went from one that did not. Neither WSI here makes the case:
 Mesa's refuses before it commits, and NVIDIA's on aspire's weston refused no
 present in three runs at 15 and 60 sizes a second, every frame presented and
 stamped once.
-
-**Under wine none of this reaches the window.** wine's X11 window is
-wine's, and it advertises no `_NET_WM_SYNC_REQUEST` (`xprop`), so a
-Win32 program cannot have the manager wait; both `win64` renderers still show
-the new size before the frame. And wine's Vulkan surface on X11 goes black
-when the window moves, until the next present: a moved testbed's capture
-went from its frame (17.7% mean grey) to 0% and stayed there, so under
-wine a move asks for one frame (`on_move()`), after which the same capture
-keeps the frame -- for Vulkan under wine on X11 alone, the case measured.
 
 The rebuild column of `--frame-times` at 60 sizes a second is 3.1-3.4 ms
 on `x11-vulkan` and 0.7-0.8 on `wayland-vulkan`. A Vulkan resize makes a
@@ -10116,8 +9906,6 @@ column, release:
 |---|---|---|
 | `wayland-vulkan` | 0 fps, 0.3% | 59 fps, 6.3% |
 | `x11-vulkan` | 0 fps, 0.3% | 60 fps, 6.2% |
-| `win64-vulkan` (wine) | 0 fps, 0.7% | 60 fps, 7.8% |
-| `win64-vulkan-wl` | 0 fps, 0.7% | 59 fps, 8.0% |
 | `@schenker` (GTX 1050 Ti) | 0 fps, 0.5% | 60 fps, 6.5% |
 | `@aspire` (GTX 960M) | 0 fps, 1.0% | 60 fps, 6.2% |
 | `bare@thinkpad` (Xorg, `noshm`) | 0 fps, 0.3% | 60 fps, 70.9% |
@@ -10441,36 +10229,29 @@ nothing a client does moves it.
 
 ### Win32
 
-`src/backend/win32/win32.c` makes one claim and marks its exceptions: it is
-cross-compiled with mingw-w64 and **driven two ways** through the same
-harness — under wine, on XWayland against the same RADV the native build uses;
-and on Windows laptops with GPUs of their own (*Measured on Windows itself*).
-It was also driven in VirtualBox guests, whose frame was lavapipe's; those
-were retired with their harness, and what they measured stays below. Wine is not Windows and the code says so where they are
-known to differ:
+`src/backend/win32/win32.c` makes one claim: it is cross-compiled with
+mingw-w64 and **driven on Windows itself**, on laptops with GPUs of their
+own (*Measured on Windows itself*). It was also driven in VirtualBox guests,
+whose frame was lavapipe's; those were retired with their harness, and what
+they measured stays below. What it found:
 
-* `WM_NCCALCSIZE`'s wParam: under wine only the FALSE spelling ever arrives.
-* **The maximized overhang.** Wine takes `WM_GETMINMAXINFO`'s answer and the
-  maximized window is the work area. Windows reads a size that fills the work
+* **The maximized overhang.** Windows reads a size that fills the work
   area as "maximized" and puts the frame's overhang back — the window came out
   1515x1098 at (-8, -8) on a 1499x1082 work area — so `max_client_rect()`
   makes the client area the part of that rectangle on the work area and leaves
   the rest off the monitor.
-* **A minimized window's size.** Under wine its client area is nothing; on
-  Windows it is the stub of a title Windows no longer draws, 160 pixels wide,
-  which was published as a resize to 160x1 and back. `publish_size()` asks
-  `IsIconic()`.
-* Print Screen arrives as a release with no press on Windows, and not at all
-  under wine.
-* **A timed wait.** Wine honours a timeout to well under a millisecond.
-  Windows expires one on the scheduler's tick, 15.6 ms unless the process
-  raises it, which made every late-latch hold a missed cycle more often than
-  not. Measured in the guest, 150 waits each: an 11 ms timeout on a
-  `CONDITION_VARIABLE` came back after anything from 6.7 to 30.7 ms, 13.4 on
-  average, and a 1 ms one after 14.7; the same two on the timer below took
-  11.9 and 1.5, never more than 2.3 over. Under wine the old wait is 0.1 ms
-  late and the new one 0.25. `FnlCond` is therefore an event beside a
-  high-resolution waitable timer (`src/core/thread.h`) and not a
+* **A minimized window's size.** It is the stub of a title Windows no longer
+  draws, 160 pixels wide, which was published as a resize to 160x1 and back.
+  `publish_size()` asks `IsIconic()`.
+* Print Screen arrives as a release with no press.
+* **A timed wait.** Windows expires a timeout on the scheduler's tick, 15.6 ms
+  unless the process raises it, which made every late-latch hold a missed
+  cycle more often than not. Measured in the guest, 150 waits each: an 11 ms
+  timeout on a `CONDITION_VARIABLE` came back after anything from 6.7 to
+  30.7 ms, 13.4 on average, and a 1 ms one after 14.7; the same two on the
+  timer below took 11.9 and 1.5, never more than 2.3 over. `FnlCond` is
+  therefore an event beside a high-resolution waitable timer
+  (`src/core/thread.h`) and not a
   `CONDITION_VARIABLE`: the timer is kernel32's, where `timeBeginPeriod` would
   have been winmm on the link line. Before Windows 10 1803 there is no such
   timer and the wait is the tick's; the overrun rule in *Late latching* is what
@@ -10518,12 +10299,7 @@ handle only for what moves its numbers: a mode change (`WM_DISPLAYCHANGE`), a
 work area that moved (`WM_SETTINGCHANGE` with `SPI_SETWORKAREA` — a taskbar
 resized or sent to another edge), and a change of scale.
 
-Win32 delivers pointer deltas in pixels from raw input. Under wine that is
-driven like the other two: input injected through the portal reaches wine as
-real pointer motion, and the round's captured-motion check reads back the
-delta it sent. XTEST motion reaches wine's raw input only once wine has
-clipped the pointer, which it does only for a window with the X focus, and
-then a warp arrives as its position (*Wine on the bare machine*).
+Win32 delivers pointer deltas in pixels from raw input.
 
 **The scale is resolved once**, in `resolve_scale120()`, and every place that
 wants it asks: the size the window is created at, the size published on every
@@ -10545,11 +10321,9 @@ is what puts the deferral back to one turn.
 
 What it does not reach is `fnl_quit()`: `should_close` is tested by
 `fnl_run()`'s own loop, and ending an inner one needs it to give up rather than
-a request spent. Both documented ways to make it were tried —
-`PostQuitMessage(0)` and `SendMessageW(WM_CANCELMODE)` — and neither ends the
-loop under wine, measured each time. So a quit asked for mid-drag lands when the
-button comes up. That is a stated limitation rather than code that does nothing
-on the one system this can be tested on.
+a request spent. Neither `PostQuitMessage(0)` nor
+`SendMessageW(WM_CANCELMODE)` ends the loop. So a quit asked for mid-drag
+lands when the button comes up. That is a stated limitation.
 
 **A window nobody can see is parked, whoever says so.** The loop asks the
 backend (minimized, hidden) and the renderer (a present that would be swallowed:
@@ -10567,207 +10341,11 @@ sampled once a turn: `fenestal-pace 0 6 --settle 1 --draw --no-vsync` on this
 desktop's X11 Debug tree, 9,300 fps and 7.3 s of CPU in its 7 s as it is,
 nothing drawn and 0.08 s under the fault.
 
-### Wine on the bare machine
-
-The Windows tree runs under wine on the laptops' bare setups too, with Vulkan
-and with Direct3D 12 on each of three servers (`tools/drive/README.md` *The
-Windows tree there, under wine*): on Xorg with no window manager, on weston with
-no shell, and on the display with no window server -- which wine cannot do,
-since its display drivers are X11's and Wayland's and nothing drives a DRM node.
-Its KMS round therefore puts cage between, a kiosk compositor that takes the
-node and shows one window, wine drawing through its Wayland driver. cage over
-gamescope, which would put XWayland in between as the Steam Deck does: gamescope
-wants a GPU whose Vulkan driver sees the DRM node, which lavapipe on the
-thinkpad is not, and cage draws with pixman where nothing better is there. Wine
-11.20 and cage 0.3.1, Arch's, in each case.
-
-What wine does with no desktop around it, measured there, and what was
-done about each:
-
-* **It leaves a window's size to a manager.** By default wine asks the
-  window manager to maximize and move a window, and on Xorg with none the
-  testbed was told 1920x1046 while its X window stayed 1280x754, and every
-  section after it read the wrong window. `Managed=N`, wine's own setting
-  for an X server with no manager, has wine place, size and maximize its
-  windows itself, as override-redirect ones; the harness writes it into
-  the prefix. And wine reads no position back off the server: the window
-  moved by a `ConfigureWindow`, as the X11 round centres its own, was one
-  wine still thought was at (0, 0), and every click landed 320 pixels off
-  -- so wine's window is moved only by its titlebar.
-* **It never takes the X focus.** With `Managed=N` wine sets the focus on a
-  window only where a child of it has the Win32 focus (`X11DRV_MapNotify`
-  asks `IsChild`), so a top-level window never has it, on a fresh server
-  as on one up for hours. Keys reach it through PointerRoot; but wine
-  clips the pointer only for a process that has the X focus
-  (`is_current_process_focused()`), and without the clip it reads no raw
-  motion, so a captured pointer neither stayed in the window nor turned
-  the view. The round gives the window the focus at start, as a click
-  would under a manager. Raw motion then arrives, from XTEST too, and
-  XTEST's warps arrive as their position (a "delta" of 943, 604): the
-  check is that relative motion arrives, which it now does.
-* **A fullscreen that changes no size.** With no panel the work area is
-  the monitor, so the maximized window already had fullscreen's rectangle;
-  the `SetWindowPos` changed nothing, Windows sent no `WM_SIZE`, and the
-  library, which publishes the window's state with a size, never said it
-  was fullscreen. The same holds on Windows on a monitor without the
-  taskbar, so `win32_set_fullscreen()` now runs the size handler itself
-  when its move produced none.
-* **Its helpers outlive the program.** wineserver, `services.exe`,
-  `explorer.exe` and five more are handed the program's stderr, and the
-  ssh that carries it ended 4.4 s after the program, past the round's
-  three-second wait for Escape. The shell there waits for the program
-  instead and says when it has gone and with what code.
-* **It composes the dead keys itself**, on X through Xlib's Compose table:
-  an accent and a space is an apostrophe, and an accent before a letter it
-  does not go on is nothing. The library's rules are not asked there
-  (`COMPOSED_ELSEWHERE`). Its Wayland driver types through a table of its
-  own: under German, Y is y and the o-umlaut key a u-umlaut, so neither
-  Wayland round declares `known-layout` -- `win64-vulkan-wl` does not
-  declare `desk-layout` for the same reason.
-* **Fullscreen back to maximized on weston** is lost. Leaving fullscreen
-  the library restores the window and then maximizes it, and wine sends
-  `unset_fullscreen` and then `set_maximized`; weston answers the first
-  with a configure of its own, which wine takes for its answer to both
-  (`WINEDEBUG=+waylanddrv`): it clears `WS_MAXIMIZE`, calls a window that
-  covers the monitor and is not maximized fullscreen, and weston is left
-  showing a floating window as wide as the monitor at the restored
-  window's place, its buttons off the screen. mutter answers the two with
-  one configure, and the rounds on this desktop pass. The round skips
-  that leg there (`MAXIMIZED_LOST_IN_FULLSCREEN`); leaving fullscreen
-  straight into maximized would avoid it, at the cost of a change on
-  Windows itself that only the guests and the laptops booted into Windows
-  can check.
-* **weston aborted once**, on schenker, as the Vulkan program under wine
-  exited after a round it had passed: its own assertion in
-  `weston_surface_attach()` (`surface-state.c:241`, weston 15.0.1), on a
-  buffer whose size it could not divide by the surface's scale -- a
-  client's mistake weston answers by dying where a protocol error was
-  due. Not seen again in the rounds since. Its socket outlived it, so the
-  harness asks for the unit as well before it takes weston for running.
-* **What it costs, by `pace.py`** (2026-11-01, two sweeps, wine 11.21,
-  lavapipe; `docs/benchmarks.md`). Vulkan under wine paces as the native
-  program does, size rate for size rate -- 19 to 20 a second at 5 sizes,
-  45 to 47 at 15, 60 from 30 -- at up to 8 points more of a core on
-  Xorg and 7 to 40 more on weston; cage refuses sizes, a kiosk's one
-  window being its output, and reads as KMS does. Direct3D 12 on
-  vkd3d-proton is bound by the two cores: from 30 sizes a second 46 to
-  53 frames at more than a core, a window at rest 11 to 34% where
-  Vulkan's is 1, and the two sweeps apart by up to 14 fps on weston,
-  so its column says where the cores run out and not a rate. `draw`
-  under wine on Xorg presented 70 to 72 a second on the 60 Hz panel,
-  where the native program presents 60: wine's present there is not
-  held to the refresh, not looked into. The columns' CPU is the
-  program's and the wine server's together (`measure_bare()`).
-* cage accelerates its pointer and has no setting to stop it, so the
-  harness's hands there are an absolute pointer, a tablet over the screen,
-  whose counts libinput maps onto it one to one.
-* **A wheel step goes missing under wine's Wayland driver**, one pair of
-  steps in forty on the thinkpad, on weston and on cage. weston sent
-  both (`WAYLAND_DEBUG`); wine's server lost the second. It hands the
-  window's thread a `WM_MOUSEWHEEL` and keeps it queued until
-  `accept_hardware_message`, and `merge_mousewheel()` adds a step that
-  arrives meanwhile to that same message, which the accept then frees
-  (`server/queue.c`, wine 11.20, unchanged on master). The Wayland driver
-  sends input from a thread of its own, so a step can land in that gap;
-  the X11 driver's comes from the window's thread between messages and
-  cannot, and two steps that arrive before the program asks are merged
-  into one event of -2, correctly. `tools/probe/wheelcount.c` reproduces
-  it alone, every pair with a mouse hook of a millisecond holding the gap
-  open, and a wineserver patched not to merge into a message it has
-  handed out loses none; the report is drafted in
-  `docs/wine-wheel-merge.md`. The library steps round it under wine
-  (`BackendState::wheel_raw`): raw mouse input is asked for at open, and
-  a wheel step is taken from `WM_INPUT`, which wine queues ahead of the
-  step's message and never merges, wherever the window has the focus and
-  the pointer; the process's one registration follows the focus
-  (`raw_follow()`), so a second window's opening does not take the first
-  one's echo away; the `WM_MOUSEWHEEL` that follows is dropped as its
-  echo, and anywhere else -- an inactive window under the pointer -- the
-  message is the step, as on Windows, which this changes nothing of. On
-  the thinkpad under weston, 120 pairs from `wheelpairs.py`'s timing with
-  four busy loops on the CPU: 7 lost before, none after; idle, 1 and
-  none; under load on cage and on Xorg, 60 pairs each, none lost and
-  none counted twice.
-
-With those, the stress round passes in all six environments of each laptop:
-54 checks on Xorg (55 on the thinkpad, whose window is first taken in by
-its border), 39 on weston (40) and 36 on cage, none failed, on aspire,
-schenker and the thinkpad. Vulkan and Direct3D 12 drew on the GTX 960M
-and the GTX 1050 Ti, and the thinkpad on lavapipe. On Xorg wine names a
-device after the server's RandR provider and not its driver: `NVIDIA-G0`
-on schenker, and `modesetting` for the thinkpad's DXGI adapter.
-
-On the thinkpad a frame at a new size can take longer than `size_await()`
-waits for one, a quarter of a second, and the library says so: Direct3D
-12 there is vkd3d-proton on llvmpipe on a 2010 CPU, and two of six rounds
-on 2026-10-21 said it, one each on Xorg and weston, the other four not.
-The window goes on as it should, sizes no longer held, and a round on a
-device that is the CPU takes the line as no complaint, for every wine
-tree (`_WineOnBare.device_found()`); on a GPU it is still one.
-
-### Wine 11 on this desktop
-
-WineHQ's 11.0 (`wine-stable`) and 11.21 (`wine-devel`), its builds for
-Ubuntu's `resolute`, sit under `/opt` beside the distribution's 10.0,
-which every wine round here runs unless `FNL_DRIVE_WINE` names another;
-each named wine has a prefix of its own (`tools/drive/README.md` *Another
-wine than the distribution's*). A wine declaration in the harness holds
-for the wines it has been seen to hold for (`WINE_HELD`), and any other
-is put to the checks. One round of the four environments under each, the
-two Direct3D 12 ones once on vkd3d-proton and once on wine's own vkd3d
-(`FNL_DRIVE_VKD3D=wine`), on 2026-11-01:
-
-| checks, failed | 11.0 | 11.21 |
-|---|---|---|
-| `win64-vulkan` | 92, 2 | 92, 5 |
-| `win64-d3d12`, vkd3d-proton | 92, 2 | 92, 5 |
-| `win64-d3d12`, wine's vkd3d | 92, 3 | 92, 6 |
-| `win64-vulkan-wl` | 43, 8, cut short | 9, 4, cut short |
-| `win64-d3d12-wl`, either | 43, 8, cut short | 9, 4, cut short |
-
-* **Wine's own vkd3d draws the tree's DXIL** in both: the X11 round's GPU
-  box moved `win64-vulkan` to Direct3D 12 on it, and the Direct3D 12
-  rounds on it drew from the start. What 10.0 refuses is 10.0's alone.
-  Its DXGI has no frame statistics -- `GetFrameStatistics` answers
-  `E_NOTIMPL` -- and the library says so once a swapchain and goes on
-  without the wait for a size to be shown (`wait_shown()`), which a round
-  on wine's vkd3d takes as no complaint (`WINE_DXGI_NO_STATS`).
-* **11.21 hands a window each key twice where an input method has been
-  at it**, and 11.0 does not. `tools/probe/keytwice.c`, a window that
-  prints its keyboard messages, typed into through the portal by
-  `keytwice.py` beside it: under the Wayland driver every key comes as
-  `VK_PROCESSKEY` (0xE5) with the key's scan code and then as the key,
-  down and up alike; under the X11 driver each key comes once until the
-  first key XIM filters -- the dead acute under German -- and as under
-  Wayland after it, the layout switched back or not. The probe's own
-  composition handling, the default or `win32.c`'s, changes nothing. The
-  library takes a key by its scan code (`key_from_scancode()`), so the
-  two are one key pressed twice, and every toggle in the round undoes
-  itself: text mode stays on, the scene never animates and rests at two
-  frames a second, Escape quits nothing, and on
-  Wayland F11 leaves fullscreen as it enters it, which ends that round.
-  Nothing is done about it here: wine's, and the library's answer on
-  Windows, where an input method's `VK_PROCESSKEY` stands in place of
-  the key and not beside it, is right as it is.
-* **11.0's X11 driver has no clipboard to cross**: a copy did not reach
-  `xclip`, and a paste gave the window its own text back. 10.0 and 11.21
-  pass both.
-* **11.0's Wayland driver** opens the window where 10.0's did, on DVI-D-1
-  with the pointer on DP-1, and lets the compositor's resize take it to
-  119 points under the 683 floor, as 10.0's did: both declarations hold
-  for 11.0. It now says the window changed monitor, which 10.0's never
-  did, `DISPLAY1` to `DISPLAY2`; but the output size it gives is no
-  monitor's -- 1920x1041 points before the move, 1920x2160 on DVI-D-1's
-  1920x1200 after it -- and the move back leaves it at `DISPLAY2`. After
-  that the titlebar controls' press reached nothing, and the round lost
-  the window before the typing.
-
 ### Measured on Windows itself
 
-Wine is not Windows, so the Win32 build was also driven on Windows itself: in
+What follows was found by driving the Win32 build on Windows itself: in
 VirtualBox guests (since retired) and on two Windows laptops with GPUs of
-their own (`tools/drive/README.md` *Driving a window* is how). What follows is
-what that found about the library.
+their own (`tools/drive/README.md` *Driving a window* is how).
 
 **What a size request costs on Windows is the driver's two calls.** Timers
 around each step of a rebuild, the mean of thirty at 30 sizes a second, in
@@ -10812,7 +10390,7 @@ After that last, a full sweep of each:
 
 Nothing runs past the panel any more, and each column is its device's
 create and destroy: the GTX 960M, whose create is a millisecond and a half,
-is the one that holds. The four local environments are what they were, 59 to
+is the one that holds. The two local environments are what they were, 59 to
 61 in every cell. The bottom row is another thing. At 250 sizes a second
 both NVIDIA devices turn the loop at its usual 55 to 60 a second and
 present 3 and 10 of them: the window has a newer size by the time the
@@ -10820,8 +10398,8 @@ frame built for the last one reaches the present. That reading is the
 frame lines' — the turns are there and the presents are not — and has not
 been confirmed at the call; the Intel devices, which present what they
 have, are at 24 and 28. `TODO.md` has it. The round on that build, with
-captures: Wayland 56, X11 74, wine 65, wine on Wayland 41, the two guests
-69 each and the two laptops 66 each in one bare round, none failed;
+captures: Wayland 56, X11 74, the two guests 69 each and the two laptops 66
+each, none failed;
 AddressSanitizer and ThreadSanitizer on the two native targets, 53 and 74
 each; and validation with sync and best-practices on those two and both
 laptops, 53, 74, 63 and 63, the layer loaded on each laptop.
@@ -10834,8 +10412,8 @@ that answers it acknowledges it through the seam's `ack_configure` and
 `flush`, and the procedure waits for that, dispatching what other threads
 send it meanwhile. Sizes that arrive faster than the driver rebuilds are
 then never the window's, every rebuild ends in a present, and a caller's
-requests coalesce in `App::req` while the last is drawn — which is also why
-wine's 250 row costs 20% of a core now and cost 36. A wait that times out
+requests coalesce in `App::req` while the last is drawn. A wait that times
+out
 says so in the log and is the last until a frame has answered a size
 again, so a window that is not drawing is not a window that stutters.
 
@@ -10861,19 +10439,20 @@ while a frame is drawn: the middle of the Intel columns and not their end.
 
 Against the table before it the bottom row is 24, 3, 28 and 10, and the
 sixty row 26, 34, 30 and 54. What is left under 60 is the driver's create,
-one a frame. The four local environments read 59 to 62 in every cell, as
+one a frame. The two local environments read 59 to 62 in every cell, as
 before. On that build: the bare round with captures, Wayland 56, X11 74,
-wine 65, wine on Wayland 41, the two guests 69 each, the two laptops 66
-each, and the laptops again on their Intel devices, 66 each; `minimal.py`
-on all eight, 19 each; AddressSanitizer and ThreadSanitizer on the two
+the two guests 69 each, the two laptops 66 each, and the laptops again on
+their Intel devices, 66 each; `minimal.py`, 19 each; AddressSanitizer and
+ThreadSanitizer on the two
 native targets, 53 and 74; validation with sync and best-practices on both
 laptops on each device, 63 four times with the layer loaded — which on the
 Intel devices is the layer's thread checks watching the reaper. None
 failed.
 
 **Direct3D 12 is the comparison, and the extension that would avoid the
-create is not on Intel.** The same sweep on the `win64-d3d12` tree,
-schenker's HD 630 at sixty sizes a second: Vulkan `rebuild 26.4` ms a
+create is not on Intel.** The same sweep on the `win64` tree told
+Direct3D 12, schenker's HD 630 at sixty sizes a second: Vulkan
+`rebuild 26.4` ms a
 frame and 36 fps, Direct3D 12 `rebuild 18.3` and 50 -- `ResizeBuffers`
 resizes the swapchain in place and is slow on Intel too, only less so;
 every other phase is under 0.2 ms on both. Vulkan on Win32 has no
@@ -10941,18 +10520,8 @@ high-resolution timer or at `Sleep(1)`, it let through more, so the
 moment of the release counts and not only its delay. `WaitForVBlank`
 takes no timeout, so the time is read after each blank, and the wait
 ends at three blanks or 60 ms; a swapchain that gives no statistics is
-not asked again until it is made anew. Under wine the statistics are
-polled at `Sleep(1)` within the same 60 ms instead: DXVK's
-`WaitForVBlank` (3.1.1, the DXGI the harness runs vkd3d-proton with)
-waits for no blank but for one estimated from the refresh rate, and
-spins on the clock through the end of it. A 12 s drag of the testbed's
-corner on this desk, one each way, the program's CPU and frames:
-under wine on X11 39% of a core and 53 fps (lowest second 43) waiting
-on the blank, 15% and 58 (51) polling, `dxgi.dll` going from 21% of
-perf's samples to 0.6%; on wine's Wayland driver 51% and 33 (26)
-against 29% and 41 (35). Vulkan under wine on X11 was 13% in the same
-drag. Two cheaper signals were tried
-and left out. The frame-latency object was already signalled every time
+not asked again until it is made anew. Two cheaper signals were tried and
+left out. The frame-latency object was already signalled every time
 -- its count runs ahead after the waits a size skips -- so it waited 0 ms
 and changed nothing. `DwmFlush` (from `dwmapi.dll`, loaded at run time,
 so off the link line) returned in 5 to 25 ms and removed fewer: it
@@ -11081,8 +10650,8 @@ leaves a round none: so one that finds less than 300 by 220 points around
 its window takes it in by the border first (`ROOM` in `stress.py`), 1280x638
 to 980x418 here, and that is a check of its own. 67 on each device, none
 failed; and on the build with it the bare round is what it was everywhere
-else, Wayland 53, X11 74, wine 65, wine on Wayland 38, the guests 66 each
-and the second laptop 63, with `minimal.py` 19 on all eight. The sweep, on
+else, Wayland 53, X11 74, the guests 66 each and the second laptop 63, with
+`minimal.py` 19 each. The sweep, on
 the same panel:
 
 | sizes a second | HD 630 | GTX 1050 Ti |
@@ -11238,12 +10807,12 @@ Intel: the window's thread and one of the driver's wait on the same lock
 inside `ig9icd64`, the window's by way of the driver's hook, and the
 frame's thread waits in the create.
 On the build with it, every round held: the bare one with captures,
-Wayland 56, X11 74, wine 65, wine on Wayland 41, the two guests 69 each,
-the first laptop 69 with its second monitor and the second 66, and the
+Wayland 56, X11 74, the two guests 69 each, the first laptop 69 with its
+second monitor and the second 66, and the
 two again on their Intel devices; validation with sync and best-practices
 on the two native targets and on both laptops on each device, the layer
 loaded; AddressSanitizer and ThreadSanitizer on the two native targets;
-and a pacing sweep of all four local environments and of both devices of both
+and a pacing sweep of both local environments and of both devices of both
 laptops, in which nothing stopped and no wait timed out. The laptops'
 figures are the table's above to within a frame or two, and the local
 ones 60 or 61 in every cell.
@@ -11267,8 +10836,8 @@ every half second after it, where the first of either used to come sixteen
 seconds in. A caller's own sink was never affected, and a program's own
 `stdout` still is, so the probe closes the window and does not kill it.
 Thirteen trees rebuilt for it without a warning, and the rounds held on all
-seven environments — Wayland 56, X11 74, wine 65, wine on Wayland 41, the two
-guests 69 each and the laptop 66, with captures — as did AddressSanitizer
+five environments — Wayland 56, X11 74, the two guests 69 each and the
+laptop 66, with captures — as did AddressSanitizer
 and ThreadSanitizer on the two native targets (53 and 74 each) and
 validation with sync and best-practices on those two and the laptop.
 `fenestal-testbed.exe --frame-times` on that laptop is `frame 16.66 ms`, 60
@@ -11294,8 +10863,7 @@ cursor is confined to the client area, so that is the bar and a resize
 corner -- and presses there. Before `deco_hit()` answered content while
 captured, `WM_NCHITTEST` handed that press to the window manager, and no
 button event reached the caller: a build without the change fails the
-check under wine, and with it both laptops pass it (69 and 65 checks, none
-failed).
+check, and with it both laptops pass it (69 and 65 checks, none failed).
 
 ### Windows: no Direct3D 11 bridge
 
@@ -11595,9 +11163,9 @@ allowed to differ. Two shapes, each made on Wayland, X11 and Win32:
 
 *Driven*, by the one round that runs in every environment (see
 tools/drive/README.md *Driving a window*). The
-comparison that wants the window server's own account is made on X11 and on
-Win32 under wine, where a window's rectangle can be asked for — a wine window
-is an X11 window on XWayland. Open, pick 800x600 from the size drop-down, `F11`
+comparison that wants the window server's own account is made on X11, where a
+window's rectangle can be asked for. Open, pick 800x600 from the size
+drop-down, `F11`
 in and out, maximize and restore: the window rectangle and the area the library
 publishes agree at every step, and both round trips come back to exactly
 800x600 with no drift.
@@ -11635,7 +11203,7 @@ desk. Below are the checks themselves.
 ```sh
 # Vulkan validation in the library's instance alone, with the two checks
 # that are off by default (VK_LOADER_LAYERS_ENABLE='*validation' puts it
-# in every instance of the process, vkd3d-proton's too)
+# in every instance of the process)
 FNL_VK_VALIDATION=1 VK_LAYER_VALIDATE_SYNC=1 \
 VK_LAYER_VALIDATE_BEST_PRACTICES=1 \
   ./build/linux/release/fenestal-testbed
@@ -11666,11 +11234,10 @@ FNL_BACKEND=x11 ./build/linux/asan/fenestal-dev lifecycle 20
 # failed.
 python3 tools/drive/signals.py x11-vulkan --variant tsan --runs 30
 
-# Each checker made to see the bug it exists for, in every Debug tree:
-# FNL_SELFTEST=asan|ubsan|tsan|assert commits one at fnl_init(), and this
-# fails on a checker that stays silent. Each Linux tree runs under X11 and
-# under Wayland; the win64 ones are a UBSan trap and an assert under wine,
-# run with wine's crash debugger off, under Vulkan.
+# Each checker made to see the bug it exists for, in the Debug trees a
+# round runs here: FNL_SELFTEST=asan|ubsan|tsan|assert commits one at
+# fnl_init(), and this fails on a checker that stays silent. Each Linux
+# tree runs under X11 and under Wayland.
 python3 tools/drive/selftest.py
 
 # Memcheck, for the uninitialised read ASan cannot see. Only on lavapipe:
@@ -11837,17 +11404,16 @@ So any warning from those trees is a real finding.
 
 The sanitizer trees say something only when a round is driven on them, and
 the whole of it was last held from scratch — the three targets' trees
-deleted, thirteen rebuilt in 162 s without a gcc warning — with wine on
-Wayland in the tree, `monitor_work()` in `win32.c` and the `host` entry on
-the backend seam. `stress.py --capture` on the two native targets is 56
+deleted, thirteen rebuilt in 162 s without a gcc warning — with
+`monitor_work()` in `win32.c` and the `host` entry on the backend seam.
+`stress.py --capture` on the two native targets is 56
 checks on Wayland and 74 on X11 under `asan`, under `tsan` and under the
 validation layer with sync and best-practices on, none failed and none of
 the three with a line in any log. `minimal.py` took `--capture` too, for
 one picture — the library's bar on the second consumer's window, as the
 compositor shows it — and is 20 checks wherever a composited picture can be
-had and 19 on X11 and wine on X11: at release on all six, the guests
-included, and on the native two under each sanitizer and the validation
-layer.
+had and 19 on X11: at release everywhere, the guests included, and on the
+native two under each sanitizer and the validation layer.
 
 ### Forcing the paths that never run
 
@@ -11879,7 +11445,7 @@ time, so the sixth reaches the scaled MLAA image.
 | no `wp_viewporter` | `FNL_FAULT=no-viewporter` | integer `set_buffer_scale`; `--scale=1.25` rounds **up** to 2.00 |
 | no unaccelerated relative motion (Wayland) | `FNL_FAULT=wl-accelerated-relative`, a Debug tree on Wayland, the pointer captured | `relative motion: the compositor gives no unaccelerated delta; accelerated instead`, once; the reticle moved by the desktop's curve. Run 2026-11-03: `wayland-vulkan` on the `gc` tree, the line once and the round's 75 checks otherwise clean |
 | the first backend finds no window server | `FNL_FAULT=backend-no-display@1` on a desktop with `WAYLAND_DISPLAY` and `DISPLAY` both set, `FNL_BACKEND` unset | `Wayland refused (FNL_FAULT)`, then `backend: X11; passed over Wayland: Wayland refused (FNL_FAULT)` and an X11 window |
-| the first renderer will not draw here (a build of several) | `FNL_FAULT=renderer-refused@1` in a Debug `win64` tree, `FNL_RENDERER` unset | `renderer: Vulkan; passed over Direct3D 12: Direct3D 12 refused (FNL_FAULT)`, on the same window. Run 2026-11-03: the `win64 gc` tree under wine, `fenestal-dev pace`, the line said and Vulkan drawing the window |
+| the first renderer will not draw here (a build of several) | `FNL_FAULT=renderer-refused@1` in a Debug `win64` tree, `FNL_RENDERER` unset | `renderer: Vulkan; passed over Direct3D 12: Direct3D 12 refused (FNL_FAULT)`, on the same window |
 | a move to another kernel driver is refused | `FNL_FAULT=gpu-driver-refused` in a Debug tree with `FNL_GPU_DRIVER=switch`, then the GPU box onto `<GPU>, on <driver>` | drawn across first where it can be (`GPU driver: drawn on … while … moves to …`), then `GPU driver: … stays on … (FNL_FAULT)`, `Vulkan would not draw here (the GPU did not move); back to …`, and the window drawn again on the GPU it had; nothing run as root. Run on schenker, KMS, with `tools/probe/drivermove.c` in place of the box |
 | a move to another kernel driver lands on another GPU | `FNL_FAULT=gpu-driver-missed`, the same | `Vulkan would not draw here (drawn on …, not on the GPU moved); back to …`, then `GPU driver: … back to …`, the GPU on the driver it left and the window drawn again where it was. Run on schenker, KMS, as above |
 | a move to another kernel driver is not drawn across | `FNL_FAULT=gpu-driver-uncrossed`, the same | `GPU driver: not drawn across the move (FNL_FAULT)`, `GPU driver: the frames pause for this move and every later one`, and the move made as before, the window drawn on the GPU moved; the next move paused without asking. Run on schenker, KMS, gc tree, a move each way: 1.40 and 0.77 s without a frame |
@@ -11912,10 +11478,8 @@ time, so the sixth reaches the scaled MLAA image.
 | the renderer says the window is not shown | `FNL_FAULT=occluded`, any Debug tree, under `fenestal-dev pace 0 6 --settle 1 --draw --no-vsync` | after the first frame nothing is drawn and the loop parks in `FRAME_WAIT_S` turns: 0.08 s of CPU in 7 s against 7.3 without, on this desktop's X11. Run |
 | Direct3D 12 failed on a window with its swapchain on it | `FNL_FAULT=d3d12-after-swapchain@1`, a Debug `win64` tree, no renderer named and Direct3D 12 first | `renderer: Vulkan; passed over Direct3D 12: FNL_FAULT: after the swapchain`, and Vulkan's frames on the same window. Seen on aspire's HD 530 and GTX 960M (2026-10-31, `FNL_GPU_RANK=off`); a later move to the 960M's Direct3D 12 lands on that window too, and back to Vulkan, no sample black |
 | Metal failed on a window with its layer given the device | `FNL_FAULT=metal-after-layer@1`, the `macos gc` tree, no renderer named | `renderer: Vulkan; passed over Metal: FNL_FAULT: after the layer`, MoltenVK drawing the same NSWindow (schenker, 2026-11-01) |
-| a DXGI that will not present unscaled (Direct3D 12) | `FNL_FAULT=d3d12-no-scaling-none`, in a Debug `win64` tree | `the swapchain would not leave its frames unscaled (0x80070057); they are stretched while the window resizes`, once a device; the window draws as before. Run 2026-11-03: `win64-d3d12` under wine, `gc`, the line once and the round's 93 checks otherwise clean |
-| the wheel by its message alone under wine (Win32) | `FNL_FAULT=win32-no-raw-wheel`, a Debug `win64-*` tree under wine | `raw mouse input unavailable; under wine a wheel step can be lost`, once; the wheel read from `WM_MOUSEWHEEL` as on Windows |
 | input stamped by the tick alone on Windows (Win32) | `FNL_FAULT=win32-no-raw-thread`, a Debug `win64` tree on Windows, with `--frame-times` | `no raw input thread (FNL_FAULT); input latency is read in the tick's steps`, once; no `raw input:` tally at close, a key's `input` figure 0 or about 16 ms over one, and a capture registered on the window as before. Run 2026-11-03: `win64-vulkan-vm` on win10 and win11, `gc`, the line once and 91 checks otherwise clean each |
-| no input method composition reported (Win32) | `FNL_FAULT=win32-no-imm32`, a Debug `win64` tree, a dead key typed under wine on X11 | `no input method composition (FNL_FAULT): the system shows it in a window of its own`, once; the accent shown in wine's own box at the window's bottom-left and no `FNL_EVENT_COMPOSE`, the letter after it typed accented as before. Run 2026-11-03: `win64-vulkan` under wine, `gc`, the line once and the round's typing, dead keys included, clean |
+| no input method composition reported (Win32) | `FNL_FAULT=win32-no-imm32`, a Debug `win64` tree, a dead key typed | `no input method composition (FNL_FAULT): the system shows it in a window of its own`, once, and no `FNL_EVENT_COMPOSE`; the letter after it typed accented as before |
 | any one of the out-of-memory unwinds | `LD_PRELOAD` a `malloc` that fails the *n*th allocation whose caller `dladdr` places inside `libfenestal`, and sweep *n* | a clean `FNL_ERR_OUT_OF_MEMORY` out of `fnl_init()`, or one of the documented tolerances — `vk_find_present_queue()`, at each of its four call sites, and the pipeline cache's read-back and write-out. Never a crash, and nothing left behind across repeated lifetimes |
 
 Five parsers are worth fuzzing rather than reading, each load-bearing on
@@ -12052,12 +11616,9 @@ A display that is off or locked -- KDE's idle blank -- sends a window no
 frame callbacks, so nothing is drawn, `capture` and a waiting `events` time out
 with a line that says so, and `state.shown` is still true: the library has no
 way to ask a compositor whether it is drawing, and the port reports what the
-library knows. Under wine the port opens no socket: wine's `ws2_32` answers
-`AF_UNIX` with 10047, `WSAEAFNOSUPPORT`, so `round.exe` under wine finds no
-port and a wine program is driven from outside as it always was -- the
-Windows round is the one on Windows itself. `stress.py` stays the check on
-all of that; the port is the check on what the library does with what it is
-handed, and the oracle beside a round that drives from outside.
+library knows. `stress.py` stays the check on all of that; the port is the
+check on what the library does with what it is handed, and the oracle beside
+a round that drives from outside.
 
 **A round on the port itself** (`round`, `tools/drive/round.c`, 2026-11-28)
 takes that side of the seam as its own: the program is started here with the

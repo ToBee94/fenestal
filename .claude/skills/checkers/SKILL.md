@@ -162,15 +162,14 @@ every checker driven by the round rather than watched at idle:
 
 ```
 ./build.sh                              13 trees, not one gcc warning
-stress.py --capture                     56 / 74 / 65 / 41 / 69 / 69, 0 failed
+stress.py --capture                     56 / 74 / 69 / 69,          0 failed
 stress.py --variant asan --capture      56 / 74,                     0 failed
 stress.py --variant tsan --capture      56 / 74,                     0 failed
 validation --capture, native targets    56 / 74,                     0 failed
 ```
 
-The six-figure lines are Wayland, X11, wine on X11, wine on Wayland and the
-Windows 10 and 11 guests, in that order; the others are the two native
-targets.
+The four-figure lines are Wayland, X11 and the Windows 10 and 11 guests, in
+that order; the others are the two native targets.
 
 Two things to read from those figures rather than around them. Every round
 takes `--capture`, under the sanitizers and the validation layer as at

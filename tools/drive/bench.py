@@ -546,12 +546,10 @@ def main():
                     bad += 1
                     ledger.record("bench", ledger.place(name), args.variant,
                                   status="failed", why=why,
-                                  **ledger.bound(what),
-                                  **ledger.wine(what))
+                                  **ledger.bound(what))
                 else:
                     ledger.record("bench", ledger.place(name), args.variant,
-                                  skipped=why, **ledger.bound(what),
-                                  **ledger.wine(what))
+                                  skipped=why, **ledger.bound(what))
                 continue
             docs = records(log_path)
             if not docs:
@@ -560,8 +558,7 @@ def main():
                 bad += 1
                 ledger.record("bench", ledger.place(name), args.variant,
                               skipped="no record came back",
-                              **ledger.bound(what),
-                              **ledger.wine(what))
+                              **ledger.bound(what))
                 continue
             if size is not None:
                 p = docs[0]["platform"]
@@ -596,7 +593,7 @@ def main():
                     rate_fps=(fr.get("rate_fps") or {}).get("value"),
                     p99_ms=(fr.get("interval_ms") or {}).get("p99"),
                     vsync=doc["options"].get("vsync", True),
-                    **ledger.bound(what), **ledger.wine(what))
+                    **ledger.bound(what))
                 bad += doc["run"]["status"] != "complete"
             print("  %.0f s" % (time.time() - began))
     return 1 if bad else 0

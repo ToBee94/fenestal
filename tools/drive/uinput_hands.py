@@ -20,7 +20,7 @@ harness here knows the event has left before it looks for its echo:
 
 `--absolute W H` makes the mouse an absolute one, a pointer at a place as
 a virtual machine's tablet is, over a W by H screen: for a compositor that
-accelerates a relative pointer and has no setting to stop it (cage). The
+accelerates a relative pointer and has no setting to stop it. The
 axes are 0 to W-1 and 0 to H-1, so libinput's scaling of a count to the
 screen is the identity and a place asked for is the place reached.
 

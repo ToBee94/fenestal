@@ -7,12 +7,11 @@ questions left open.
 
 ## What the laptop is for
 
-Wine is not Windows' window manager or its waits. The laptop is the place
-where all three are real at once: the compositor, the kernel's waits and a
-Vulkan driver that presents to a display. So it is the only machine that can
-speak for *pacing* on Windows, and the only one that can say whether the
-17–25 fps seen on native Windows is gone. It can only be driven from inside
-Windows (see *Input* below).
+The laptop is the place where the compositor, the kernel's waits and a
+Vulkan driver that presents to a display are all real at once. So it is
+the only machine that can speak for *pacing* on Windows, and the only one
+that can say whether the 17–25 fps seen on native Windows is gone. It can
+only be driven from inside Windows (see *Input* below).
 
 ## Phase 0 — write down what the machine is
 

@@ -4900,7 +4900,6 @@ const FnlBackendVtbl fnl_backend_kms = {
 	.key             = "kms",
 	.absent          = kms_absent,
 	.host            = backend_noop_host,
-	.shared_driver   = backend_noop_shared_driver,
 #if defined(__linux__)
 	.gpu_drivers     = gpu_driver_list,
 	.gpu_driver_set  = gpu_driver_bind,

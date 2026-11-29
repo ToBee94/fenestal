@@ -250,7 +250,7 @@ where there is one:
 ```
 X11: a completion stamped before its present goes to the next refresh
 Wayland: a refused present the compositor said was shown is counted
-harness: the validation layer under wine; a wine Direct3D 12 resize expected
+harness: the validation layer asked of the loader; a Direct3D 12 resize expected
 ```
 
 Common scopes: `Wayland`, `X11`, `Win32`, `Cocoa`, `KMS`, `Vulkan`,

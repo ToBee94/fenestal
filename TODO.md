@@ -27,11 +27,6 @@ Each is written with its reproduction and wants the account that files it.
 - **weston, a held update applied with xdg_surface state after it**:
   `docs/weston-held-update-xdg-state.md`, after `tools/probe/heldgeom.c` has
   been run on 16.0.2.
-- **wine**: `VK_PROCESSKEY` twice (`docs/wine-processkey-twice.md`), the
-  parked client surface (`docs/wine-parked-surface.md`, with
-  `tools/probe/parkedchild.c`), a wheel step lost on Wayland
-  (`docs/wine-wheel-merge.md`), and the grown part of a window taking no
-  pointer under its Wayland driver with more than one output.
 - **Intel, the swapchain stall**: `docs/intel-swapchain-stall.md`.
 
 ## Defects found by reading, not yet fixed
@@ -70,10 +65,6 @@ Each is written with its reproduction and wants the account that files it.
   that can present, whose chosen one is the ninth or later, has
   `fnl_gpu_current()` report none while that device draws. The fix is to
   carry the pick's entry in the list's last slot.
-- **The first present's own time under wine on Wayland** is logged nowhere:
-  one round in eight says "no frame at the new size" under load (the first
-  present at a new size takes 110 to 175 ms at 4K against `size_await()`'s
-  250).
 - **`App::presents` is read off the render thread by the MCP port.** Its
   `process` tool reports the count with no lock and no atomic, where every
   other cross-thread figure the port reports is published atomically
@@ -117,28 +108,6 @@ Each is written with its reproduction and wants the account that files it.
   `MT_DRAWABLES` at one and at three, and a presented-handler invitation in
   `present_settle()`'s place for acquiring ahead, each read by the bench's
   latch-to-screen row.
-- **Wine 11.0's rounds today**, against the 10.0 ones that passed: on
-  `win64-vulkan` and `win64-d3d12`, a copy that reaches no other program and a
-  paste that never arrives; on `win64-d3d12`, the second window's close button
-  leaves two windows; under the Wayland driver, a move between monitors that
-  stays on `DISPLAY2`, then a press on the titlebar that reaches nothing and a
-  lost window. The same failures stand at `5735b47`, before the 1.0 work, so
-  they are wine's or the harness's reckoning from it. Run again at `7f03aca`
-  (2026-11-28, the `wine` on `PATH` here being 11.0): the same, the close
-  button's failure falling on one of the two Direct3D 12 and Vulkan rounds
-  and then the other, so a flake; a Win32 program setting `CF_UNICODETEXT`
-  reaches `xclip` under 11.0, so the copy and paste failures are the
-  testbed's path under it or the harness's. `FNL_DRIVE_WINE=staging` and
-  `devel` (both 11.22) draw 1 to 2 fps in the window and fail the
-  minimized, text-input and Escape checks, and Direct3D 12 there finds no
-  window: no round of theirs says more until that is read. The round's
-  two-window section now walks the raw mouse registration (a wheel over each
-  window, a capture in each in turn, the second hidden under the first's hold
-  and shown again): clean on `x11-vulkan` and on both wine rounds, with one
-  wine fact it had to learn -- the click that captures the shown-again second
-  window hands the focus to the first for a moment, and the captured motion
-  made then arrives nowhere, so the section waits for the focus and asks it
-  back.
 - **The Pi's `tsan` round** fails on lavapipe's own race (the
   `_mesa_hash_table_copy` one `tsan.supp` covers), which the ARM library has
   no symbols for, so the existing key cannot match: a symbol source for it,
@@ -182,8 +151,8 @@ without.
   video through GStreamer -- what `wayland_driver.py`'s injection, the
   `composited` check and `screencast.py` want, in C. Owed: X11 keeps
   `x11_driver.py`'s XTEST for its own side, or the unmanaged Xorg round gets
-  a portal client of its own; wine (no KMS driver), cage and macOS keep the
-  server's side, so `native_driver.py` and `mac_driver.py` stay.
+  a portal client of its own; macOS keeps the server's side, so
+  `native_driver.py` and `mac_driver.py` stay.
 - **B. `round.c` learns the matrix.** `--ssh`/`--command` reach one window on
   one machine; what `environment.py` and its drivers add is every
   `@machine:device`, the output a round runs on, the target monitor, the
@@ -204,10 +173,10 @@ without.
   (2026-11-28: the config files byte for byte what Python wrote, the Pi's
   debug info fetched). pace and bench build on Windows too. The bare
   machines' server management is C's as well -- `--up`, `--weston`,
-  `--cage`, `--driver` and `--down` (tools/drive/bare.c: the cookie, Xorg as
-  a transient unit on the VT, every output arranged, weston and cage as
-  login sessions on the same VT with their own configuration, the GPU moved
-  between kernel drivers by the installed helper, the VT given back). What
+  `--driver` and `--down` (tools/drive/bare.c: the cookie, Xorg as a
+  transient unit on the VT, every output arranged, weston as a login
+  session on the same VT with its own configuration, the GPU moved between
+  kernel drivers by the installed helper, the VT given back). What
   is still `environment.py`'s and the drivers': the agents' verbs of input
   and capture, for what the port cannot be from outside -- where a harness
   has no portal. The two desktops' rounds are C's: the Mac's by ssh alone

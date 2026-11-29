@@ -158,10 +158,6 @@ adapted, and it is. The question is recorded as open, not settled.
 
 ## 2.3 Never in a copy
 
-- **vkd3d-proton** (LGPL-2.1) and **DXVK's `dxgi.dll`** (zlib), fetched by
-  `tools/vkd3d_proton.py`, are staged under `build/drive/` for the wine
-  rounds alone and never put into a tree, where on Windows they would shadow
-  the system's.
 - **Apple's macOS SDK**, which the macOS trees are compiled against, is
   copied from a Mac by `tools/macos_sdk.py` into
   `~/.local/state/fenestal/` and is never packed or redistributed.

@@ -25,10 +25,7 @@ found: `checks`, `failed`, `na` and the names in `fails` for a round, `cells`
 on, `asked` the one the round named for it where it named one, `driver`
 the kernel driver the round bound the NVIDIA GPU to first where it bound
 one (a KMS round on a driver, `kms-vulkan-bare@schenker:nouveau`), and
-`output` the monitor the round was sent to, where one was named; `wine`
-the wine a Windows round on this desk ran under, as it gives its version,
-where FNL_DRIVE_WINE named one, and `vkd3d` "wine" where FNL_DRIVE_VKD3D
-put a Direct3D 12 round on wine's own.
+`output` the monitor the round was sent to, where one was named.
 
 Under $XDG_STATE_HOME and not under build/, for the reason the token is:
 `rm -rf build` is how this tree is cleaned, and what a machine was last seen
@@ -54,10 +51,9 @@ LISTED = re.compile(r"GPU \d+: (.*) \(([^()]*)\)\s*$")
 IN_USE = "GPU in use: "
 # Where the opening is over: the first move to another GPU (frame.c), and
 # the other renderers' GPUs listed beside the first frame (app.c), whose
-# lines are no longer the starting renderer's inventory. Such a listing
-# also comes ahead of that inventory where the backend shares a driver
-# (gpu_list_early()): only one after the inventory ends it, and
-# there, where none follows, a second run of GPU lines does (device()).
+# lines are no longer the starting renderer's inventory. Only a listing
+# after the inventory ends it, and there, where none follows, a second run
+# of GPU lines does (device()).
 OPENED = re.compile(r"^(moving to |\S.* lists \d+ GPUs? here)")
 
 
@@ -93,8 +89,7 @@ def device(lines):
         m = LISTED.search(line)
         if m:
             # A second run of them is the whole list said after the first
-            # frame (app_gpu_list_say()), where gpu_list_early() left no
-            # listing after the inventory to end the opening.
+            # frame (app_gpu_list_say()).
             if gap:
                 break
             listed.append(m.group(1))
@@ -114,22 +109,6 @@ def bound(b):
     """The `driver` field for environment `b`, where it bound one."""
     d = getattr(b, "driver", "")
     return {"driver": d} if d else {}
-
-
-def wine(b):
-    """The `wine` and `vkd3d` fields for environment `b`, a class or one
-    of its places, where a round named either. Neither is said of the
-    path's wine or of vkd3d-proton: the default is no fact about the
-    round, as an unnamed monitor is not."""
-    what = {}
-    try:
-        if hasattr(b, "wine_version") and b.wine_version():
-            what["wine"] = b.wine_version()
-        if hasattr(b, "vkd3d") and b.vkd3d():
-            what["vkd3d"] = b.vkd3d()
-    except Exception:
-        pass        # a choice the round refused is in its `skipped`
-    return what
 
 
 def layer():

@@ -93,16 +93,6 @@ typedef struct FnlBackendVtbl {
 	 * nothing of App::backend_state. */
 	const char *(*host)(const App *a);
 
-	/* Whether the renderers here are translations onto one driver
-	 * underneath -- wine's Direct3D 12 is vkd3d-proton on the Vulkan its
-	 * Vulkan is -- so that one listing its GPUs beside another that draws
-	 * is a second user of that driver while the first presents, which
-	 * NVIDIA's on Wayland does not survive. There every renderer the list
-	 * spans is listed before the one drawing is built
-	 * (renderer_choose_and_build()). Asked on the main thread after
-	 * open(). */
-	bool (*shared_driver)(const App *a);
-
 	/* The GPUs here that can be moved to another kernel driver, into `out`,
 	 * at most `max`, and how many; and the move, `g` onto `driver`, true
 	 * once it is bound and its device nodes are there. An NVIDIA GPU
@@ -494,7 +484,6 @@ FNL_MUST_USE FnlResult backend_choose_and_open(App *a);
  * window_on_screen, and waits out FRAME_WAIT_S before saying no. */
 void     backend_noop(App *a);
 const char *backend_noop_host(const App *a);
-bool     backend_noop_shared_driver(const App *a);
 int      backend_noop_gpu_drivers(const App *a, GpuDriver *out, int max);
 bool     backend_noop_gpu_driver_set(const App *a, const GpuDriver *g,
 									 const char *driver);

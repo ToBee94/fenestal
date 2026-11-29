@@ -2,9 +2,6 @@
 # Copyright (c) 2026 Janos Sonntag
 """What an X server can be *asked* about a window, and nothing that drives one.
 
-The same code serves the Win32 target: a wine window *is* an X11 window on
-XWayland, so environment.py's Win32 only names a wine-hosted process.
-
 There is no input here and there must not be. XWayland runs with
 -enable-ei-portal, so a process's first XTEST fake_input raises a
 RemoteDesktop consent dialog, and until it is answered no X client is

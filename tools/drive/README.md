@@ -71,17 +71,15 @@ program started from a service session has no window), its stderr comes
 back down a relayed port to the round's log, and the port is driven through
 the bridge over one held ssh. Built in every tree, the Windows one
 included, where it starts its own `.exe` (CreateProcess) and joins its
-Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces;
-on Windows itself, since wine's `ws2_32` has no `AF_UNIX` (error 10047) and
-`round.exe` under wine finds no port.
+Winsock `AF_UNIX` port -- the round `mcp_round.py` was, which this replaces.
 
 `round --status <machine>`, `round --setup <machine>`, `round --up
-<machine>`, `round --weston <machine>`, `round --cage <machine>`,
+<machine>`, `round --weston <machine>`,
 `round --driver <machine> <driver>`, `round --down <machine>` and
 `round --stage <machine> [--variant v]` are the bare machines' matrix
 (tools/drive/bare.c):
 the first prints what one has and still owes a round -- the facts, the missing
-packages, which of Xorg, weston and cage is up, the group and device a round
+packages, which of Xorg and weston is up, the group and device a round
 needs, the debug info a checker would name frames from -- as
 `bare_driver.py --status` does; the second does what it is owed, as root over
 ssh (the packages, the account's groups and uinput, nouveau quieted and the
@@ -93,10 +91,8 @@ transient unit on VT 7, every output arranged left to right) and says the
 `DISPLAY` and `XAUTHORITY` a program there wants, `--weston` starts weston
 instead (its ini in `fenestal-drive/weston.ini`, a login session unit on the
 same VT, the socket `wayland-fenestal`) and says the `WAYLAND_DISPLAY` and
-`XDG_RUNTIME_DIR` a client wants, `--cage` starts cage the same way (its
-`cage.env`, the socket it makes in `fenestal-drive/cage-socket`) -- the
-kiosk a wine round on that machine runs in, which takes the whole output and
-grants no size -- `--driver` runs `tools/gpu-driver.sh` there as root, the
+`XDG_RUNTIME_DIR` a client wants, `--driver` runs `tools/gpu-driver.sh` there
+as root, the
 NVIDIA GPU moved to another kernel driver with its userspace put back, and
 `--down` stops the servers and gives the VT back; the staging copies this
 tree's program to `<machine>~/fenestal-drive/<tree>-<variant>/`,
@@ -192,8 +188,8 @@ kept from it, since such a build refuses a name it has not got.
 
 **And every environment names its renderer.** Every tree has every
 renderer of its system in each program -- `win64` Direct3D 12 and Vulkan,
-`linux` Vulkan, `macos` Metal and Vulkan -- so `win64-vulkan` and
-`win64-d3d12` (and their `-wl`, `-native` and bare twins), and
+`linux` Vulkan, `macos` Metal and Vulkan -- so `wayland-vulkan` and
+`x11-vulkan`, `win64-vulkan-native` and `win64-d3d12-native`, and
 `macos-metal-native` and `macos-vulkan-native` are each one tree told
 `FNL_RENDERER=vulkan`, `d3d12` or `metal`. Left to itself the
 library takes the first renderer of its system's order and steps down on
@@ -286,23 +282,19 @@ regression in the testbed.
 
 The CPU figure in this desk's and the bare machines' columns is `utime + stime`
 out of `/proc`, which is why the runner is Linux's there; the Windows laptops'
-and the Mac's columns ask their agents instead (`measure_native()`). For
-`win64-vulkan` the process is wine, so that column carries wine's
-overhead too — comparable across rates on that target, and only roughly
-comparable with the other columns. A single sweep is an indication; DESIGN.md's
+and the Mac's columns ask their agents instead (`measure_native()`). A single
+sweep is an indication; DESIGN.md's
 tables are two sweeps agreeing.
 `docs/benchmarks.md` keeps the latest full set, every platform side by side.
 
 ## Driving a window
 
 `tools/drive/` has **one way in** to this desktop: the RemoteDesktop portal,
-for all three backends. `wayland_driver.py` is the portal session and the
+for both of its backends. `wayland_driver.py` is the portal session and the
 aiming;
-`x11_driver.py` is what an X server can be *asked* about a window — the native
-X11 build and the wine-hosted one alike, since a wine window is an X window —
-and drives nothing. `environment.py` is what a round may ask of a window
-whichever server is holding it, and it carries the wine-hosted half — the launch
-and the truncated process name — as a subclass of the X11 one. `stress.py` is
+`x11_driver.py` is what an X server can be *asked* about a window, and drives
+nothing. `environment.py` is what a round may ask of a window whichever server
+is holding it. `stress.py` is
 the round itself, one over every environment, and `options_wayland.sh` sweeps
 the command line under the checkers.
 
@@ -319,19 +311,18 @@ XTEST that looks "intermittent"; the cause is the dialog.
 The portal session this harness already holds a token for has none of that.
 What is injected there enters the compositor as real input and reaches an X
 window through XWayland the way a mouse does — which is also the truer test,
-since it is the path a hand takes, and it is what delivers the raw-input deltas
-wine never gets from XTEST. Aiming is steered two ways: in the X environments by
-reading the pointer and the window rectangle back from the server, which needs
-nothing from the application and so works over a wine titlebar that echoes no
-motion; and by the application's own echo everywhere else. One
+since it is the path a hand takes. Aiming is steered two ways: in the X
+environments by reading the pointer and the window rectangle back from the
+server, which needs nothing from the application; and by the application's own
+echo everywhere else. One
 `fake_input`, in this directory or in a throwaway script, is one dialog.
 The one XTEST in the tree is `bare_driver.py`'s, and it is sent to a plain
 Xorg on another machine, over a socket that module forwarded itself: no
 portal there, and never `$DISPLAY`.
 
-**The Win32 build is driven a second time, on Windows itself.** Wine is not
-Windows, so `win64-vulkan-native` runs the same `win64` binary on a Windows
-laptop and puts the same round to it (below). What only that desktop knows --
+**The Win32 build is driven on Windows itself.** `win64-vulkan-native` runs the
+same `win64` binary on a Windows laptop and puts the same round to it (below).
+What only that desktop knows --
 the rectangle, the foreground window, the monitor, the pointer, the clipboard
 -- is answered by `windows_agent.ps1`, which the harness copies in and which
 connects *out* to it, because Windows' firewall lets a connection out unasked.
@@ -410,8 +401,8 @@ default window at 125% is 1600x943 of the panel's 1080 rows, so the resize
 drag first moves the window back towards the monitor's origin and is cut to
 the room that leaves (`room_to_grow()`), which changes nothing where there was
 room. With those changes in, and the agent both Windows machines run grown for
-the laptop, the other rounds are where they were (2026-10-13): X11 74, wine
-65, wine on Wayland 41, Wayland 56, none failed. Wayland's picture of the bar
+the laptop, the other rounds are where they were (2026-10-13): X11 74,
+Wayland 56, none failed. Wayland's picture of the bar
 straight after fullscreen was once of a window 1321 pixels wide where 1278 was wanted — the compositor's animation,
 with other windows on the desk beside it — so that check now looks again
 before it fails. The hand check was put to a pointer moved on the laptop by
@@ -487,8 +478,8 @@ the period estimate's, which waits on the fence for it, and DESIGN
 *Measured on Windows itself* has that and the sweep after it, with nothing
 past the panel. The same program at 250 on the Intel device ended on time
 when it was run again by itself. The bare round on the build with the
-name, captures on (2026-10-13): Wayland 56, X11 74, wine 65, wine on
-Wayland 41 and the laptop 66, none failed.
+name, captures on (2026-10-13): Wayland 56, X11 74 and the laptop 66, none
+failed.
 
 **A second laptop, and what it changed.** An Acer Aspire VN7-792G: the
 same Windows build, an HD 530 on a 1920x1080 panel at 60 Hz and 100%, a
@@ -549,9 +540,9 @@ the harness finds one by the events it echoes, and `fenestal-dev` drains
 none -- so the row has the testbed's scene in it and is read across. Twelve
 seconds a cell, frames and CPU of a core:
 
-| | X11 | wine | wine on Wayland | HD 630 | GTX 1050 Ti | HD 530 | GTX 960M |
-|---|---|---|---|---|---|---|---|
-| `border` | 61, 11.7% | 59, 16.8% | 60, 18.3% | 16, 118.9% | 48, 37.2% | 20, 118.7% | 59, 32.8% |
+| | X11 | HD 630 | GTX 1050 Ti | HD 530 | GTX 960M |
+|---|---|---|---|---|---|
+| `border` | 61, 11.7% | 16, 118.9% | 48, 37.2% | 20, 118.7% | 59, 32.8% |
 
 The native Wayland window has no cell: its edges are the grab ring, which the
 harness has no way to aim at. The window is left alone for three seconds before
@@ -710,10 +701,10 @@ written to and a panel left on it is black. The two distributions are told
 apart by `/etc/os-release`, and `DISTROS` holds all that differs between
 them; a machine booted from its stick is Arch. The tree a machine is sent
 is its `uname -m`'s (`TREES`): `linux-arm64` on the Raspberry Pi 4 (`pi4`),
-where the Windows environments, with no wine to run under, are skipped
-with the reason. `x11-vulkan-bare` declares no `unminimize` (iconifying is
-a request to a manager) and no `desk-layout` (GNOME's layout is not that
-server's). It speaks for the X server's behaviour and not for frame rates:
+where the Windows environments are skipped with the reason.
+`x11-vulkan-bare` declares no `unminimize` (iconifying is a request to a
+manager) and no `desk-layout` (GNOME's layout is not that server's). It
+speaks for the X server's behaviour and not for frame rates:
 the first machine is a ThinkPad Edge with an i3 M370, whose Ironlake
 graphics no Vulkan driver covers, so lavapipe draws. `pace.py` has a column
 for it all the same, `bare@thinkpad`,
@@ -768,9 +759,7 @@ runs the same `linux` binary on weston there, told to open Wayland,
 and `kms-vulkan-bare` runs it told to open KMS, with neither server up, so
 that it opens the DRM node first and has the panel. A tree's programs go
 to a directory of their own there, `fenestal-drive/<tree>-<variant>`, which
-every round of one tree shares; a Windows program's to one for each
-renderer it is told, `win64-<renderer>-<variant>`, since a Direct3D 12
-round's has DXVK's DXGI beside it. weston is started by root
+every round of one tree shares. weston is started by root
 as a login session of the account's (`PAMName=login`, VT 7, unit
 `fenestal-weston`, socket `wayland-fenestal`), which is what has logind
 hand it the seat; its `weston.ini`, written into `fenestal-drive` each
@@ -818,34 +807,6 @@ and `modprobe uinput` first, which is not persistent there. The DRM node
 is the seat's by logind's ACL. It is not in `bare-hosts`: a bare sweep
 from a GNOME session would try to take the display GNOME holds.
 
-**The Windows tree there, under wine.** `win64-vulkan-bare`,
-`win64-vulkan-wl-bare` and `win64-vulkan-cage-bare` run the `win64`
-tree's program under wine on that machine's Xorg, on its weston and on
-cage, told to draw with Vulkan, and `win64-d3d12-*` the same program told
-the other renderer: six environments. Wine has no
-driver for a display with no server on it, so the KMS round puts the
-least server there is in between: cage, a kiosk compositor on the DRM
-node, started as weston is (unit `fenestal-cage`, a login session on VT
-7), with the program its one window. cage accelerates its pointer and
-has nothing to turn that off, so the hands there are an absolute pointer
-(`uinput_hands.py --absolute`), and its picture is `grim`'s. One of Xorg,
-weston and cage runs at a time.
-
-The program goes over with every `.dll` of its tree -- a Direct3D 12
-round's from the directory `_Vkd3dProton` stages, vkd3d-proton beside it --
-into a directory of its renderer's own, and runs in a prefix in `/tmp`, made
-the first time a boot asks for it (`WINE_PREFIX_UP`), with `Managed=N`:
-wine's own setting for an X server with no window manager. The shell
-there waits for the program and says when it has exited, since wine's
-helpers hold the ssh open for seconds after it. The X round gives the
-window the X focus once, which wine does not take for itself; and the
-rounds skip, with the reason, what is wine's and not the library's: the
-dead keys on X, which Xlib's Compose table composes, the console's layout
-on Wayland, and on weston the way back from fullscreen to maximized.
-DESIGN *Wine on the bare machine* has the measurements. `--setup`
-installs wine, cage and grim; `bare_driver.py --cage <name>` starts cage
-by hand.
-
 weston has every connected output on, laid out by weston itself and read
 back off its scene graph (`Bare.weston_layout()`), so one weston serves
 whichever output a round is on (`FNL_DRIVE_BARE_OUTPUT`, else the panel):
@@ -874,156 +835,16 @@ Kernel drivers written after a machine's address in `bare-hosts`
 moved to that driver with no reboot by `tools/gpu-driver.sh` as root
 (`bare_driver.py --driver <name> <driver>` by hand), and the program told
 `FNL_GPU_DRIVER=switch`, so that the round's hands move it to the other
-driver and back from the titlebar's GPU box. KMS's alone: under Xorg,
-weston or cage the GPU may be the server's, and those rounds run on the
-driver the machine booted (DESIGN *Another kernel driver, with the window
-open*).
-
-**And a third time, under wine on the compositor itself.** `win64-vulkan-wl`
-is the same binary again with wine drawing through `winewayland.drv` and not
-its X11 driver. The launch alone chooses it: started with `DISPLAY` unset,
-wine 10.0 loads `winewayland.drv` in the program and in its `explorer.exe`,
-no X window appears, and Vulkan still reaches RADV — nothing is written to
-the prefix, and `Graphics=wayland` was not needed. Which of the two a window
-is on is something the program can say: `fnl_window_host()` answers from the
-display driver the process has loaded, and the testbed's status readout shows it
-beside the platform — "Vulkan on Win32 (wine on Wayland)" and "(wine on X11)"
-under the two launches, and the bare "Vulkan on Win32" on Windows, each read off a
-capture.
-
-The environment is the native Wayland one with a different program
-(`Win32Wayland` in `environment.py`): the focus from the echo, a picture from
-the portal, and no server to ask where anything is. It is in the round like the
-rest: 41 checks with `--capture`, none failed and four not applicable, in a
-round of six — 56, 74 and 65 on Wayland, X11 and wine on X11 — that took 371 s. What it has shown:
-
-- **The bar and the edges report no motion**, as under wine on X11: they
-  are non-client area. There the X server says where the pointer is; here
-  nothing does, so a point on either is reckoned from one the echo confirmed
-  inside them. That holds because the portal's motion is not accelerated —
-  100 asked for was 100 reported, three moves of three.
-- **The resize edge works, and wine does the resizing.** The corner dragged
-  by 160x120 took the area from 1280x720 to 1439x840, and each of the eight
-  drags after it moved the size a step at a time, forty points out and
-  forty back. The resize checks read the area the application was handed
-  and no longer the server's rectangle, in every environment that has an edge
-  to drag — the library being told and rebuilding is what is claimed, and an
-  environment with no server to ask is then asked the same.
-- **Wine's monitors are not to be taken at their word.** Asked with
-  `tools/probe/wherewin.c` beside the window: under `winewayland.drv` the
-  virtual screen is 0,0 3840x2160 and both monitors are at 0,0 — 1920x1200 and
-  3840x2160 — while their *work* rectangles keep the desk's real offsets, 0,960
-  and 1920,0, at the monitors' full sizes. `WM_GETMINMAXINFO` is answered from
-  the two: `ptMaxPosition` is work minus monitor, 1920 here, which put the
-  maximized window at 1920,0 on a screen 3840 wide. The pointer is held to that
-  screen, so motion was reported up to x = 1919 of a window 3773 wide and not
-  past it, the maximize button of a maximized window could not be reached, and
-  the round stopped there. The same probe under `winex11.drv` has the layout
-  whole: a virtual screen of -1920,0 5760x2160 and the large monitor's work
-  area, 67,26 3773x2134, inside it. So a work area that does not lie inside its
-  monitor is not believed (`monitor_work()` in `win32.c`): the monitor stands in
-  for it, and the compositor's configure sets the size as it does for every
-  maximize under wine. With that the round goes on through the restore, the
-  pointer's capture, the keys and the typing to its end, and the other five
-  rounds are what they were (2026-10-12) — 47, 69 and 57 checks on Wayland, X11
-  and wine on X11, none failed. Whether a hand on a mouse
-  is held as the portal's pointer was has not been tried.
-- **This wine's Wayland driver has no clipboard.** A copy in the window did
-  not reach `xclip`, which still held what the harness last put there, and a
-  paste gave the window back its own 25 bytes and not the other program's
-  640000. `winewayland.so` in wine 10.0 names every Wayland interface it
-  binds and `wl_data_device_manager` is not among them, so there is nothing
-  to cross by. The environment asks that of the driver the program loaded
-  (`clipboard_missing()`) and skips the section with the reason; a wine
-  whose driver has one is put to the checks with nothing here to change.
-- **Two wine drivers cannot follow each other at once.** The wine server
-  outlives its last program by a few seconds, with the desktop process that
-  chose a driver still in it, and a program started meanwhile joins that
-  desktop whatever its environment says: after the X11 driver's run the
-  Wayland one's `CreateWindowExW` fails with 1400. Both wine environments wait
-  for the old server to go before starting (`wine_clear()`), by its
-  process, since this distribution keeps `wineserver` off the PATH.
-- **Pacing is the same, and cheaper.** `pace.py`, one sweep of the two:
-
-  | sizes/s | wine on X11 | wine on Wayland |
-  |---|---|---|
-  | idle | 60 fps, 2.0% | 60, 2.8% |
-  | 5 | 60, 6.5% | 60, 4.3% |
-  | 15 | 60, 9.7% | 60, 6.8% |
-  | 30 | 60, 13.7% | 60, 11.0% |
-  | 45 | 60, 17.3% | 60, 14.8% |
-  | 60 | 60, 21.7% | 60, 16.8% |
-  | 250 | 59, 39.2% | 60, 33.2% |
-
-- **Wine never says the window changed monitor.** Dragged by its bar from
-  the large monitor to the other, the window is there in a capture — its
-  bar at 354,1198 where it had been at 3234,717 — and the program goes on
-  being told `DISPLAY2`, 3840x2160; `wherewin` has the window at 0,960
-  throughout. So `fnl_output_name()` and `fnl_output_size_pt()` are the
-  first monitor's for the window's life there, and the section is not
-  declared. Under wine on X11 the same move is followed, `DISPLAY1` to
-  `DISPLAY2` and 1920x1200, and back; that environment runs the section now,
-  with the names taken as wine's (`on_output()`). **Nothing is done about
-  it, and that is decided:** every call a Win32 program has puts the window
-  where wine believes it is, and wine believes it has not moved, so there
-  is no second opinion to ask. A size list filtered against that output is
-  the first monitor's until wine's driver follows the window; the library
-  reports what its window server told it and does not guess.
-- **It does not type through the desk's layout.** The letters tried, in
-  either case, and the space are right. Past them, under German with or without
-  dead keys: the accent key types nothing and holds nothing, the sharp s
-  types a hyphen, the circumflex key a plus and the o-umlaut a u-umlaut.
-  Driven through the portal, which is the road a keyboard's keys take.
-  There is therefore no dead key to switch to, and `desk-layout` is not
-  declared.
-- **Not asked:** minimise, here as on the native Wayland environment. Its checks
-  want the window brought back, and nothing can do that for a Wayland client:
-  the client has no request for it and the harness types nothing at a desktop
-  whose focus is not the window's. Nor where a titlebar drag took the window,
-  which no Wayland client is told; that the drag did not resize it is asked of
-  every environment, off the echo.
-- **The program's log** was not kept under either wine: `testbed.py` wrote it
-  when the program's stderr closed, and wine's server holds that open past
-  the harness's exit. It is written when the program is stopped as well.
-
-**Another wine than the distribution's.** Everything above is wine 10.0's,
-the `wine` on the path. WineHQ's builds sit beside it under `/opt`, none
-on the path, and `FNL_DRIVE_WINE` puts the four wine environments here --
-and `pace.py`, `bench.py` and `soak.py` with them -- on one: a branch
-(`stable`, `devel`, `staging`: `/opt/wine-<branch>`), or a path to a wine
-binary or the directory its `bin/` is in.
-
-    FNL_DRIVE_WINE=stable python3 tools/drive/stress.py win64-vulkan
-    FNL_DRIVE_WINE=devel FNL_DRIVE_VKD3D=wine \
-        python3 tools/drive/stress.py win64-d3d12 win64-d3d12-wl
-
-Each wine named has a prefix of its own, under the state directory
-(`wine-prefix/<its directory>`), made by the first start with no display
-and without Mono or Gecko (`_DeskWine.clear()`), about 25 s: a prefix a
-later wine opens is upgraded past 10.0's, so `~/.wine` stays the path's.
-The declarations above were measured of 10.0, and each holds for the wines
-it has been seen to hold for (`WINE_HELD`): the floor and the opening
-monitor under the Wayland driver for 11.0 as well, the move to Direct3D 12
-on wine's own vkd3d, `multi-output` and `desk-layout` for 10.0 alone.
-Another wine is put to the checks with them lifted, and its round says
-which still hold (DESIGN *Wine 11 on this desktop*).
-`FNL_DRIVE_VKD3D=wine` runs the Direct3D 12 environments, here and on the
-bare machine, on wine's own vkd3d and not on vkd3d-proton. The ledger has
-the wine as it gives its version (`wine`) and `vkd3d` where either was
-named, and `status.py` a row for each. `FNL_DRIVE_BARE_WINE` is the bare
-machine's own: unset, its `wine` on its path; a branch word, WineHQ's build
-of that branch under `/opt` there (as `FNL_DRIVE_WINE` names one here); or a
-path to its directory or `bin/`. A named wine gets a prefix of its own
-beside the machine's, since a wine 11 will not open a prefix a wine 10
-made. `tools/probe/keytwice.c`, with `keytwice.py`
-to type into it, is a window that prints every key message wine sends it.
+driver and back from the titlebar's GPU box. KMS's alone: under Xorg or
+weston the GPU may be the server's, and those rounds run on the driver the
+machine booted (DESIGN *Another kernel driver, with the window open*).
 
 **The portal types into the desktop, not into a window**, and the harness
 asks before every key. A key goes to whatever the compositor holds focused,
 and a window can lose the focus half a second after opening, with a round's
 next keystrokes going to another program. So `environment.py` checks first — the
-X server's input focus *and* the manager's `_NET_ACTIVE_WINDOW` on X11 and
-wine, the application's own echoed focus events on Wayland — and a key that
+X server's input focus *and* the manager's `_NET_ACTIVE_WINDOW` on X11, the
+application's own echoed focus events on Wayland — and a key that
 cannot be shown to be going to the window under test is not sent: the round
 stops with `InputRefused` instead of typing a paste and an Enter into
 somebody's chat. The rounds also use the real clipboard and leave their own
@@ -1043,10 +864,10 @@ Silence is not proof, though: a first press can land after the wait for it
 ended, so a key sent twice is counted afterwards, and where both arrived the
 round says `arrived twice` and presses it a third time, which leaves a toggle
 where one press would (a key that typed is only reported). Uncounted, that
-was one F11 under wine on the thinkpad leaving the window fullscreen and six
+was one F11 on the thinkpad leaving the window fullscreen and six
 failures in the GPU section after it, far from the key. The
 minimize click is waited for the same way, on the manager's
-`_NET_WM_STATE_HIDDEN`, because a wine titlebar echoes no press. And a
+`_NET_WM_STATE_HIDDEN`, because a titlebar can echo no press. And a
 transition is waited for in what the library reports of it: fullscreen and
 maximize on the echoed `window` event, a capture taken or released on the
 echoed `capture` event, rather than on a sleep long enough for the slowest

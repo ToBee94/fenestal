@@ -67,9 +67,7 @@ static const char *const SITES[] = {
 	"atlas-out-of-vram",    /* build_atlas: the atlas in system memory */
 	"stale-swapchain",      /* swap_stale_note: the window's size nudged */
 	"swapchain-scale-refused", /* a larger swapchain the driver refused */
-	"d3d12-no-scaling-none", /* d3d_bridge_swapchain: stretch instead */
 	"occluded",             /* the frame loop: the renderer says covered */
-	"win32-no-raw-wheel",   /* raw_wheel_open: the wheel by message alone */
 	"win32-no-raw-thread",  /* win32_open: input stamped by the tick alone */
 	"win32-no-imm32",       /* imm_load: the system shows the composition */
 	"d3d12-after-swapchain", /* create_device_objects: fails after it */

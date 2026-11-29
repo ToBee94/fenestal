@@ -151,31 +151,16 @@ static int preference_order(struct RendererState *g, LUID *out, int max)
 	return n;
 }
 
-/* Whether `ad` makes a feature level 11_0 device that builds the library's
- * pipeline states (d3d_draws_on()): 0 for no device, 1 for one that builds
- * none of them, 2 for one that does. Asked once an adapter, and with no
- * device handed back where Windows allows: D3D12CreateDevice() with no
- * output only checks the level, which on schenker's NVIDIA GPU is 120 ms
- * against 310 for a device made, so the renderer's own is made for the pick
- * alone. The pipeline state is asked under wine alone, whose own vkd3d
- * before 1.16 makes a device and runs no DXIL: on Windows a Direct3D 12
- * driver runs DXIL to be one at all, and the build cost every list some
- * 100 ms (schenker, three adapters, 2026-10-31). Wine: ntdll exports
- * wine_get_version there and nowhere else. */
+/* Whether `ad` makes a feature level 11_0 device: 0 for no device, 2 for one
+ * that does. Asked once an adapter, and with no device handed back where
+ * Windows allows: D3D12CreateDevice() with no output only checks the level,
+ * which on schenker's NVIDIA GPU is 120 ms against 310 for a device made. */
 static int adapter_probe(IDXGIAdapter1 *ad)
 {
-	const HMODULE nt  = GetModuleHandleW(L"ntdll.dll");
-	const bool wine   = nt && GetProcAddress(nt, "wine_get_version");
-	ID3D12Device *dev = NULL;
 	if (FAILED(D3D12CreateDevice((IUnknown *)ad, D3D_FEATURE_LEVEL_11_0,
-								 &IID_ID3D12Device,
-								 wine ? (void **)&dev : NULL)))
+								 &IID_ID3D12Device, NULL)))
 		return 0;
-	if (!wine)
-		return 2;
-	const int state = d3d_draws_on(dev) ? 2 : 1;
-	ID3D12Device_Release(dev);
-	return state;
+	return 2;
 }
 
 /* The seam's list_gpus: choose_adapter()'s list, from a factory of its own
@@ -235,7 +220,7 @@ static FnlResult choose_adapter(App *a)
 	 * that is left unknown rather than guessed from the memory it reports.
 	 * And where in it each candidate is, for the one in use. */
 	static FNL_THREAD_LOCAL GpuEntry list[GPU_LIST_MAX];
-	int pick_i = -1, hw_i = -1, sw_i = -1, left_out = 0;
+	int pick_i = -1, hw_i = -1, sw_i = -1;
 	for (UINT i = 0;; i++) {
 		IDXGIAdapter1 *ad = NULL;
 		if (FAILED(IDXGIFactory4_EnumAdapters1(g->factory, i, &ad)))
@@ -250,15 +235,6 @@ static FnlResult choose_adapter(App *a)
 		adapter_name(&d, name, sizeof name);
 		const int probe = adapter_probe(ad);
 		if (probe == 0) {
-			IDXGIAdapter1_Release(ad);
-			continue;
-		}
-		if (probe == 1) {
-			fnl_log(FNL_LOG_INFO,
-					"GPU left out: %s, whose Direct3D 12 "
-					"builds none of the library's pipeline states",
-					name);
-			left_out++;
 			IDXGIAdapter1_Release(ad);
 			continue;
 		}
@@ -332,11 +308,8 @@ static FnlResult choose_adapter(App *a)
 		if (FAILED(IDXGIFactory4_EnumWarpAdapter(g->factory, &IID_IDXGIAdapter1,
 												 (void **)&pick)))
 			return fnl_fail(FNL_ERR_NO_DEVICE,
-							left_out
-								? "no adapter builds the library's Direct3D 12 "
-								  "pipeline states, and there is no WARP"
-								: "no adapter makes a Direct3D 12 device, WARP "
-								  "included");
+							"no adapter makes a Direct3D 12 device, WARP "
+							"included");
 		if (adapter_probe(pick) != 2) {
 			D3D_RELEASE(pick);
 			return fnl_fail(FNL_ERR_NO_DEVICE,

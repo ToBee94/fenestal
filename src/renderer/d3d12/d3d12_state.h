@@ -93,8 +93,7 @@ enum { SMP_NEAREST = 0, SMP_LINEAR, SMP_LINEAR2, SMP_LINEAR3, SMP_COUNT };
  *
  * One heap and not a second one: a list binds at most one heap of each type,
  * and two CBV_SRV_UAV heaps in one SetDescriptorHeaps() make every Close()
- * of the frame's list fail with E_INVALIDARG on a real driver -- vkd3d-proton
- * takes it, which is what hid this in the wine rounds. */
+ * of the frame's list fail with E_INVALIDARG on a real driver. */
 #define IMAGE_SETS_MAX 64
 _Static_assert(IMAGE_SETS_MAX <= 64, "image_used is one word of slots");
 #define SRV_HEAP_COUNT (SRV_COUNT + IMAGE_SETS_MAX + 2)
@@ -205,9 +204,6 @@ struct RendererState {
 	 * is not asked again; cleared with a new one. */
 	bool no_stats;
 	int stats_unseen;
-	/* Under wine, where IDXGIOutput::WaitForVBlank waits for no vertical
-	 * blank: the wait polls the statistics instead (frame.c). */
-	bool blank_estimated;
 	/* The shown waiter, which makes that wait on a thread of its own and
 	 * releases the ack (FnlBackendVtbl::ack_release), so the render thread
 	 * goes on drawing. Started at the first frame that acks, its lock

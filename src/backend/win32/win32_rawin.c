@@ -21,9 +21,7 @@
  * wins. So the thread takes only a device the program has not registered
  * for itself, gives back at close only what is still its own, and while
  * it holds the mouse a captured pointer's motion, which the window read as
- * WM_INPUT of its own, is handed to it from here (FNL_WM_RAW). Not under
- * wine, whose GetTickCount() counts milliseconds and whose wheel is read
- * from raw input on the window (raw_wheel_open()).
+ * WM_INPUT of its own, is handed to it from here (FNL_WM_RAW).
  *
  * Not INPUTSINK: the reports are this process's only while one of its
  * windows is in front, as the window's own were, so nothing typed into

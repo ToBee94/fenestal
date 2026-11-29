@@ -849,11 +849,11 @@ static void section_capture(Port *p)
 static bool warn_expected(const char *t)
 {
 	static const char *const OK[] = {
-		/* size_await()'s bound on a resize, which NVIDIA's driver and
-		 * wine's Direct3D 12 both run past. */
+		/* size_await()'s bound on a resize, which NVIDIA's driver runs
+		 * past. */
 		"no frame at the new size in ",
-		/* The debug layer's absence, missing on the wine rounds that ask
-		 * for it: the validation layer beside it is Vulkan's. */
+		/* The debug layer's absence, where a Direct3D 12 round asks for it:
+		 * the validation layer beside it is Vulkan's. */
 		"the Direct3D 12 debug layer is not installed",
 		/* X11 with no window manager, which is the bare machine's. */
 		"no EWMH window manager is running",
@@ -2358,7 +2358,7 @@ int main(int argc, char **argv)
 	 * copied to it, and both end the program there. */
 	const char *status_host = NULL, *stage_host = NULL, *setup_host = NULL;
 	const char *up_host = NULL, *down_host = NULL, *weston_host = NULL;
-	const char *cage_host = NULL, *driver_host = NULL, *driver_name = NULL;
+	const char *driver_host = NULL, *driver_name = NULL;
 	char       *prog_argv[32];
 	int         n_prog = 0;
 	/* execve() and environ take writable pointers: the words this program
@@ -2411,8 +2411,6 @@ int main(int argc, char **argv)
 			down_host = argv[++i];
 		else if (!strcmp(a, "--weston") && i + 1 < argc)
 			weston_host = argv[++i];
-		else if (!strcmp(a, "--cage") && i + 1 < argc)
-			cage_host = argv[++i];
 		else if (!strcmp(a, "--driver") && i + 2 < argc) {
 			driver_host = argv[++i];
 			driver_name = argv[++i];
@@ -2555,8 +2553,6 @@ int main(int argc, char **argv)
 		return bare_down(down_host) ? 0 : 1;
 	if (weston_host)
 		return bare_weston(weston_host) ? 0 : 1;
-	if (cage_host)
-		return bare_cage(cage_host) ? 0 : 1;
 	if (driver_host)
 		return bare_driver_move(driver_host, driver_name) ? 0 : 1;
 

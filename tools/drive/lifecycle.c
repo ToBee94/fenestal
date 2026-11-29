@@ -243,20 +243,13 @@ static FnlInitDesc desc_for(void)
 
 /* Which backend, renderer and GPU, behind the title, as the testbed and
  * pace have it: one window on the desk is told from another at a
- * glance. After fnl_init(), since the GPU is not known before it. A
- * Win32 window says where it runs as well, wine or Windows itself, which
- * differ. */
+ * glance. After fnl_init(), since the GPU is not known before it. */
 static void title_for(FnlApp *app, const FnlInitDesc *d)
 {
-	const char *host = fnl_window_host(app);
-	char where[64];
-	if (!strcmp(fnl_backend_name(app), "Win32"))
-		snprintf(where, sizeof where, "Win32, %s", host[0] ? host : "native");
-	else
-		snprintf(where, sizeof where, "%s", fnl_backend_name(app));
 	char title[192];
-	snprintf(title, sizeof title, "%s (%s, %s, %s)", d->title, where,
-			 fnl_renderer_name(app), fnl_gpu_short_name(app));
+	snprintf(title, sizeof title, "%s (%s, %s, %s)", d->title,
+			 fnl_backend_name(app), fnl_renderer_name(app),
+			 fnl_gpu_short_name(app));
 	fnl_set_title(app, title);
 }
 

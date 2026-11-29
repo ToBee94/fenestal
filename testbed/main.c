@@ -957,23 +957,15 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 /* Which backend, renderer and GPU, behind the title: one window on the
  * desk is told from another at a glance. Named after fnl_init(), since the
  * GPU is not known before it, and again at every FNL_EVENT_GPU, since a
- * move to another GPU, or another renderer's, changes two of the three. A
- * Win32 window says where it runs as well, wine or Windows itself, which
- * differ. */
+ * move to another GPU, or another renderer's, changes two of the three. */
 static void name_window(FnlApp *app)
 {
-	const char *host = fnl_window_host(app);
-	char where[64];
-	if (fnl_backend(app) == FNL_BACKEND_WIN32)
-		snprintf(where, sizeof where, "Win32, %s", host[0] ? host : "native");
-	else
-		snprintf(where, sizeof where, "%s", fnl_backend_name(app));
 	/* The renderer, by the label the status line uses too. */
 	char how[64];
 	testbed_renderer_label(app, how, sizeof how);
 	char title[192];
-	snprintf(title, sizeof title, "%s (%s, %s, %s)", TITLE, where, how,
-			 fnl_gpu_short_name(app));
+	snprintf(title, sizeof title, "%s (%s, %s, %s)", TITLE,
+			 fnl_backend_name(app), how, fnl_gpu_short_name(app));
 	fnl_set_title(app, title);
 }
 

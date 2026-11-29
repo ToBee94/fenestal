@@ -3734,7 +3734,6 @@ const FnlBackendVtbl fnl_backend_wayland = {
 	.key             = "wayland",
 	.absent          = wl_absent,
 	.host            = backend_noop_host,
-	.shared_driver   = backend_noop_shared_driver,
 	.gpu_drivers     = backend_noop_gpu_drivers,
 	.gpu_driver_set  = backend_noop_gpu_driver_set,
 	.gpu_driver_held = backend_noop_gpu_driver_held,

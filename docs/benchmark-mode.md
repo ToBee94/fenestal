@@ -321,14 +321,14 @@ references into the tree as it is today. Roughly 700-900 lines. Sections:
     linux + clang for `-Wthread-safety`; ABI/snippet; stress rounds
     unchanged; `--custom-titlebar` still works; the snippet by hand with
     `--echo-events` showing no `capture`). 1 the mode on today's getters
-    (by hand on X11/Wayland/wine; `--bench-run --bench-measure-s=5
+    (by hand on X11 and Wayland; `--bench-run --bench-measure-s=5
     --bench-quit --bench-emit`; `check.py`; replay prints the same options;
     asan/tsan trees for the new thread and mutex). 2 `fnl_frame_stats`,
     scene motion (phase means agree with the frame-times lines of the same
     run; pace.py before/after shows the gates cost nothing). 3 load,
-    affinity, VRAM, driver identity, re-init, replay (win64 under wine and
-    native laptops via `native_run.py`, Mac, the Pi for ARM /proc and
-    affinity; 20 repeats on X11). 4 bench.py/report.py/check.py, ring,
+    affinity, VRAM, driver identity, re-init, replay (native laptops via
+    `native_run.py`, Mac, the Pi for ARM /proc and affinity; 20 repeats on
+    X11). 4 bench.py/report.py/check.py, ring,
     refresh (ruff + mypy clean; three files + ledger lines; the generated
     table becomes a section of benchmarks.md). 5 present stamps (KMS on a
     bare machine first, then Wayland).
@@ -336,8 +336,7 @@ references into the tree as it is today. Roughly 700-900 lines. Sections:
     subsystem and stdout; results from remote machines (emit on stderr; a
     scp `fetch()` later for frame-heavy runs); KMS cannot resize (mode row
     instead); software GPUs (valid, VRAM null, as pace's bare column);
-    wine (`window_host` recorded, never compared against Windows without
-    the column); GPU moves (disqualifier until a move scenario); clocks and
+    GPU moves (disqualifier until a move scenario); clocks and
     the offset; name collisions and repeats (`series`); desktop variance;
     the 0.2 s window vs 1 s samples (both recorded); the stats gate's cost
     (measure once); the 64-claim scan under `App::lock` (microseconds);

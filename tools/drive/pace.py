@@ -21,29 +21,25 @@ One table across them all, because a pacing figure on one environment alone
 reads as "this client is fast": an environment that paces differently from its
 neighbours shows reading across a row and not down a column.
 
-    rate      wayland-vulkan   x11-vulkan       win64-vulkan
-    idle        0 fps   0.3%      0 fps   0.3%      0 fps   0.7%
-    5          20 fps   1.5%     20 fps   3.2%     19 fps   4.2%
-    15         47 fps   3.0%     48 fps   7.8%     46 fps  10.5%
+    rate      wayland-vulkan   x11-vulkan
+    idle        0 fps   0.3%      0 fps   0.3%
+    5          20 fps   1.5%     20 fps   3.2%
+    15         47 fps   3.0%     48 fps   7.8%
 
 ---- what it needs ---------------------------------------------------------
 
 A desktop, like everything else in this directory. `wayland-vulkan` wants a
-compositor, `x11-vulkan` an X server (XWayland counts), and `win64-vulkan` wine.
-The first two are one tree, linux, told which backend to open
-(FNL_BACKEND), as a round's program is; `win64-vulkan` and `win64-d3d12`
-are the one Windows tree, win64, told which renderer to draw with
-(FNL_RENDERER), and every column's program is told its renderer so. A target
-whose binary is missing is skipped and said so; build it first:
+compositor and `x11-vulkan` an X server (XWayland counts). The two are one
+tree, linux, told which backend to open (FNL_BACKEND), as a round's program
+is, and every column's program is told its renderer so (FNL_RENDERER). A
+target whose binary is missing is skipped and said so; build it first:
 
     ./build.sh                 # or ./build.sh linux tsan, etc.
 
 ---- and what it cannot claim ----------------------------------------------
 
 The CPU figure is utime+stime of the launched process over a fixed window,
-read out of /proc. For `win64-vulkan` that process is wine, so the figure
-carries wine's overhead too: comparable across *rates* on that target and
-only roughly with the other columns.
+read out of /proc.
 
 `win64-vulkan-native` is a column for each Windows laptop the harness knows
 and each GPU written down for it (native_driver.py): the same program
@@ -70,14 +66,6 @@ to open KMS on the bare display, which on lavapipe is the copy path.
 The KMS window is its output and refuses every size, so its rows are what
 asking costs a window that cannot change, and none of them draws for the
 asking.
-
-`wine-bare@`, `wine-weston@` and `wine-cage@` are the Windows tree's
-program under wine there, on Xorg, weston and cage, and `d3d12-bare@`,
-`d3d12-weston@` and `d3d12-cage@` the same told Direct3D 12, on
-vkd3d-proton: copied and started as a round's (DESIGN *Wine on the bare
-machine*), their CPU the program's and the wine server's
-(measure_bare()). Columns only when named (`win64-vulkan-bare`). Wine
-places its window itself, so FNL_DRIVE_BARE_OUTPUT is not taken there.
 
 A cell is a handful of seconds on a desktop doing other things, so one sweep
 is an indication and two sweeps agreeing is a measurement.
@@ -351,7 +339,6 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
     except D.Unreachable as e:
         return None, str(e)
     proc = None
-    wine = isinstance(b, B._WineOnBare)
     try:
         b.box = box
         # The tree the machine's processor takes (Bare.tree()).
@@ -371,9 +358,8 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
         except (D.Unreachable, D.DriverMoveFailed) as e:
             return None, str(e)
         b.bring_up()
-        # What a round copies: the tree's program, or for Direct3D 12
-        # under wine the directory staged with vkd3d-proton beside it,
-        # whose overrides program_env() then sends.
+        # What a round copies: the tree's program, staged as the round
+        # stages it.
         try:
             exe = b.stage(exe, variant)
         except B.Unavailable as e:
@@ -418,12 +404,6 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
             # output arrange() put there, so it is moved before the settle
             # is out and the cell is that output's.
             want = os.environ.get(B.X11Bare.WANT_OUTPUT)
-            if want and wine:
-                # Wine reads no position off the server, so a window moved
-                # behind its back is not where wine thinks it is
-                # (Win32Bare.pin_to_target()).
-                return None, ("wine places its own window; %s is not taken "
-                              "under wine" % B.X11Bare.WANT_OUTPUT)
             if want and b.FORWARD_X:
                 mon = next((m for m in B.parse_monitors(box.monitors())
                             if m[0] == want), None)
@@ -434,23 +414,9 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
                 win.configure(x=mon[2], y=mon[3])
                 X.d.sync()
             time.sleep(max(0.0, begun + settle + 1.0 - time.time()))
-            # Under wine the program and the wine server: the server does
-            # the Windows kernel's half of the program's calls -- each
-            # message, wait and window change -- so its time is the
-            # program's, some 5% beside 75 at 60 sizes a second on the
-            # thinkpad. Not the prefix's helpers (explorer.exe,
-            # services.exe, winedevice.exe and the rest), other Windows
-            # processes, busy at the prefix's start and at 0 to 2% while
-            # the program drives, as a laptop's column leaves out its
-            # DWM and Explorer.
-            pids = [pid]
-            if wine:
-                pids += [int(p) for p in box.sh(
-                    "pgrep -u %s -x 'wineserver(64)?'" % box.uid,
-                    check=False).split()]
 
             def cpu():
-                return sum(box.cpu_seconds(p) for p in pids)
+                return box.cpu_seconds(pid)
             c0, t0 = cpu(), time.time()
             time.sleep(window)
             c1, t1 = cpu(), time.time()
@@ -474,13 +440,6 @@ def measure_bare(b, variant, rate, seconds, settle, window, extra):
             pass
         box.close()
         b.box = None
-    if wine:
-        # ssh's code is the shell's, which waited for the program and
-        # said its code (Bare.run_argv()).
-        with open(log_path, errors="replace") as f:
-            said = [ln[len(D.EXIT_TAG):].strip() for ln in f
-                    if ln.startswith(D.EXIT_TAG)]
-        rc = int(said[-1]) if said and said[-1].isdigit() else -1
     fps = frame_rate(log_path)
     if rc != 0:
         return None, "exit %d, see %s" % (rc, os.path.relpath(log_path, ROOT))
@@ -654,24 +613,11 @@ def main():
     # laptop.
     bare = []
     for cls, title in ((B.X11Bare, "bare"), (B.WaylandBare, "weston"),
-                       (B.KmsBare, "kms"),
-                       (B.Win32Bare, "wine-bare"),
-                       (B.Win32WaylandBare, "wine-weston"),
-                       (B.Win32CageBare, "wine-cage"),
-                       (B.Win32D3D12Bare, "d3d12-bare"),
-                       (B.Win32D3D12WaylandBare, "d3d12-weston"),
-                       (B.Win32D3D12CageBare, "d3d12-cage")):
+                       (B.KmsBare, "kms")):
         here = [b for b in cls.each() if "@" in b.NAME]
         bare += here
         columns += [(b.NAME, title + b.NAME[b.NAME.index("@"):],
                      functools.partial(measure_bare, b)) for b in here]
-    # Wine's bare columns only when named: six columns more for each
-    # machine, more than doubling a bare sweep, and figures about wine's
-    # translation, which the library's own columns there are read without.
-    named_only = {b.NAME for c in (B.Win32Bare,
-                                   B.Win32WaylandBare, B.Win32CageBare,
-                                   B.Win32D3D12Bare, B.Win32D3D12WaylandBare,
-                                   B.Win32D3D12CageBare) for b in c.each()}
     # The same places as a round has them, for the row a round's hands make.
     hands = {b.NAME: b for c in B.ALL if c.LOCAL for b in c.each()}
     hands.update((b.NAME, b) for b in native)
@@ -679,7 +625,7 @@ def main():
     # Chosen as a round's are: an environment, and as much of @machine:device
     # as narrows it.
     wanted = [(title, fn) for place, title, fn in columns
-              if (not args.targets and place not in named_only)
+              if (not args.targets)
               or any(t in (place, place.split("@")[0])
                      or place.startswith(t + ":") for t in args.targets)]
     places = {title: place for place, title, _f in columns}
@@ -767,7 +713,7 @@ def main():
         b = hands.get(places[target])
         ledger.record("pace", ledger.place(places[target]), args.variant,
                       asked=b.gpu if b else places[target].partition(":")[2],
-                      **ledger.bound(b), **ledger.wine(b), **what)
+                      **ledger.bound(b), **what)
 
     # A column whose program started and then failed -- exited, hung, said
     # no rate -- is not a skip, and the sweep must not exit 0 for it: a

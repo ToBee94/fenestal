@@ -195,8 +195,7 @@ static inline double now_seconds(void)
  * clock's first reading -- not known for its first quarter second, and
  * finer with every reading after. One clock per thread, kept by its
  * caller, since the rate is state (the frequency above is not cached for
- * the same reason). Wine 10.0's QueryThreadCycleTime() fails, and the
- * time is then not known. */
+ * the same reason). */
 typedef struct FnlCpuClock {
 	uint64_t tsc0;
 	double   qpc0;

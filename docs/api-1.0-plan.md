@@ -108,7 +108,7 @@ enums against `abidump.c`'s `S`/`F`/`E` calls would have caught A1-A3.
 **A15. The D3D12/Metal layout baselines have no native check in CI.** The
 macOS and win64-msvc CI trees are cross builds, which skip the layout
 dump, and the Linux job's native tree checks the Vulkan set alone. The
-D3D12 baselines were dumped under wine, and Apple's compiler layout is
+D3D12 baselines are dumped on Windows itself, and Apple's compiler layout is
 checked nowhere.
 
 **A16. `VK_EXT_memory_budget` is tested but never enabled.**
@@ -555,9 +555,9 @@ Do not start these unasked. When asked:
   `mac/include`, run it, and diff against `tools/abi/fenestal-1.abi`
   (A15).
 - Rounds: `x11-vulkan`, `wayland-vulkan` (confirm the
-  two-window check is in the round), `win64-vulkan`, `win64-d3d12`,
-  `macos-metal-native`, `macos-vulkan-native`, the
-  bare, KMS and weston environments, the wine environments and the Pi;
+  two-window check is in the round), `win64-vulkan-native`,
+  `win64-d3d12-native`, `macos-metal-native`, `macos-vulkan-native`, the
+  bare, KMS and weston environments and the Pi;
   the checker variants `asan`, `tsan` and `gc` under the validation layer;
   `tools/probe/bare_checks.py` on the Pi. Sweep order: other machines
   first, this desktop and the guests last.
@@ -631,14 +631,16 @@ cp build/linux/release/generated/fenestal.syms tools/abi/fenestal-0.syms
 
 # Windows (mingw), Direct3D 12 and Vulkan: exports
 # fenestal-0-d3d12-vulkan.syms; the layout is dumped by a mingw abidump
-# run under wine
+# run on Windows itself
 ./build.sh win64 release
 cp build/win64/release/generated/fenestal.syms \
     tools/abi/fenestal-0-d3d12-vulkan.syms
 x86_64-w64-mingw32-gcc -std=c11 -I include -I <vulkan headers> \
     -DFNL_ABI_D3D12 -DFNL_ABI_VULKAN tools/abidump.c -o /tmp/abidump.exe
-wine /tmp/abidump.exe /tmp/fenestal-d3d12-vulkan.abi
-cp /tmp/fenestal-d3d12-vulkan.abi tools/abi/fenestal-0-d3d12-vulkan.abi
+# then, on Windows, with abidump.exe copied over:
+#   abidump.exe fenestal-d3d12-vulkan.abi
+cp /path/to/fenestal-d3d12-vulkan.abi \
+    tools/abi/fenestal-0-d3d12-vulkan.abi
 
 # Windows, Direct3D 12 only: exports fenestal-0-d3d12.syms, layout
 # fenestal-0-d3d12.abi
@@ -646,8 +648,9 @@ cp /tmp/fenestal-d3d12-vulkan.abi tools/abi/fenestal-0-d3d12-vulkan.abi
 cp build/win64/release/generated/fenestal.syms tools/abi/fenestal-0-d3d12.syms
 x86_64-w64-mingw32-gcc -std=c11 -I include -DFNL_ABI_D3D12 \
     tools/abidump.c -o /tmp/abidump.exe
-wine /tmp/abidump.exe /tmp/fenestal-d3d12.abi
-cp /tmp/fenestal-d3d12.abi tools/abi/fenestal-0-d3d12.abi
+# then, on Windows, with abidump.exe copied over:
+#   abidump.exe fenestal-d3d12.abi
+cp /path/to/fenestal-d3d12.abi tools/abi/fenestal-0-d3d12.abi
 
 # macOS (cross): the exports are written at configure
 ./build.sh macos release

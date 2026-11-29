@@ -18,17 +18,10 @@ Wayland backend's fallbacks for a missing global run there
 whoever opens the DRM node first, which is the KMS backend
 (kms-vulkan-bare).
 
-The Windows trees run there too, under wine, on the X server
-(win64-vulkan-bare) and on weston (win64-vulkan-wl-bare). Wine has no
-driver for a display with no server on it, so its KMS round puts the
-least server there is between it and the kernel: cage, a kiosk compositor
-on the DRM node with the program its one window (win64-vulkan-cage-bare).
-
     python3 tools/drive/bare_driver.py --status <name>
     python3 tools/drive/bare_driver.py --setup <name> [user@address]
     python3 tools/drive/bare_driver.py --up <name>      # the X server
     python3 tools/drive/bare_driver.py --weston <name>  # weston instead
-    python3 tools/drive/bare_driver.py --cage <name>    # or cage
     python3 tools/drive/bare_driver.py --down <name>    # any, and all
     python3 tools/drive/bare_driver.py --driver <name> nouveau|nvidia
 
@@ -37,7 +30,7 @@ reboot (tools/gpu-driver.sh, as root), and names whatever holds it open
 instead. A KMS round named `kms-vulkan-bare@<name>:nouveau` does the same
 before it starts, with the servers stopped, and writing drivers after a
 machine's address in bare-hosts (`schenker user@schenker nouveau nvidia`)
-makes a KMS round on each. Under Xorg, weston or cage the GPU may be the
+makes a KMS round on each. Under Xorg or weston the GPU may be the
 server's, so those rounds run on the driver the machine booted.
 
 The machine is reached over ssh with this user's keys, twice:
@@ -61,24 +54,6 @@ unit opens one through PAM, so logind hands weston the seat's devices and the
 program reaches it at WAYLAND_SOCKET in the account's runtime directory. One
 of the two runs at a time, since both want the VT and the display, and
 asking for either stops the other.
-
-cage is started as weston is, as a login session on the same VT (CAGE_UNIT),
-and one of the three runs at a time. A kiosk ends with its program, so the
-program cage is given is a shell that writes down the socket cage made and
-sleeps; the program under test is a second client, the one cage shows.
-cage has no settings: the keyboard's layout is the environment's
-(XKB_DEFAULT_*), and the pointer is accelerated with no way to turn that
-off, so the hands there are an absolute pointer (AbsUinputHands). It shows
-a window across every output it lights, so the outputs but the round's are
-had unplugged while it is up (force_output()) and plugged back after.
-
-A Windows program is run by wine, from a prefix in /tmp (WINE_PREFIX): made
-the first time a round asks for it after a boot, and in memory, since a
-prefix is some 380 MB and a live key's persistent space is not much more.
-Its .dll files go with it, into a directory of its renderer's own. Every
-round ends with the prefix's wine server killed (kill_stale()): it outlives
-its program by seconds with a display driver in it, and the next program
-would join it on the last round's server.
 
 Input to weston and to the bare display is uinput (uinput_hands.py), run
 there as root: two devices the kernel offers like any others. Input to the
@@ -108,7 +83,7 @@ names, where Xorg and lavapipe are -- and nothing else here names either.
 A machine is x86-64 or 64-bit ARM (the Raspberry Pi 4, Arch Linux ARM),
 told apart by `uname -m`: TREES says which tree's programs a round sends
 to each, and what is not built for a processor is a skipped environment
-there -- the Windows trees on ARM, which have no wine to run under.
+there.
 """
 
 import contextlib
@@ -158,53 +133,11 @@ VT = 7
 UNIT = "fenestal-xorg"
 WESTON_UNIT = "fenestal-weston"
 WAYLAND_SOCKET = "wayland-fenestal"
-CAGE_UNIT = "fenestal-cage"
-# Where the shell cage runs writes the socket name cage chose, in DRIVE_DIR:
-# cage has no option to name it.
-CAGE_SOCKET_FILE = "cage-socket"
-# The outputs had unplugged for cage (cage_up()), one a line, in DRIVE_DIR:
-# what cage_down() plugs back, whichever connection started it.
-CAGE_FORCED_FILE = "cage-forced"
 # The VT that was in front before a round switched the panel to its own (VT),
-# one line, in DRIVE_DIR: what vt_back() gives back. weston and cage are put
-# on the round's VT and neither gives it up, and a console VT nothing has
-# written to is black -- so a machine left on it has a black panel.
+# one line, in DRIVE_DIR: what vt_back() gives back. weston is put on the
+# round's VT and does not give it up, and a console VT nothing has written
+# to is black -- so a machine left on it has a black panel.
 VT_SAVED_FILE = "vt-saved"
-# The wine prefix there, by the account's uid; WINE_PREFIX's paragraph above
-# says why /tmp. Its parent must be the account's own for wine to make it,
-# which /tmp is not, so the directory is made first.
-WINE_PREFIX = "/tmp/fenestal-wine-%s"
-# The wine to run the Windows trees under there: FNL_DRIVE_BARE_WINE. Unset,
-# the machine's own `wine` on its path, which the bare rounds were measured
-# with. A word names WineHQ's build of that branch (`stable`, `devel`,
-# `staging`) under /opt there, as FNL_DRIVE_WINE names one here; a path names
-# the directory holding wine and its helpers, the prefix above one
-# (`/opt/wine-devel`) or its bin/ (`/opt/wine-devel/bin`), or the wine binary
-# itself. A wine 11 will not open a prefix a wine 10 made, so a named wine
-# gets a prefix of its own beside the machine's (wine_prefix()).
-WINE_ENV = "FNL_DRIVE_BARE_WINE"
-WINE_OPT = "/opt/wine-%s"
-
-
-def wine_bin():
-    """The directory holding the wine to run there and its helpers, or ""
-    for the machine's own."""
-    named = os.environ.get(WINE_ENV, "").strip()
-    if not named:
-        return ""
-    if os.sep not in named:
-        return WINE_OPT % named + "/bin"
-    path = named.rstrip("/")
-    if os.path.basename(path) == "wine":
-        path = os.path.dirname(path)
-    return path if path.endswith("/bin") else path + "/bin"
-
-
-def wine_path():
-    """`PATH=<the named wine>:$PATH ` for a shell there, or "" for the
-    machine's own on whatever path it has."""
-    b = wine_bin()
-    return "PATH=%s:$PATH " % shlex.quote(b) if b else ""
 # Under the account's home, so that nothing the round leaves needs root to
 # clear: the binaries, the server's cookie, the suppressions file.
 DRIVE_DIR = "fenestal-drive"
@@ -214,13 +147,8 @@ DRIVE_DIR = "fenestal-drive"
 # among them; vulkan-tools for --status; xclip, the clipboard's other
 # program; the layers a checker round validates under; weston, the Wayland
 # round's compositor; xkeyboard-config's files, which the KMS backend reads
-# its layout from (Xorg brings them anyway); python3, which
-# runs uinput_hands.py and kms_grab.py; wine, which runs the Windows trees;
-# libXcomposite, which wine opens at run time and neither distribution's
-# wine depends on -- without it winex11 never redirects a child window it
-# copies from, so a window presenting into one (every Win32 window after a
-# GPU move) shows the frame it left for good; cage, wine's compositor on
-# the bare display; and grim, its picture.
+# its layout from (Xorg brings them anyway); and python3, which runs
+# uinput_hands.py and kms_grab.py.
 # `versions` names the packages the round's facts line quotes, as xorg,
 # weston and mesa. `lavapipe` and `nvidia` are the drivers kept loaded under
 # ASan (see LAVAPIPE_WHY), the latter NVIDIA's ICD, where its packages put
@@ -241,11 +169,6 @@ DISTROS = {
             "weston",
             "xkb-data",
             "python3",
-            "wine",
-            "wine64",
-            "libxcomposite1",
-            "cage",
-            "grim",
         ),
         "install": "DEBIAN_FRONTEND=noninteractive apt-get install -y "
         "--no-install-recommends %s",
@@ -277,10 +200,6 @@ DISTROS = {
             "weston",
             "xkeyboard-config",
             "python",
-            "wine",
-            "libxcomposite",
-            "cage",
-            "grim",
         ),
         # -y: a live key has no sync database until it fetches one. Only
         # what is missing is asked for (INSTALL), which on the key is
@@ -301,31 +220,23 @@ DISTROS = {
 }
 # The trees a processor runs, by the tree an environment names: the Linux
 # tree's programs come from linux-arm64 on ARM, built by its cross gcc
-# (build.sh), and nothing of win64 runs there -- Arch Linux ARM has no
-# wine. ELF's e_machine for each, which install() checks a program by.
+# (build.sh). ELF's e_machine for each, which install() checks a program by.
 TREES = {
-    "x86_64": {"linux": "linux", "win64": "win64"},
+    "x86_64": {"linux": "linux"},
     "aarch64": {"linux": "linux-arm64"},
 }
 ELF_MACHINES = {"x86_64": 0x3E, "aarch64": 0xB7}
 SANITIZER_RUNTIME = r"lib(?:asan|tsan|ubsan|lsan)\.so\.\d+"
-# Packages DISTROS lists that a processor's distribution does not offer,
-# or that only wine wants where there is none, left out of what --setup
-# installs and --status asks after.
-NOT_OFFERED = {"aarch64": ("wine", "wine64", "libxcomposite", "libxcomposite1")}
 HANDS = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "uinput_hands.py"
 )
 GRAB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kms_grab.py")
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 # The names testbed.WINDOW_NAMES gives the programs, for pkill there.
-PROGRAMS = ("fenestal-testbe", "fenestal-dev", "fenestal-dev.ex")
+PROGRAMS = ("fenestal-testbe", "fenestal-dev")
 # What the remote shell says before it becomes the program: X answers
 # _NET_WM_PID with the pid there, and nothing here knows it otherwise.
 PID_TAG = "FNL_REMOTE_PID "
-# What the remote shell says when a program it waited for has exited, and
-# with what code: a wine program's alone (run_argv() says why).
-EXIT_TAG = "FNL_REMOTE_EXIT "
 # LAVAPIPE_WHY: lavapipe, which every machine of these can draw with, is
 # kept loaded under ASan. The loader unloads it at vkDestroyInstance, and the
 # objects its globals still point at are then reported as leaked: two
@@ -382,49 +293,6 @@ ALSO_PINNED = ("/usr/lib/libvulkan_broadcom.so",)
 # instance then failed at its first call -- where a driver exports only the
 # vk_icd* names the loader looks up in it alone.
 TSAN_PRELOADED = ("libvulkan_*.so", "libgallium*.so", "libEGL_mesa.so.0")
-
-
-# The prefix made if it is not there, and set up: made with no display, by
-# the null driver, so nothing is shown, and without .NET and the browser
-# engine, whose installers are dialogs and which no program here loads.
-# Then Managed=N, wine's own setting for an X server with no window
-# manager: with it wine places, sizes and maximizes its windows itself
-# (override-redirect); without it, it asks a manager that is not there,
-# and a maximized window stays the size it was. Nothing in it is read on
-# Wayland. Says "made" or "there", or what went wrong.
-WINE_PREFIX_UP = r"""
-export WINEPREFIX=%(pfx)s WINEDEBUG=-all
-made=there
-if ! test -f "$WINEPREFIX/system.reg"; then
-    mkdir -p -m 700 "$WINEPREFIX" || exit 1
-    env -u DISPLAY -u WAYLAND_DISPLAY WINEDLLOVERRIDES='mscoree,mshtml=' \
-        wineboot -i >/dev/null 2>&1
-    # wineboot returns before its server has written the prefix's registry
-    # (wine 11 on Ubuntu 26.04: some five seconds), and wineserver is not on
-    # every path to wait on. Wait for the file itself, bounded.
-    n=0
-    while ! test -f "$WINEPREFIX/system.reg"; do
-        n=$((n + 1))
-        test "$n" -gt 120 && break
-        sleep 0.5
-    done
-    test -f "$WINEPREFIX/system.reg" || { echo "wineboot made none"; exit 1; }
-    made=made
-fi
-if ! grep -q '^"Managed"="N"' "$WINEPREFIX/user.reg"; then
-    env -u DISPLAY -u WAYLAND_DISPLAY wine reg add \
-        'HKCU\Software\Wine\X11 Driver' /v Managed /d N /f >/dev/null 2>&1
-    n=0
-    while ! grep -q '^"Managed"="N"' "$WINEPREFIX/user.reg"; do
-        n=$((n + 1))
-        test "$n" -gt 120 && break
-        sleep 0.25
-    done
-    grep -q '^"Managed"="N"' "$WINEPREFIX/user.reg" ||
-        { echo "Managed=N was not written"; exit 1; }
-fi
-echo $made
-"""
 
 
 class DriverMoveFailed(RuntimeError):
@@ -543,11 +411,9 @@ def _free_display():
     raise Unreachable("no display port free between 6050 and 6099")
 
 
-def packages(distro, arch):
-    """DISTROS' packages less what `arch`'s distribution has not got."""
-    return tuple(
-        p for p in distro["packages"] if p not in NOT_OFFERED.get(arch, ())
-    )
+def packages(distro):
+    """DISTROS' packages for the distribution."""
+    return distro["packages"]
 
 
 def _elf_machine(path):
@@ -1047,7 +913,6 @@ class Bare:
         cookie = self._cookie()
         if not self.x_running():
             self.weston_down()
-            self.cage_down()
             argv = [
                 "systemd-run",
                 "--unit=" + UNIT,
@@ -1158,8 +1023,8 @@ class Bare:
 
     def _vt_take(self):
         """The panel put on the round's VT (VT), and the VT that was in
-        front kept for vt_back(), as a shell fragment: weston and cage are
-        started on VT and neither gives it up.
+        front kept for vt_back(), as a shell fragment: weston is started on
+        VT and does not give it up.
 
         The save is skipped where one was made already, so the VT kept is
         the one the sweep's first bring-up found, however many rounds
@@ -1290,7 +1155,6 @@ class Bare:
                 self.weston_down()
         if not self.weston_running():
             self.x_down()
-            self.cage_down()
             argv = [
                 "systemd-run",
                 "--unit=" + WESTON_UNIT,
@@ -1403,173 +1267,7 @@ class Bare:
             as_root(self.dest),
             "systemctl stop %s; systemctl stop %s" % (UNIT, WESTON_UNIT),
         )
-        self.cage_down()
         self.display_env = {}
-
-    # ---- cage --------------------------------------------------------------
-
-    def _cage_env(self, output):
-        """The environment cage is started with, as text: the console's
-        layout, which cage reads from nowhere else, and the output the
-        round is on, so that a cage started for another is started
-        again."""
-        kb = self.console_keyboard()
-        lines = [
-            "XKB_DEFAULT_%s=%s" % (k[3:], kb[k])
-            for k in ("XKBMODEL", "XKBLAYOUT", "XKBVARIANT", "XKBOPTIONS")
-            if kb.get(k)
-        ]
-        return "\n".join(lines + ["FNL_CAGE_OUTPUT=%s" % (output or "")])
-
-    def cage_socket(self):
-        """The socket cage made, when it is up; "" when it is not."""
-        f = shlex.quote("%s/%s" % (self.there, CAGE_SOCKET_FILE))
-        return self.sh(
-            "systemctl is-active -q %s && s=$(cat %s) && "
-            'test -S /run/user/%s/"$s" && echo "$s"' % (CAGE_UNIT, f, self.uid),
-            check=False,
-        ).strip()
-
-    def cage_up(self, output=None, timeout=30.0):
-        """cage running on VT with no program of its own, started if it is
-        not, as a login session of the account's: weston_up()'s reasons,
-        and its unit's properties. `output` is the one it lights; the
-        others are had unplugged first, since cage fits a window to every
-        output it has. Raises Unreachable when it will not start."""
-        text = self._cage_env(output)
-        conf = "%s/cage.env" % self.there
-        was = self.sh("cat %s 2>/dev/null" % shlex.quote(conf), check=False)
-        if was != text and self.cage_socket():
-            self.cage_down()
-        if not self.cage_socket():
-            self.x_down()
-            self.weston_down()
-            self.cage_down()
-            self.sh(
-                "mkdir -p %s && cat > %s && rm -f %s/%s"
-                % (
-                    shlex.quote(self.there),
-                    shlex.quote(conf),
-                    shlex.quote(self.there),
-                    CAGE_SOCKET_FILE,
-                ),
-                data=text.encode(),
-            )
-            others = [m[0] for m in self.outputs() if output and m[0] != output]
-            if others:
-                self.sh(
-                    "printf '%%s\\n' %s > %s/%s"
-                    % (
-                        " ".join(map(shlex.quote, others)),
-                        shlex.quote(self.there),
-                        CAGE_FORCED_FILE,
-                    )
-                )
-                for name in others:
-                    self.force_output(name, "off")
-            hold = 'echo "$WAYLAND_DISPLAY" > %s/%s; exec sleep infinity' % (
-                shlex.quote(self.there),
-                CAGE_SOCKET_FILE,
-            )
-            argv = [
-                "systemd-run",
-                "--unit=" + CAGE_UNIT,
-                "--collect",
-                "--quiet",
-                "-p",
-                "PAMName=login",
-                "-p",
-                "User=" + self.user,
-                "-p",
-                "TTYPath=/dev/tty%d" % VT,
-                "-p",
-                "TTYReset=yes",
-                "-p",
-                "TTYVHangup=yes",
-                "-p",
-                "StandardInput=tty-fail",
-                "-p",
-                "StandardOutput=journal",
-                "-p",
-                "StandardError=journal",
-                "-p",
-                "WorkingDirectory=" + self.there,
-                "-E",
-                "XDG_SESSION_TYPE=wayland",
-            ]
-            for ln in text.splitlines():
-                if ln.startswith("XKB_"):
-                    argv += ["-E", ln]
-            argv += ["/usr/bin/cage", "--", "/bin/sh", "-c", hold]
-            res = _ssh(
-                as_root(self.dest),
-                " ".join(map(shlex.quote, argv))
-                + " && { "
-                + self._vt_take()
-                + "; }",
-            )
-            if res.returncode != 0:
-                raise Unreachable(
-                    "cage would not start on %s: %s"
-                    % (self.name, res.stderr.decode("utf-8", "replace").strip())
-                )
-            end = time.time() + timeout
-            while not self.cage_socket():
-                if time.time() > end:
-                    log = _text(
-                        _ssh(
-                            as_root(self.dest),
-                            "journalctl -u %s -n 8 -o cat" % CAGE_UNIT,
-                        )
-                    )
-                    raise Unreachable(
-                        "cage on %s opened no socket: %s"
-                        % (self.name, log.strip())
-                    )
-                time.sleep(0.2)  # poll: nothing tells us it is up
-        self.display_env = self.cenv()
-
-    def cage_down(self):
-        """cage stopped, and the outputs it had unplugged plugged back."""
-        f = "%s/%s" % (shlex.quote(self.there), CAGE_FORCED_FILE)
-        # The cgroup killed first: cage holds its session open with the
-        # sleep a kiosk is started with, and a plain stop waits the unit's
-        # 90 s before SIGKILL -- longer than a round's ssh will wait, and
-        # the next KMS round found the unit still deactivating (2026-11-26).
-        _ssh(
-            as_root(self.dest),
-            "systemctl kill -s KILL --kill-who=all %s 2>/dev/null; "
-            "systemctl stop %s" % (CAGE_UNIT, CAGE_UNIT),
-        )
-        # Each tried whatever the one before did, and the record kept of
-        # those still off, for the next cage_down() to plug back.
-        failed, why = [], []
-        for name in self.sh("cat %s 2>/dev/null" % f, check=False).split():
-            try:
-                self.force_output(name, "detect")
-            except Exception as e:
-                failed.append(name)
-                why.append(str(e))
-        if failed:
-            self.sh(
-                "printf '%%s\\n' %s > %s"
-                % (" ".join(map(shlex.quote, failed)), f),
-                check=False,
-            )
-            raise Unreachable("; ".join(why))
-        self.sh("rm -f %s" % f, check=False)
-
-    def cenv(self):
-        """What a Wayland client there needs to reach cage."""
-        return {
-            "WAYLAND_DISPLAY": self.cage_socket(),
-            "XDG_RUNTIME_DIR": "/run/user/%s" % self.uid,
-        }
-
-    def cage_capture(self, path):
-        """cage's own picture of the screen (grim, through the screencopy
-        protocol cage offers), made there and brought here."""
-        return self._fetch_picture(self.cenv(), "grim shot.png", "grim", path)
 
     def outputs(self):
         """The connected outputs, as environment.parse_monitors() gives a
@@ -1774,11 +1472,10 @@ done""",
         os.remove(ppm)
         return path
 
-    def uinput_hands(self, absolute=None):
+    def uinput_hands(self):
         """A keyboard and a mouse there (uinput_hands.py), driven from here:
         the script copied into DRIVE_DIR and run by root, which is who may
-        open /dev/uinput. `absolute`, a screen's (width, height), makes the
-        mouse an absolute pointer over it (AbsUinputHands)."""
+        open /dev/uinput."""
         res = subprocess.run(
             ["scp", "-q", "-o", "ControlPath=" + self.ctl]
             + SSH_OPTS
@@ -1793,11 +1490,7 @@ done""",
                 "copying the hands to %s: %s" % (self.name, res.stderr.strip())
             )
         script = "%s/%s" % (self.there, os.path.basename(HANDS))
-        self.hands_ = (
-            AbsUinputHands(self, script, absolute)
-            if absolute
-            else UinputHands(self, script)
-        )
+        self.hands_ = UinputHands(self, script)
         return self.hands_
 
     @contextlib.contextmanager
@@ -1898,8 +1591,7 @@ done""",
         # And the core keyboard's, which is what a program reads at start:
         # it takes XTEST's keymap only once XTEST has typed, and a program
         # started on a fresh server before that read the server's default.
-        # The X11 backend reloads at the switch (keymap_stale); wine reads
-        # the layout once, and had no AltGr all round.
+        # The X11 backend reloads at the switch (keymap_stale).
         core = args[:1] + args[3:]  # without "-device", the id
         out = self.sh(
             "env %s %s 2>&1 && env %s %s 2>&1; echo rc=$?"
@@ -1950,10 +1642,6 @@ done""",
         tree's programs never land on another's, and the environments that
         share one -- Xorg's, weston's and the bare display's, all run from
         linux -- share its directory, whose copy is the same bytes.
-        A Windows program goes to wine (_install_wine()), and its
-        environment names a directory for each renderer it is told to draw
-        with (environment._WineOnBare.install_dir()), since what goes with
-        it is not the same bytes for the three.
 
         A sanitizer tree's runtime goes with it, this desktop's own copy:
         the instrumentation and the runtime are one compiler's, and the
@@ -1962,9 +1650,6 @@ done""",
 
         Not for a program of another processor: the machine's own runtime
         runs it (_runtimes() says why), and none is sent."""
-        self.wine = exe.endswith(".exe")
-        if self.wine:
-            return self._install_wine(exe, "%s-%s" % (tree, variant))
         want, got = ELF_MACHINES.get(self.arch), _elf_machine(exe)
         if want and got is not None and got != want:
             built = [a for a, m in ELF_MACHINES.items() if m == got]
@@ -2060,71 +1745,6 @@ done""",
                 "program links" % (self.name, ", ".join(missing), variant)
             )
         return there
-
-    def wine_prefix(self):
-        """The prefix the machine's wine runs in, or the named wine's own:
-        a prefix one wine has opened is upgraded past another's, so
-        WINE_ENV's wine gets a name beside the machine's."""
-        b = wine_bin()
-        name = os.path.basename(os.path.dirname(b)) if b else ""
-        return WINE_PREFIX % self.uid + ("-" + name if name else "")
-
-    def _install_wine(self, exe, name):
-        """The program and every .dll beside it, into the directory `name`
-        -- a Direct3D 12 round's copy has DXVK's DXGI beside the program,
-        which a Vulkan round must not load, so each has its own, and its
-        .dll files are cleared before the copy all the same -- and
-        the prefix made if this boot has not got one (WINE_PREFIX_UP)."""
-        if not self.sh(wine_path() + "command -v wine", check=False).strip():
-            raise Unreachable(
-                "no wine on %s -- bare_driver.py --setup "
-                "installs it" % self.name
-            )
-        dst = "%s/%s" % (self.there, name)
-        here = os.path.dirname(exe)
-        files = [exe] + [
-            os.path.join(here, f)
-            for f in sorted(os.listdir(here))
-            if f.endswith(".dll")
-        ]
-        self.sh(
-            "mkdir -p %s && rm -f %s/*.dll"
-            % (shlex.quote(dst), shlex.quote(dst))
-        )
-        res = subprocess.run(
-            ["scp", "-q", "-o", "ControlPath=" + self.ctl]
-            + SSH_OPTS
-            + files
-            + ["%s:%s/" % (self.dest, dst)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if res.returncode != 0:
-            raise Unreachable(
-                "copying to %s: %s" % (self.name, res.stderr.strip())
-            )
-        pfx = shlex.quote(self.wine_prefix())
-        up = WINE_PREFIX_UP % {"pfx": pfx}
-        if wine_bin():
-            up = "export PATH=%s:$PATH\n%s" % (shlex.quote(wine_bin()), up)
-        out = self.sh(up, timeout=300, check=False).strip()
-        if out == "made":
-            print("  made the wine prefix %s" % self.wine_prefix(), flush=True)
-        elif out != "there":
-            raise Unreachable(
-                "wineboot made no prefix on %s: %s" % (self.name, out)
-            )
-        # What the round runs under, for the ledger: only a wine WINE_ENV
-        # names, since the machine's own is not a fact about this tree.
-        self.wine_said = (
-            self.sh(wine_path() + "wine --version", check=False).strip()
-            if wine_bin()
-            else ""
-        )
-        self.runtimes = self.sanitizers = []
-        return "%s/%s" % (dst, os.path.basename(exe))
 
     def _suppressions(self):
         """tsan.supp and TSAN_EXTRA as one file, under tsan.supp's name:
@@ -2244,36 +1864,12 @@ done""",
         here = {
             k: v.replace(ROOT, os.path.dirname(exe)) for k, v in here.items()
         }
-        wine = getattr(self, "wine", False)
-        if wine:
-            here["WINEPREFIX"] = self.wine_prefix()
-        command = "env %s %s%s %s" % (
+        command = "env %s %s %s" % (
             " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in here.items()),
-            "wine " if wine else "",
             shlex.quote(exe),
             " ".join(map(shlex.quote, args)),
         )
-        if wine:
-            # The named wine's helpers ahead of whatever the ssh session's
-            # path has: wine, wineboot and wineserver are one build's.
-            command = wine_path() + command
-        if wine:
-            # Waited for and not exec'd. The wine server and the helpers the
-            # program starts (services.exe, explorer.exe and the rest) are
-            # handed its stderr, which is this ssh's, and outlive it by the
-            # server's few seconds: the ssh ends when they do, and a round
-            # reading its end as the program's would see a program that
-            # took seconds to exit. So the shell says when the program has
-            # gone, and with what code (exit_said()). wine becomes the
-            # program, pid and all -- its loader execs the preloader, which
-            # loads the .exe -- so $! is the program's.
-            line = "%s & p=$!; echo %s$p >&2; wait $p; echo %s$? >&2" % (
-                command,
-                PID_TAG,
-                EXIT_TAG,
-            )
-        else:
-            line = "echo %s$$ >&2; exec %s" % (PID_TAG, command)
+        line = "echo %s$$ >&2; exec %s" % (PID_TAG, command)
         return (
             ["ssh", "-n", "-S", self.ctl]
             + SSH_OPTS
@@ -2295,42 +1891,20 @@ done""",
             "the program on %s never started: %r" % (self.name, testbed.dump(3))
         )
 
-    @staticmethod
-    def exit_said(testbed):
-        """The code the remote shell said its program exited with, or None
-        while it has said nothing: the last lines only, since nothing but
-        the helpers' rare words can follow it."""
-        with testbed.lock:
-            tail = testbed.lines[-20:]
-        for line in reversed(tail):
-            if line.startswith(EXIT_TAG):
-                return int(line[len(EXIT_TAG) :])
-        return None
-
     def signal(self, pid, sig=15):
         self.sh("kill -%d %d" % (sig, pid), check=False, timeout=10)
 
     def kill_stale(self):
         """Anything an earlier run left up there, gone, and seen to go: the
-        programs -- wine names a process after its .exe, so theirs are
-        PROGRAMS too -- and the prefix's wine server, killed and waited
-        for, which would otherwise hand the next program its display."""
+        programs, killed and waited for, which would otherwise hold the
+        display the next program wants."""
         names = "|".join(PROGRAMS)
-        pfx = shlex.quote(self.wine_prefix())
         wire = (
             "pkill -x '%s'; for i in 1 2 3 4 5 6 7 8 9 10; do "
             "pgrep -x '%s' >/dev/null && { sleep 0.3; continue; }; break; "
-            "done; pkill -9 -x '%s'; "
-            "if test -d %s && command -v wineserver >/dev/null; then "
-            "WINEPREFIX=%s wineserver -k 2>/dev/null; "
-            "WINEPREFIX=%s timeout 10 wineserver -w; fi; true"
-            % (names, names, names, pfx, pfx, pfx)
+            "done; pkill -9 -x '%s'; true"
+            % (names, names, names)
         )
-        if wine_bin():
-            wire = "export PATH=%s:$PATH; %s" % (
-                shlex.quote(wine_bin()),
-                wire,
-            )
         self.sh(wire, check=False)
 
     def cpu_seconds(self, pid):
@@ -2619,47 +2193,6 @@ class UinputHands:
                 self.proc.wait()
 
 
-class AbsUinputHands(UinputHands):
-    """UinputHands with an absolute pointer: the mouse is a tablet over the
-    screen (uinput_hands.py --absolute), so a place asked for is the place
-    the pointer goes, whatever the compositor's acceleration. What the
-    round asks for is still motion, so the pointer's place is kept here
-    and a motion is a place: the screen's edge holds it as it holds a
-    mouse, and warp() is offered as Hands offers it."""
-
-    def __init__(self, box, script, size, timeout=15.0):
-        self.size = size
-        self.at = [size[0] // 2, size[1] // 2]
-        super().__init__(box, script, timeout, args="--absolute %d %d" % size)
-        try:
-            self._put()
-        except Exception:
-            self.close()
-            raise
-
-    def _put(self):
-        self._say("abs %d %d" % tuple(self.at))
-
-    def warp(self, x, y):
-        self.at = [
-            max(0, min(self.size[0] - 1, int(x))),
-            max(0, min(self.size[1] - 1, int(y))),
-        ]
-        self.rest = [0.0, 0.0]
-        self._put()
-
-    def rel(self, dx, dy):
-        self.rest[0] += dx
-        self.rest[1] += dy
-        ix, iy = round(self.rest[0]), round(self.rest[1])
-        self.rest[0] -= ix
-        self.rest[1] -= iy
-        if ix or iy:
-            rest = self.rest
-            self.warp(self.at[0] + ix, self.at[1] + iy)
-            self.rest = rest
-
-
 # ---- the command line ------------------------------------------------------
 
 STATUS = r"""
@@ -2676,20 +2209,6 @@ if test -S "/run/user/$(id -u)/%(wsock)s"; then
     echo "weston on VT %(vt)d: up"
 else
     echo "weston: down -- --weston starts it, and a Wayland round does"
-fi
-# cage and the prefix are the wine rounds', which a machine with no wine
-# (NOT_OFFERED) never runs.
-if %(wine)s; then
-    if systemctl is-active -q %(cunit)s; then
-        echo "cage on VT %(vt)d: up"
-    else
-        echo "cage: down -- --cage starts it, and a wine round on KMS does"
-    fi
-    if test -d %(wpfx)s; then
-        echo "wine prefix %(wpfx)s: made"
-    else
-        echo "wine prefix: not made this boot -- a wine round makes it"
-    fi
 fi
 if grep -qs 0x10de /sys/bus/pci/devices/*/vendor; then
     if ! test -x %(gpudrv)s; then
@@ -2968,7 +2487,6 @@ def _main(argv):
         "--setup",
         "--up",
         "--weston",
-        "--cage",
         "--down",
         "--driver",
     ):
@@ -2989,13 +2507,12 @@ def _main(argv):
     dest = argv[2] if len(argv) == 3 else listed().get(name, name)
     if what == "--setup":
         d = DISTROS[distro_of(_text(_ssh(dest, "cat /etc/os-release")))]
-        arch = _text(_ssh(dest, "uname -m")).strip()
         res = _ssh(
             as_root(dest),
             INSTALL
             % {
                 "has": d["has"],
-                "packages": " ".join(packages(d, arch)),
+                "packages": " ".join(packages(d)),
                 "install": d["install"] % "$missing",
             },
             timeout=900,
@@ -3063,12 +2580,9 @@ def _main(argv):
             box.x_up()
         elif what == "--weston":
             box.weston_up()
-        elif what == "--cage":
-            box.cage_up()
         elif what == "--down":
             box.x_down()
             box.weston_down()
-            box.cage_down()
             box.vt_back()
         for line in (
             box.facts()
@@ -3076,15 +2590,10 @@ def _main(argv):
                 STATUS
                 % {
                     "has": box.distro["has"],
-                    "packages": " ".join(packages(box.distro, box.arch)),
+                    "packages": " ".join(packages(box.distro)),
                     "dno": DISPLAY_NO,
                     "wsock": WAYLAND_SOCKET,
                     "vt": VT,
-                    "cunit": CAGE_UNIT,
-                    "wpfx": box.wine_prefix(),
-                    "wine": "false"
-                    if "wine" in NOT_OFFERED.get(box.arch, ())
-                    else wine_path() + "command -v wine",
                     "gpudrv": GPU_DRIVER_THERE,
                     "gpusock": GPU_DRIVER_SOCKET,
                     "gpugroup": GPU_DRIVER_GROUP,

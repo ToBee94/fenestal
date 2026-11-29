@@ -86,10 +86,6 @@ def kind(line):
         how += ", vsync off"
     if line.get("output"):
         how += " on " + line["output"]
-    if line.get("wine"):
-        how += " under " + line["wine"]
-    if line.get("vkd3d"):
-        how += ", %s's vkd3d" % line["vkd3d"]
     return line.get("instrument", "?"), how
 
 

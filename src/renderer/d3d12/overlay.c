@@ -112,8 +112,7 @@ enum { ROOT_PUSH = 0, ROOT_SRV, ROOT_SAMPLER, ROOT_COUNT };
 /* One for everything the library draws: the push words visible to both
  * stages, and one image and one sampler for the pixel stage. Serialised at
  * run time rather than embedded in the DXIL, so the shaders stay what
- * spirv-cross wrote. Of `dev`, which may be no renderer's yet
- * (d3d_draws_on()). */
+ * spirv-cross wrote. Of `dev`. */
 static HRESULT root_make(ID3D12Device *dev, ID3D12RootSignature **out)
 {
 	const D3D12_DESCRIPTOR_RANGE srv = {
@@ -314,29 +313,6 @@ static void *pso_job(void *arg)
 	PsoJob *j = arg;
 	j->pso    = pso_make(j->dev, j->root, j->format, j->desc, false);
 	return NULL;
-}
-
-/* Whether `dev` builds the library's pipeline states from its DXIL: the
- * rectangle's, the smallest, built and let go. A device can be made where
- * none will build -- wine's own vkd3d makes one and runs no DXIL -- and a
- * GPU listed there is a move that comes back and an entry the ranking
- * measures as nothing, so the list leaves it out instead. */
-bool d3d_draws_on(ID3D12Device *dev)
-{
-	ID3D12RootSignature *root = NULL;
-	if (FAILED(root_make(dev, &root)))
-		return false;
-	const size_t rect[2] = { offsetof(RectInstance, rect),
-							 offsetof(RectInstance, color) };
-	const PsoDesc d      = {
-		"rectangle", BYTES(rect_vert_dxil), BYTES(rect_frag_dxil), rect, 2,
-		BLEND_NONE
-	};
-	ID3D12PipelineState *p = pso_make(dev, root, D3D_COLOR_FORMAT, &d, true);
-	const bool ok          = p != NULL;
-	D3D_RELEASE(p);
-	D3D_RELEASE(root);
-	return ok;
 }
 
 /* ---- the atlas ----------------------------------------------------------- */

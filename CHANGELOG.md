@@ -634,6 +634,9 @@ experimental in the header: no panel has shown it yet.
   (Vulkan's kind with the NVK pre-Turing demotion, DXGI's preference,
   Metal's chosen device), and the ranking compares it last, within one
   renderer.
+- **`fnl_window_host()` is empty everywhere.** Wine is no longer a target:
+  every backend this library drives is the system's own. The function stays
+  for the 1.x ABI and returns "".
 
 ## 0.9.0
 

@@ -107,7 +107,6 @@ and then, from a tree:
 build/linux/release/hello                                 # the smallest demo
 build/linux/release/fenestal-testbed                      # the testbed
 FNL_BACKEND=x11 build/linux/release/fenestal-testbed
-FNL_RENDERER=vulkan wine build/win64/release/fenestal-testbed.exe
 ```
 
 Every tree lands under `build/<target>/<variant>`. The targets are one
@@ -291,7 +290,7 @@ options that name one set it.
 | `FNL_GPU_RANK` | the GPU list ranked by measured frame rate (the testbed's `--gpu-rank`) |
 | `FNL_KMS_OUTPUT`, `FNL_KMS_LAYOUT`, `FNL_GPU_DRIVER` | KMS: the output, the keyboard layout, a move between kernel drivers (*On a bare display*) |
 | `FNL_NO_INPUT_METHOD=1` | Wayland: leave the compositor's input method unbound, so the library composes text itself |
-| `FNL_VK_VALIDATION=1` | Khronos' validation layer in the library's Vulkan instance alone, and so in a caller's scene drawn on it, not in vkd3d-proton's; a loader without the layer makes the instance without it and says so |
+| `FNL_VK_VALIDATION=1` | Khronos' validation layer in the library's Vulkan instance alone, and so in a caller's scene drawn on it; a loader without the layer makes the instance without it and says so |
 | `FNL_FAULT=<name>` | a Debug tree: force the named fallback path (DESIGN *Forcing the paths that never run*) |
 | `FNL_MCP=1` / `<path>` | open an MCP server in the program, on `$XDG_RUNTIME_DIR/fenestal-<pid>.sock` or that path, for an agent to drive the window (*Driving it from an agent*); `0`, `false`, `off` and `no` are off |
 | `FNL_MCP_WARP=1` | with the MCP port: put the window server's real cursor where the port's pointer goes (KMS's own cursor always follows; on Wayland only where the compositor has `wp_pointer_warp_v1` and allows it) |
@@ -440,9 +439,8 @@ Its options, beside the environment variables above:
 | `--licence` | the baked font's name, notice and licence |
 | `-h`, `--help` | usage |
 
-`./run_all.sh` starts the release testbed four times side by side with the
-same arguments: on Wayland and X11, and under wine with Direct3D 12 and
-Vulkan.
+`./run_all.sh` starts the release testbed twice side by side with the same
+arguments: on Wayland and X11.
 
 ## Licence
 

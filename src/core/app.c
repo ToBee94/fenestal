@@ -993,12 +993,6 @@ const char *backend_noop_host(const App *a)
 	return "";
 }
 
-bool backend_noop_shared_driver(const App *a)
-{
-	(void)a;
-	return false;
-}
-
 int backend_noop_gpu_drivers(const App *a, GpuDriver *out, int max)
 {
 	(void)a;
@@ -1515,34 +1509,14 @@ static bool gpu_driver_leftover(App *a, const GpuDriver *g)
 	return true;
 }
 
-static void gpu_list_early(App *a, uint32_t scenes,
-						   const FnlRendererVtbl *drawing);
-
-/* The GPU on another driver and the renderer not yet built on it: what the
- * other renderers listed before is the old driver's, so it is dropped, and
- * listed again here where gpu_list_early() would have listed it at the
- * window's start, as gpu_list_early() would have listed it. */
-static void gpu_relist_landing(App *a, const FnlRendererVtbl *to)
-{
-	uint32_t scenes = 0;
-	fnl_mutex_lock(&a->lock);
-	for (int k = 0; k < a->gpu_span_n; k++)
-		scenes |= FNL_RENDERER_BIT(a->gpu_span[k]->api);
-	fnl_mutex_unlock(&a->lock);
-	a->gpu_early_n = 0;
-	gpu_list_early(a, scenes, to);
-}
-
 void renderer_swap(App *a)
 {
 	const FnlRendererVtbl *from = a->renderer;
 	const FnlRendererVtbl *to   = a->renderer_next;
 	a->renderer_next            = NULL;
-	/* With the moves offered, the listing ends first, and before the GPUs
-	 * are listed again after one came or went (gpu_relist_landing()): that
-	 * rewrites what a listing still running reads, and the listing after
-	 * it is started over this one's handle, which nothing would join
-	 * then. */
+	/* With the moves offered, the listing ends first: a listing still
+	 * running rewrites what the next turn reads, and the listing after it
+	 * is started over this one's handle, which nothing would join then. */
 	if ((a->gpu_drivers_on || a->gpu_hotplug_relist) && a->lister_started) {
 		fnl_thread_join(a->lister);
 		a->lister_started = false;
@@ -1578,16 +1552,14 @@ void renderer_swap(App *a)
 		}
 	}
 	FnlResult rc;
-	/* The GPUs listed again, the others first: after a move to another
-	 * kernel driver, and after a GPU came or went (app_gpu_hotplug()). */
+	/* The GPUs listed again by the lister: after a move to another kernel
+	 * driver, and after a GPU came or went (app_gpu_hotplug()). */
 	const bool relist = a->gpu_driver_moved || a->gpu_hotplug_relist;
 	/* Owed until it is done: a swap that stayed drops nothing, so the next
-	 * one -- the move tried again, or the next successful swap -- relists
+	 * one -- the move tried again, or the next successful swap -- clears
 	 * what this turn could not. */
-	if (!stayed && relist) {
+	if (!stayed && relist)
 		a->gpu_hotplug_relist = false;
-		gpu_relist_landing(a, to);
-	}
 	if (stayed)
 		rc = fnl_fail(FNL_ERR_NO_DEVICE, "the GPU did not move");
 	else if (FNL_FAULT("renderer-move-refused"))
@@ -1738,24 +1710,15 @@ static bool gpu_in_use_soft(App *a)
  * (vk_load.c), which a second listing in flight would reload under the
  * first. The lists are per window; only the listing is serialised. Static,
  * so it outlives every window and needs no init or destroy. Taken by the
- * lister (app_gpu_list_others()) and by the render thread's own relist
- * (gpu_list_early()), which runs when a GPU came or went or a driver
- * move landed. */
+ * lister (app_gpu_list_others()). */
 static FnlMutex gpu_list_serial = FNL_MUTEX_STATIC;
 
-/* What `r` lists: what it listed before the one drawing was built where it
- * was (gpu_list_early()), or listed now -- timed and said where `timed`,
- * since listing loads that renderer's driver: what deciding among
- * renderers would cost at startup, said where it is paid instead. */
+/* What `r` lists -- timed and said where `timed`, since listing loads that
+ * renderer's driver: what deciding among renderers would cost at startup,
+ * said where it is paid instead. */
 static int gpu_listed(App *a, const FnlRendererVtbl *r, GpuEntry *out,
 					  bool timed)
 {
-	for (int k = 0; k < a->gpu_early_n; k++)
-		if (a->gpu_early_r[k] == r) {
-			memcpy(out, a->gpu_early[k],
-				   (size_t)a->gpu_early_c[k] * sizeof *out);
-			return a->gpu_early_c[k];
-		}
 	const double t0 = now_seconds();
 	/* Cleared, so a field the renderer does not fill reads as none: a
 	 * Direct3D 12 entry names no way through another API, and read off
@@ -1767,38 +1730,6 @@ static int gpu_listed(App *a, const FnlRendererVtbl *r, GpuEntry *out,
 		fnl_log(FNL_LOG_INFO, "%s lists %d GPU%s here, in %.0f ms", r->name, c,
 				c == 1 ? "" : "s", (now_seconds() - t0) * 1000.0);
 	return c;
-}
-
-/* Where the renderers share one driver underneath (FnlBackendVtbl::
- * shared_driver), every renderer the list spans but `drawing` is listed before
- * `drawing` is built, and what each said is what app_gpu_list_others()
- * publishes. Listed after the first frame, beside it, a Vulkan instance made
- * and destroyed while vkd3d-proton waits on a present took NVIDIA's Wayland
- * driver down with a null call. One that fails to build is listed before the
- * next is tried, so each is listed once. */
-static void gpu_list_early(App *a, uint32_t scenes,
-						   const FnlRendererVtbl *drawing)
-{
-	if (!BACKEND(a)->shared_driver(a))
-		return;
-	/* The process's one listing at a time: another window's lister may be
-	 * in list_gpus() now, and two Vulkan ones reload the shared entry
-	 * table under each other (gpu_list_serial's comment). */
-	fnl_mutex_lock(&gpu_list_serial);
-	for (size_t i = 0; i < RENDERER_COUNT; i++) {
-		const FnlRendererVtbl *r = RENDERERS[i];
-		bool listed              = false;
-		for (int k = 0; k < a->gpu_early_n; k++)
-			listed |= a->gpu_early_r[k] == r;
-		if (r == drawing || listed || !renderer_spanned(scenes, i) ||
-			a->gpu_early_n == GPU_SPAN_MAX)
-			continue;
-		const int k       = a->gpu_early_n;
-		a->gpu_early_c[k] = gpu_listed(a, r, a->gpu_early[k], true);
-		a->gpu_early_r[k] = r;
-		a->gpu_early_n    = k + 1;
-	}
-	fnl_mutex_unlock(&gpu_list_serial);
 }
 
 /* The first of cand[from..] that lists a GPU that is not software, with
@@ -1829,8 +1760,7 @@ static const FnlRendererVtbl *hardware_in(App *a, const FnlRendererVtbl **cand,
  * one may be on purpose. Where the other will not build, the first is
  * built again. True with `*g` the renderer that stands. */
 static bool renderer_correct(App *a, const FnlRendererVtbl **cand, size_t i,
-							 size_t n, uint32_t scenes,
-							 const FnlRendererVtbl **g)
+							 size_t n, const FnlRendererVtbl **g)
 {
 	*g = cand[i];
 	if (a->gpu_index > 0 || a->gpu_want[0] || !gpu_in_use_soft(a))
@@ -1843,7 +1773,6 @@ static bool renderer_correct(App *a, const FnlRendererVtbl **cand, size_t i,
 		return true;
 	renderer_unbuild(a);
 	gpu_span_clear(a);
-	gpu_list_early(a, scenes, hw);
 	if (renderer_build(a, hw, true) == FNL_OK) {
 		fnl_log(FNL_LOG_INFO,
 				"%s would draw on software here (%s), and "
@@ -1921,7 +1850,6 @@ FnlResult renderer_choose_and_build(App *a, const FnlInitDesc *d)
 	if (named) {
 		fnl_log(FNL_LOG_INFO, "renderer: %s, named by %s", cand[0]->name,
 				named);
-		gpu_list_early(a, scenes, cand[0]);
 		rc = renderer_build(a, cand[0], false);
 		if (rc == FNL_OK) {
 			gpu_span_set(a, scenes);
@@ -1935,10 +1863,9 @@ FnlResult renderer_choose_and_build(App *a, const FnlInitDesc *d)
 	}
 	char passed[512] = "";
 	for (size_t i = 0; i < n; i++) {
-		gpu_list_early(a, scenes, cand[i]);
 		rc = renderer_build(a, cand[i], true);
 		const FnlRendererVtbl *g;
-		if (rc == FNL_OK && renderer_correct(a, cand, i, n, scenes, &g)) {
+		if (rc == FNL_OK && renderer_correct(a, cand, i, n, &g)) {
 			fnl_log(FNL_LOG_INFO, "renderer: %s%s%s", g->name,
 					passed[0] ? "; passed over " : "", passed);
 			gpu_span_set(a, scenes);
@@ -3039,8 +2966,7 @@ double fnl_frame_cpu_ms(const App *a)
 	return a ? cost_ms(&a->cost_cpu_us) : -1.0;
 }
 
-/* Each listed by its renderer's list_gpus() (gpu_listed()), or published
- * from what it listed before the one drawing was built. On a thread of
+/* Each listed by its renderer's list_gpus() (gpu_listed()). On a thread of
  * its own (app_gpu_list_start()), so the renderer drawing reads the
  * published pointer. Then the whole list said, every entry with its
  * number: the parts joining may have moved the ones said at the pick (the

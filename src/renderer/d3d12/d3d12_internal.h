@@ -124,7 +124,6 @@ FNL_MUST_USE FnlResult d3d_create_overlay(App *a);
 /* Whether `dev` builds the library's pipeline states, asked of a device
  * made for the question: the adapter lists (device.c) leave out one that
  * does not. Any thread. */
-bool d3d_draws_on(ID3D12Device *dev);
 void d3d_destroy_overlay(App *a);
 FNL_MUST_USE FnlResult d3d_text_set_scale(App *a, int s120);
 /* The library's own state on the open list: root signature, heaps,

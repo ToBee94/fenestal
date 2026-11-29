@@ -536,22 +536,14 @@ int pace_main(int argc, char **argv)
 
 	/* Which backend, renderer and GPU, behind the title: one window on the
 	 * desk is told from another at a glance. Here, since the GPU is not
-	 * known before fnl_init(). A Win32 window says where it runs as well,
-	 * wine or Windows itself, which differ. */
-	const char *host = fnl_window_host(g_app);
-	char where[64];
-	if (!strcmp(fnl_backend_name(g_app), "Win32"))
-		snprintf(where, sizeof where, "Win32, %s",
-				 host[0] ? host : "native");
-	else
-		snprintf(where, sizeof where, "%s", fnl_backend_name(g_app));
+	 * known before fnl_init(). */
 	const char *via = fnl_renderer_via(g_app);
 	char how[48];
 	snprintf(how, sizeof how, "%s%s%s", fnl_renderer_name(g_app),
 			 via[0] ? " via " : "", via);
 	char title[192];
-	snprintf(title, sizeof title, "%s (%s, %s, %s)", desc.title, where, how,
-			 fnl_gpu_short_name(g_app));
+	snprintf(title, sizeof title, "%s (%s, %s, %s)", desc.title,
+			 fnl_backend_name(g_app), how, fnl_gpu_short_name(g_app));
 	fnl_set_title(g_app, title);
 
 	/* Started before fnl_run(), there being no callback to start it from:

@@ -98,7 +98,7 @@ figures above. A diagnostic under `--frame-times`, switched on by
 the Debug trees are the checker trees, whose timings are the checker's.
 Built, and kept after the plan: off by default, it costs nothing, and
 it is how a ranking that looks wrong is read. Windows reads its CPU half
-since Phase 2's clock; under wine it says `not known`.
+since Phase 2's clock.
 
 - Vulkan: four more timestamps, each at the bottom of the pipe -- at the
   start, after the scene pass, before `vkCmdEndRenderPass` and after it --
@@ -305,8 +305,8 @@ What follows is the phase as planned, kept for the reasoning.
 **Built** (DESIGN *What a frame costs, compared*): `app_frame_mark()` in every
 renderer, the thread's CPU time from the end of its waits to the present's
 return, `late_cost` left to the pacing; Windows' clock is
-`QueryThreadCycleTime()` at a rate measured against the performance counter, and
-wine 10.0's fails, which falls back to the wall clock. D3D12's `record` ends
+`QueryThreadCycleTime()` at a rate measured against the performance counter.
+D3D12's `record` ends
 before the submit. Brought forward from Phase 4, since the figures changed under
 every entry kept: the ranking file's version (`v2`). Checked on aspire's
 Windows: a 200 ms busy loop reads 193.7 ms, and the testbed's record+submit 0.29
@@ -330,9 +330,7 @@ What follows is the phase as planned.
   call, about a microsecond, two a frame); on Windows
   `QueryThreadCycleTime()`, cycles at the TSC's rate, turned into seconds
   by the rate of `QueryPerformanceCounter()` over the same window --
-  `GetThreadTimes()` is in 15.6 ms ticks, too coarse for a frame. Wine's
-  implementation of the cycle counter is checked on both wine
-  environments before it is trusted there.
+  `GetThreadTimes()` is in 15.6 ms ticks, too coarse for a frame.
 - **The risk is a wait that spins.** A driver whose throttle yields in a
   loop puts the vsync wait into the thread's CPU. Phase 0's present
   measurement on schenker answers it: NVIDIA's Vulkan present is 8.6 ms

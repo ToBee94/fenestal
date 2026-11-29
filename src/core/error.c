@@ -183,8 +183,8 @@ static void emit(FnlLogLevel lvl, const char *msg)
 	}
 	/* Built whole and written once, as echo.c writes its lines: on Windows
 	 * fprintf is mingw's own (_POSIX_C_SOURCE turns its ANSI stdio on) and
-	 * may write a line in pieces, and under wine an echoed event landed
-	 * inside one ("GPU 5: l" + "EV motion ..." + "lvmpipe ..."). */
+	 * may write a line in pieces, so an echoed event can land inside one
+	 * ("GPU 5: l" + "EV motion ..." + "lvmpipe ..."). */
 	char   line[ERR_MAX + 1];
 	size_t n = strlen(msg);
 	if (n > ERR_MAX - 1)

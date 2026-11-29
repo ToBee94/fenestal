@@ -66,12 +66,6 @@ bool bare_weston(const char *name)
 	return false;
 }
 
-bool bare_cage(const char *name)
-{
-	(void)name;
-	return false;
-}
-
 bool bare_driver_move(const char *name, const char *driver)
 {
 	(void)name;
@@ -109,7 +103,7 @@ static const Distro DISTROS[] = {
 	  { "xserver-xorg-core", "weston", "mesa-vulkan-drivers" },
 	  "xserver-xorg-core xauth x11-xserver-utils libvulkan1 "
 	  "mesa-vulkan-drivers vulkan-tools vulkan-validationlayers xclip weston "
-	  "xkb-data python3 wine wine64 libxcomposite1 cage grim",
+	  "xkb-data python3",
 	  "DEBIAN_FRONTEND=noninteractive apt-get install -y "
 	  "--no-install-recommends",
 	  "/usr/lib/xorg/Xorg",
@@ -120,7 +114,7 @@ static const Distro DISTROS[] = {
 	  { "xorg-server", "weston", "mesa" },
 	  "xorg-server xorg-xauth xorg-xrandr xorg-setxkbmap xorg-xkbcomp "
 	  "vulkan-icd-loader vulkan-swrast vulkan-tools vulkan-validation-layers "
-	  "xclip weston xkeyboard-config python wine libxcomposite cage grim",
+	  "xclip weston xkeyboard-config python",
 	  "pacman -Sy --needed --noconfirm",
 	  "/usr/lib/Xorg",
 	  "https://debuginfod.archlinux.org" },
@@ -137,9 +131,7 @@ static const Distro DISTROS[] = {
 #define DRIVE_DIR "fenestal-drive"
 #define XORG_UNIT "fenestal-xorg"
 #define WESTON_UNIT "fenestal-weston"
-#define CAGE_UNIT "fenestal-cage"
 #define VT_SAVED "vt-saved"
-#define WINE_PREFIX "/tmp/fenestal-wine-%s"
 
 /* A string quoted for a shell: single quotes around it, each of its own
  * turned into the `'\''` a single-quoted string takes. */
@@ -229,37 +221,10 @@ static const Distro *distro_of(const char *os_release)
 	return &DISTROS[0];
 }
 
-/* The `wine`/`libxcomposite` a machine without wine (aarch64) is owed no
- * package for: NOT_OFFERED, applied to the package list. */
-static bool wine_offered(const char *arch)
+/* The package list for the machine, as DISTROS has it. */
+static void packages_of(const Distro *d, char *out, size_t n)
 {
-	return strcmp(arch, "aarch64") != 0;
-}
-
-/* The package list for the machine: DISTROS' own less what its processor's
- * distribution does not offer. */
-static void packages_of(const Distro *d, const char *arch, char *out, size_t n)
-{
-	const bool wine = wine_offered(arch);
-	size_t     at   = 0;
-	const char *p   = d->packages;
-	while (*p && at + 1 < n) {
-		const char *e = p;
-		while (*e && *e != ' ')
-			e++;
-		const size_t len = (size_t)(e - p);
-		const bool   skip =
-			!wine && (!strncmp(p, "wine", 4) || !strncmp(p, "libxcomposite", 13));
-		if (!skip && len && at + len + 2 < n) {
-			memcpy(out + at, p, len);
-			at += len;
-			out[at++] = ' ';
-		}
-		p = *e ? e + 1 : e;
-	}
-	if (at && out[at - 1] == ' ')
-		at--;
-	out[at] = '\0';
+	snprintf(out, n, "%s", d->packages);
 }
 
 /* ---- the host file ------------------------------------------------------ */
@@ -416,19 +381,6 @@ bool bare_listed(const char *name)
 	"    echo \"weston on VT %d: up\"\n" \
 	"else\n" \
 	"    echo \"weston: down -- --weston starts it, and a Wayland round does\"\n" \
-	"fi\n" \
-	"if %s; then\n" \
-	"    if systemctl is-active -q %s; then\n" \
-	"        echo \"cage on VT %d: up\"\n" \
-	"    else\n" \
-	"        echo \"cage: down -- --cage starts it, and a wine round on KMS" \
-	" does\"\n" \
-	"    fi\n" \
-	"    if test -d %s; then\n" \
-	"        echo \"wine prefix %s: made\"\n" \
-	"    else\n" \
-	"        echo \"wine prefix: not made this boot -- a wine round makes it\"\n" \
-	"    fi\n" \
 	"fi\n" \
 	"if grep -qs 0x10de /sys/bus/pci/devices/*/vendor; then\n" \
 	"    if ! test -x %s; then\n" \
@@ -591,30 +543,13 @@ bool bare_status(const char *name)
 	const bool listed = bare_dest(name, dest, sizeof dest);
 	printf("%s, as %s\n", name, dest);
 
-	Str os = { 0 }, arch = { 0 }, uid = { 0 };
+	Str os = { 0 };
 	int rc = -1;
 	if (!ssh_capture(dest, "cat /etc/os-release", &os, &rc) || rc != 0) {
 		fprintf(stderr, "status: %s: cannot reach it\n", name);
 		str_free(&os);
 		return false;
 	}
-	if (!ssh_capture(dest, "uname -m", &arch, &rc) || rc != 0) {
-		fprintf(stderr, "status: %s: no uname -m\n", name);
-		str_free(&os);
-		str_free(&arch);
-		return false;
-	}
-	if (!ssh_capture(dest, "id -u", &uid, &rc) || rc != 0) {
-		fprintf(stderr, "status: %s: no id -u\n", name);
-		str_free(&os);
-		str_free(&arch);
-		return false;
-	}
-	char a[64], u[64];
-	trimmed(arch.p ? arch.p : "", a, sizeof a);
-	trimmed(uid.p ? uid.p : "", u, sizeof u);
-	str_free(&arch);
-	str_free(&uid);
 	const Distro *d = distro_of(os.p ? os.p : "");
 	str_free(&os);
 
@@ -630,15 +565,12 @@ bool bare_status(const char *name)
 	}
 	/* STATUS. */
 	{
-		char pkgs[1024], prefix[256], script[8192];
-		packages_of(d, a, pkgs, sizeof pkgs);
-		snprintf(prefix, sizeof prefix, WINE_PREFIX, u);
-		const char *wine = wine_offered(a) ? "command -v wine" : "false";
+		char pkgs[1024], script[8192];
+		packages_of(d, pkgs, sizeof pkgs);
 		snprintf(script, sizeof script, STATUS, d->has, pkgs, DISPLAY_NO,
-				 DISPLAY_NO, DISPLAY_NO, WAYLAND_SOCKET, VT, wine, CAGE_UNIT,
-				 VT, prefix, prefix, GPU_DRIVER_THERE, GPU_DRIVER_THERE,
-				 GPU_DRIVER_SOCKET, GPU_DRIVER_SOCKET, GPU_DRIVER_GROUP,
-				 GPU_DRIVER_GROUP);
+				 DISPLAY_NO, DISPLAY_NO, WAYLAND_SOCKET, VT, GPU_DRIVER_THERE,
+				 GPU_DRIVER_THERE, GPU_DRIVER_SOCKET, GPU_DRIVER_SOCKET,
+				 GPU_DRIVER_GROUP, GPU_DRIVER_GROUP);
 		Str out = { 0 };
 		if (ssh_capture(dest, script, &out, &rc) && rc == 0)
 			print_indented(out.p ? out.p : "");
@@ -860,8 +792,8 @@ bool bare_up(const char *name)
 		 * any unit it names is not loaded, and stops none of them. */
 		char stop[400];
 		snprintf(stop, sizeof stop,
-				 "for u in %s %s; do systemctl stop $u 2>/dev/null; done; true",
-				 WESTON_UNIT, CAGE_UNIT);
+				 "for u in %s; do systemctl stop $u 2>/dev/null; done; true",
+				 WESTON_UNIT);
 		Str o = { 0 };
 		int r = -1;
 		ssh_capture(root, stop, &o, &r);
@@ -908,8 +840,8 @@ bool bare_down(const char *name)
 	 * 2026-11-29: --down left Xorg running on its VT). */
 	char script[1400];
 	snprintf(script, sizeof script,
-			 "for u in %s %s %s; do systemctl stop $u 2>/dev/null; done; true",
-			 XORG_UNIT, WESTON_UNIT, CAGE_UNIT);
+			 "for u in %s %s; do systemctl stop $u 2>/dev/null; done; true",
+			 XORG_UNIT, WESTON_UNIT);
 	Str o = { 0 };
 	int r = -1;
 	ssh_capture(root, script, &o, &r);
@@ -1092,9 +1024,9 @@ bool bare_weston(const char *name)
 			/* The other servers give the display up first. */
 			char stop[400];
 			snprintf(stop, sizeof stop,
-					 "for u in %s %s; do systemctl stop $u 2>/dev/null; "
+					 "for u in %s; do systemctl stop $u 2>/dev/null; "
 					 "done; true",
-					 XORG_UNIT, CAGE_UNIT);
+					 XORG_UNIT);
 			Str o = { 0 };
 			int r = -1;
 			ssh_capture(root, stop, &o, &r);
@@ -1165,218 +1097,6 @@ bool bare_weston(const char *name)
 	return true;
 }
 
-/* ---- cage --------------------------------------------------------------- */
-
-/* cage running on the round's VT with nothing of its own in front: a login
- * session of the account's, as weston is, and the environment cage reads its
- * keyboard layout from (it has no other), in `there`/cage.env. cage fits its
- * window to every output it has; no output is forced here, so every one the
- * kernel reports stays lit. */
-bool bare_cage(const char *name)
-{
-	char dest[256];
-	bare_dest(name, dest, sizeof dest);
-	printf("%s, as %s\n", name, dest);
-	Str uid = { 0 };
-	int rc  = -1;
-	if (!ssh_capture(dest, "id -u", &uid, &rc) || rc != 0) {
-		fprintf(stderr, "cage: %s: no id -u\n", name);
-		return false;
-	}
-	char u[32], there[600], root[520];
-	trimmed(uid.p ? uid.p : "", u, sizeof u);
-	str_free(&uid);
-	if (!there_of(dest, there, sizeof there)) {
-		fprintf(stderr, "cage: %s: no $HOME\n", name);
-		return false;
-	}
-	root_of(dest, root, sizeof root);
-
-	Keyboard kb;
-	keyboard_read(dest, &kb);
-	Str env = { 0 };
-	if (kb.model[0])
-		str_addf(&env, "XKB_DEFAULT_MODEL=%s\n", kb.model);
-	if (kb.layout[0])
-		str_addf(&env, "XKB_DEFAULT_LAYOUT=%s\n", kb.layout);
-	if (kb.variant[0])
-		str_addf(&env, "XKB_DEFAULT_VARIANT=%s\n", kb.variant);
-	if (kb.options[0])
-		str_addf(&env, "XKB_DEFAULT_OPTIONS=%s\n", kb.options);
-	str_adds(&env, "FNL_CAGE_OUTPUT=\n");
-
-	char conf[700], sockf[700], qconf[720], qsockf[720], qthere[620];
-	snprintf(conf, sizeof conf, "%s/cage.env", there);
-	snprintf(sockf, sizeof sockf, "%s/cage-socket", there);
-	shq(qconf, sizeof qconf, conf);
-	shq(qsockf, sizeof qsockf, sockf);
-	shq(qthere, sizeof qthere, there);
-	Str was = { 0 };
-	char cat[800];
-	snprintf(cat, sizeof cat, "cat %s 2>/dev/null", qconf);
-	ssh_capture(dest, cat, &was, &rc);
-	const bool same = rc == 0 && was.p && !strcmp(was.p, env.p ? env.p : "");
-	str_free(&was);
-
-	/* The socket cage made, when it is up: the unit active, and the name in
-	 * the file the program inside it wrote. */
-	char sock[512] = "";
-	{
-		char probe[1400];
-		snprintf(probe, sizeof probe,
-				 "systemctl is-active -q %s && s=$(cat %s) && "
-				 "test -S /run/user/%s/\"$s\" && echo \"$s\"",
-				 CAGE_UNIT, qsockf, u);
-		Str  o = { 0 };
-		int  r = -1;
-		if (ssh_capture(dest, probe, &o, &r) && r == 0 && o.p)
-			snprintf(sock, sizeof sock, "%.400s", o.p);
-		char *nl = strchr(sock, '\n');
-		if (nl)
-			*nl = '\0';
-		str_free(&o);
-	}
-
-	if (!same || !sock[0]) {
-		if (!same) {
-			char tmp[] = "/tmp/fnl-cage-XXXXXX";
-			const int fd = mkstemp(tmp);
-			if (fd < 0)
-				return false;
-			FILE *f = fdopen(fd, "w");
-			if (!f) {
-				close(fd);
-				remove(tmp);
-				return false;
-			}
-			fputs(env.p ? env.p : "", f);
-			fclose(f);
-			char w[1400];
-			snprintf(w, sizeof w, "mkdir -p %s && cat > %s", qthere, qconf);
-			Str o = { 0 };
-			int r = -1;
-			const bool wrote = ssh_stream(dest, w, 0, tmp, &o, &r) && r == 0;
-			str_free(&o);
-			remove(tmp);
-			if (!wrote) {
-				fprintf(stderr, "cage: %s: writing %s failed\n", name, conf);
-				return false;
-			}
-		}
-		if (sock[0]) {
-			char k[300];
-			snprintf(k, sizeof k,
-					 "systemctl kill -s KILL --kill-who=all %s 2>/dev/null; "
-					 "systemctl stop %s",
-					 CAGE_UNIT, CAGE_UNIT);
-			Str o = { 0 };
-			int r = -1;
-			ssh_capture(root, k, &o, &r);
-			str_free(&o);
-		}
-		/* The other servers give the display up first. */
-		char stop[400];
-		snprintf(stop, sizeof stop,
-				 "for u in %s %s; do systemctl stop $u 2>/dev/null; done; "
-				 "true",
-				 XORG_UNIT, WESTON_UNIT);
-		Str o = { 0 };
-		int r = -1;
-		ssh_capture(root, stop, &o, &r);
-		str_free(&o);
-
-		Str start = { 0 };
-		str_addf(&start,
-				 "rm -f %s; exec systemd-run --unit=%s --collect --quiet "
-				 "-p PAMName=login -p User=%s -p TTYPath=/dev/tty%d "
-				 "-p TTYReset=yes -p TTYVHangup=yes -p StandardInput=tty-fail "
-				 "-p StandardOutput=journal -p StandardError=journal "
-				 "-p WorkingDirectory=%s -E XDG_SESSION_TYPE=wayland",
-				 qsockf, CAGE_UNIT, u, VT, qthere);
-		static const char *const K[] = { "XKB_DEFAULT_MODEL",
-										 "XKB_DEFAULT_LAYOUT",
-										 "XKB_DEFAULT_VARIANT",
-										 "XKB_DEFAULT_OPTIONS" };
-		const char *kv[4] = { kb.model, kb.layout, kb.variant, kb.options };
-		for (int i = 0; i < 4; i++)
-			if (kv[i][0])
-				str_addf(&start, " -E %s=%s", K[i], kv[i]);
-		/* The shell inside cage says which socket cage made and then holds
-		 * the session open, as a kiosk is started. */
-		str_addf(&start,
-				 " /usr/bin/cage -- /bin/sh -c 'echo \"$WAYLAND_DISPLAY\" > "
-				 "%s; exec sleep infinity'",
-				 qsockf);
-		o = (Str){ 0 };
-		const bool started =
-			ssh_stream(root, start.p ? start.p : "", 20, NULL, &o, &r) && r == 0;
-		str_free(&start);
-		if (!started) {
-			fprintf(stderr, "cage: cage would not start: %s\n",
-					o.p ? o.p : "no answer");
-			str_free(&o);
-			return false;
-		}
-		str_free(&o);
-		/* The VT taken and saved, as bare_driver.py's _vt_take(). */
-		char vt[1000], qvt[1100], vtc[2400];
-		snprintf(vt, sizeof vt, "%s/%s", there, VT_SAVED);
-		shq(qvt, sizeof qvt, vt);
-		snprintf(vtc, sizeof vtc,
-				 "{ [ -e %s ] || cat /sys/class/tty/tty0/active > %s; } "
-				 "2>/dev/null; chvt %d",
-				 qvt, qvt, VT);
-		Str so = { 0 };
-		ssh_capture(root, vtc, &so, &r);
-		str_free(&so);
-		bool live = false;
-		for (int i = 0; i < 150 && !live; i++) {
-			char probe[1400];
-			snprintf(probe, sizeof probe,
-					 "systemctl is-active -q %s && s=$(cat %s) && "
-					 "test -S /run/user/%s/\"$s\" && echo \"$s\"",
-					 CAGE_UNIT, qsockf, u);
-			Str w = { 0 };
-			live = ssh_capture(dest, probe, &w, &r) && r == 0 && w.p &&
-				   w.p[0];
-			if (live)
-				snprintf(sock, sizeof sock, "%.400s", w.p);
-			str_free(&w);
-			if (live) {
-				char *nl = strchr(sock, '\n');
-				if (nl)
-					*nl = '\0';
-			}
-			if (!live)
-				sleep_s(0.2);
-		}
-		if (!live) {
-			Str log = { 0 };
-			char j[256];
-			snprintf(j, sizeof j, "journalctl -u %s -n 8 -o cat", CAGE_UNIT);
-			ssh_capture(root, j, &log, &r);
-			fprintf(stderr, "cage: cage opened no socket: %s\n",
-					log.p ? log.p : "no journal");
-			str_free(&log);
-			return false;
-		}
-	}
-	str_free(&env);
-	printf("  cage on VT %d, socket %s; a client there wants "
-		   "WAYLAND_DISPLAY=%s\n  and XDG_RUNTIME_DIR=/run/user/%s\n",
-		   VT, sock, sock, u);
-	return true;
-}
-
-/* ---- the GPU's kernel driver -------------------------------------------- */
-
-/* tools/gpu-driver.sh on the machine as root (`--driver <machine>
- * <driver>`), sent as it is in this tree, so nothing has to be installed for
- * it; and NVIDIA's userspace files put back where the boot has them, since
- * the keys' nouveau boot sets them aside and a move onto NVIDIA's module
- * would otherwise land on no Vulkan driver. --driver's status 2 or 255 is a
- * machine a move cannot be made on (something holds the GPU, or no
- * connection): said, and not this command's failure. */
 bool bare_driver_move(const char *name, const char *driver)
 {
 	/* One of the two the helper takes, and nothing else: the word is sent
@@ -1616,22 +1336,14 @@ bool bare_setup(const char *name)
 	const bool listed = bare_dest(name, dest, sizeof dest);
 	printf("%s, as %s\n", name, dest);
 
-	Str os = { 0 }, arch = { 0 };
+	Str os = { 0 };
 	int rc = -1;
 	if (!ssh_capture(dest, "cat /etc/os-release", &os, &rc) || rc != 0) {
 		fprintf(stderr, "setup: %s: cannot reach it\n", name);
 		return false;
 	}
-	if (!ssh_capture(dest, "uname -m", &arch, &rc) || rc != 0) {
-		fprintf(stderr, "setup: %s: no uname -m\n", name);
-		str_free(&os);
-		return false;
-	}
 	const Distro *d = distro_of(os.p ? os.p : "");
 	str_free(&os);
-	char a[64];
-	trimmed(arch.p ? arch.p : "", a, sizeof a);
-	str_free(&arch);
 
 	/* The same machine as root, and the account a round runs as: the
 	 * destination's own, or the one it is logged in as. */
@@ -1653,7 +1365,7 @@ bool bare_setup(const char *name)
 
 	/* The packages, as root: minutes of the machine's own network. */
 	char pkgs[1024], script[8192];
-	packages_of(d, a, pkgs, sizeof pkgs);
+	packages_of(d, pkgs, sizeof pkgs);
 	snprintf(script, sizeof script, INSTALL, d->has, pkgs, d->install);
 	Str  out = { 0 };
 	bool ok  = ssh_stream(root, script, 900, NULL, &out, &rc) && rc == 0;

@@ -1960,8 +1960,8 @@ FNL_API int fnl_fps(const FnlApp *app); /* [any] */
  * end of its waits for the device and the display to the return of the
  * call that hands the frame over -- what the present does on that thread
  * in it (KMS's copy path copies the frame there), a wait that blocks left
- * out; or, where the system does not say a thread's CPU time (Windows
- * under wine), the wall clock over recording and submitting it. Running
+ * out; or, where the system does not say a thread's CPU time, the wall
+ * clock over recording and submitting it. Running
  * means over the frames drawn, in milliseconds -- a frame a window at rest
  * draws only to show them left out, unless fnl_set_cost_sampling() is on
  * -- kept while nothing is drawn and started again
@@ -2362,11 +2362,9 @@ FNL_API const char *fnl_backend_name(const FnlApp *app); /* [any] */
 FNL_API FnlBackend fnl_backend(const FnlApp *app); /* [any] */
 
 /* What the backend above is itself running on, where that is not the
- * machine: "wine on Wayland", "wine on X11", or "wine" when which of its
- * display drivers is drawing cannot be told. Empty everywhere else, a real
- * Windows included. For showing: a Win32 window under wine is an X11 or a
- * Wayland one underneath, and which it is decides what the window manager
- * does with it. The pointer keeps. */
+ * machine. Every backend this library drives is the system's own, so this
+ * has been empty since wine stopped being a target: it is kept for the 1.x
+ * ABI. The pointer keeps. */
 FNL_API const char *fnl_window_host(const FnlApp *app);   /* [any] */
 FNL_API const char *fnl_renderer_name(const FnlApp *app); /* [any] */
 /* What the renderer's frames reach the window through, as fnl_gpu_via_at()

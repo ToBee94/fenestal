@@ -60,12 +60,10 @@ POLL = 0.01
 
 # Every program this project builds that opens a window titled "Fenestal",
 # under the name `pkill -x` knows it by. Linux truncates comm to fifteen
-# characters: the wine-hosted `fenestal-dev.exe` is `fenestal-dev.ex`, and
-# `fenestal-testbed` loses its last letter either way.
+# characters: `fenestal-testbed` loses its last letter.
 # All of them, whichever one a round drives: a window left up by another is
 # one the next round finds.
-WINDOW_NAMES = ("fenestal-testbe",
-                "fenestal-dev", "fenestal-dev.ex")
+WINDOW_NAMES = ("fenestal-testbe", "fenestal-dev")
 _COMM = "|".join(n.replace(".", r"\.") for n in WINDOW_NAMES)
 # This account's alone: another user's testbed on the machine is not a
 # window a round left up, and not one it may kill.
@@ -202,8 +200,8 @@ class Testbed:
         """Write the log out: everything the program has said so far.
 
         From the pump when stderr closes and from stop() as well, because
-        closing is not the program's alone to do: wine's server inherits the
-        pipe and holds it open past the harness's own exit, and a log
+        closing is not the program's alone to do: a child can inherit the
+        pipe and hold it open past the harness's own exit, and a log
         written only at the end of the pipe is then never written."""
         if not self.log_path:
             return
@@ -261,7 +259,7 @@ class Testbed:
     def drained(self, timeout):
         """Wait up to `timeout` seconds for the reader to take what an ended
         program left in the pipe: its last lines are a moment behind its
-        exit. Bounded, since wine can hold the pipe open past it."""
+        exit. Bounded, since a child can hold the pipe open past it."""
         self._t.join(timeout=timeout)
 
     def stop(self, sig=15):

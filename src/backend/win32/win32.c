@@ -5,11 +5,9 @@
  *
  * The Win32 backend: one implementation of core/backend.h.
  *
- * Cross-compiled with mingw-w64 and driven three ways: under wine, on Windows
- * in a virtual machine with no GPU, and on Windows laptops with GPUs of their
- * own. Wine is not Windows, and where the two are known to differ the code
- * says so -- see WM_NCCALCSIZE, max_client_rect() and publish_size(). DESIGN
- * *Win32* and *Measured on Windows itself* have the rest.
+ * Cross-compiled with mingw-w64 and driven on Windows itself: in a virtual
+ * machine with no GPU, and on laptops with GPUs of their own. DESIGN *Win32*
+ * and *Measured on Windows itself* have the rest.
  *
  * The window rectangle is the client rectangle and is measured in pixels, and
  * nothing is queued or told a scale -- so set_geometry, frame_request,
@@ -70,13 +68,9 @@ static int resolve_scale120(const App *a, UINT dpi)
  *                     and Num Lock carries the extended bit, the reverse of
  *                     the wire.
  *   Print Screen      a release with no press before it, because the press is
- *                     the shell's. Wine delivers neither.
+ *                     the shell's.
  *   right Alt         where it is AltGr, Windows sends a left Ctrl press ahead
- *                     of it. Both reach the caller.
- *
- * Wine takes a key's scancode from matching the X keymap against layouts it
- * knows, so a key it cannot place arrives with a code no keyboard sends and
- * is FNL_KEY_UNKNOWN. It also sends a modifier's release twice. */
+ *                     of it. Both reach the caller. */
 _Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_MUTE <= UINT8_MAX,
 			   "the scancode tables hold a FnlKey in a byte, 0 for none");
 
@@ -272,13 +266,9 @@ static void seed_held_keys(App *a)
 
 /* The monitor's work area, where the system's answer can be one.
  *
- * A work area lies inside its monitor. Wine's Wayland driver reports one that
- * does not -- every monitor at the origin, each work rectangle at the desk's
- * real offset -- and a maximized position worked out from the two puts the
- * window half off the virtual screen the pointer is held to. There is nothing
- * to correct such a rectangle from, so the monitor stands in for it, and the
- * compositor's own answer sets the size as it does for every maximize under
- * wine. Every reader of rcWork goes through here. */
+ * A work area lies inside its monitor, and one that does not is no answer to
+ * work a maximized position out from: the monitor stands in for it. Every
+ * reader of rcWork goes through here. */
 static RECT monitor_work(const MONITORINFO *mi)
 {
 	const RECT *w = &mi->rcWork, *m = &mi->rcMonitor;
@@ -451,10 +441,10 @@ static void publish_size(App *a)
 	 * extent the surface reports as illegal, on every retry. cur_* and win_*
 	 * keep the last good size, so restoring costs one configure.
 	 *
-	 * Asked of IsIconic() and not read off the rectangle. Under wine the
-	 * client area of a minimized window is nothing; on Windows it is the
-	 * stub of a title Windows would have drawn, 160 pixels wide and all of
-	 * it client area here, and published it is a resize to that and back. */
+	 * Asked of IsIconic() and not read off the rectangle: a minimized
+	 * window's client area is the stub of a title Windows would have drawn,
+	 * 160 pixels wide and all of it client area here, and published it is a
+	 * resize to that and back. */
 	if (IsIconic(a->backend_state->hwnd) || w_px <= 0 || h_px <= 0) {
 		app_publish_hidden(a);
 		return;
@@ -670,40 +660,21 @@ static void raw_give(App *a)
 }
 
 /* The window the process's raw mouse is for: the one capturing the pointer,
- * whose motion is read from raw input, else the one in front -- under wine a
- * wheel step is read there (BackendState::wheel_raw) -- else any window that
- * still wants it, so that the registration leaves a window that is closing.
- * NULL where no window wants it. This window counts whether or not it is on
- * the host's registry yet: its ShowWindow sends the focus, and the answer is
- * asked for at its WM_SETFOCUS before the registry has it. */
+ * whose motion is read from raw input. NULL where no window wants it, and the
+ * registration then goes back to the program. This window counts whether or
+ * not it is on the host's registry yet: its ShowWindow sends the focus, and
+ * the answer is asked for at its WM_SETFOCUS before the registry has it. */
 static HWND raw_wanted(App *a)
 {
 	struct BackendState *self = a->backend_state;
-	const HWND front          = GetForegroundWindow();
-	HWND wheel                = NULL;
-	if (self && self->hwnd) {
-		if (a->pointer_captured)
-			return self->hwnd;
-		if (self->wheel_raw) {
-			if (front == self->hwnd)
-				return self->hwnd;
-			wheel = self->hwnd;
-		}
-	}
+	if (self && self->hwnd && a->pointer_captured)
+		return self->hwnd;
 	for (App *w = a->host->windows; w; w = w->next) {
 		struct BackendState *q = w->backend_state;
-		if (!q || !q->hwnd)
-			continue;
-		if (w->pointer_captured)
+		if (q && q->hwnd && w->pointer_captured)
 			return q->hwnd;
-		if (q->wheel_raw) {
-			if (front == q->hwnd)
-				return q->hwnd;
-			if (!wheel)
-				wheel = q->hwnd;
-		}
 	}
-	return wheel;
+	return NULL;
 }
 
 /* The registration follows what wants it now, and goes back to the program
@@ -806,8 +777,8 @@ static void win32_release(App *a)
 	}
 	a->pointer_captured = false;
 	/* Done with it, the process's raw mouse follows what wants it now --
-	 * another window's capture, the one in front under wine, or the
-	 * program. The raw thread's own registration is the thread's. */
+	 * another window's capture, or the program. The raw thread's own
+	 * registration is the thread's. */
 	raw_follow(a);
 	app_reticle_publish(a);
 }
@@ -888,10 +859,9 @@ static void cursor_apply(App *a, HWND hwnd)
 /* The rectangle this window wants when maximized: the monitor's work area.
  *
  * Windows offers a maximized WS_THICKFRAME window a rectangle *larger* than
- * the work area for its frame to cover, and this window has none. Wine takes
- * the answer given here, and the window is the work area. Windows does not: a
- * size that fills the work area is read as "maximized" and the frame's overhang
- * goes back on, eight pixels a side at 100%, measured. That half is
+ * the work area for its frame to cover, and this window has none. A size that
+ * fills the work area is read as "maximized" and the frame's overhang goes
+ * back on, eight pixels a side at 100%, measured. That half is
  * max_client_rect()'s.
  *
  * ptMaxPosition is relative to the monitor's own origin, not the desktop's.
@@ -917,7 +887,7 @@ static void window_max_rect(HWND hwnd, MINMAXINFO *mmi)
  *
  * An intersection and not an inset by the frame's metrics: it is the same
  * answer on Windows and no change at all where the rectangle already is the
- * work area, which is wine's. IsZoomed() and not App::is_maximized, because
+ * work area. IsZoomed() and not App::is_maximized, because
  * this message precedes the WM_SIZE that sets the latter. The monitor is the
  * proposed rectangle's: the window itself is still where it was. */
 static void max_client_rect(HWND hwnd, RECT *r)
@@ -941,13 +911,8 @@ static void max_client_rect(HWND hwnd, RECT *r)
 /* ---- the size floor, applied after the fact --------------------------------
  *
  * The window may not stay smaller than its own titlebar; deco_min_window() has
- * the figure. ptMinTrackSize is the idiomatic bound and is not used: wine
- * honours it for its own client rectangle and never publishes it to the X
- * server, so mutter goes on shrinking the X window while the client is
- * pinned, and a 34-point bar is painted into a one-pixel window. So nothing
- * bounds the drag, and a timer grows the window back once no mouse button is
- * held. Not WM_EXITSIZEMOVE, which under wine goes missing about as often as
- * it arrives. DESIGN *The size floor* has the rest. */
+ * the figure. Nothing bounds the drag, and a timer grows the window back once
+ * no mouse button is held. DESIGN *The size floor* has the rest. */
 #define FLOOR_TIMER_ID 1
 #define FLOOR_TIMER_MS 120
 
@@ -1017,10 +982,9 @@ static void enforce_size_floor(App *a, HWND hwnd)
 }
 
 /* Put a fullscreen window back where it belongs. WM_WINDOWPOSCHANGING answers
- * everything that *asks*, and not everything does: wine applies a window
- * manager's own configure directly and synthesises the WM_SIZE from it --
- * seen leaving the maximized state, where the manager's rectangle arrives
- * after the fullscreen move and overwrites it.
+ * everything that *asks*, and not everything does: a configure can arrive
+ * after the fullscreen move and overwrite it, seen leaving the maximized
+ * state.
  *
  * Re-asserting converges rather than fights: this SetWindowPos goes back
  * through WM_WINDOWPOSCHANGING, the rectangle matches afterwards, and the
@@ -1071,8 +1035,8 @@ static void win32_set_fullscreen(App *a, bool on)
 		 * rectangle while it believes it is fullscreen.
 		 *
 		 * Not ShowWindow(SW_RESTORE) first: that is a round trip through the
-		 * manager, whose answer under wine arrives *after* the fullscreen
-		 * move and overwrites it. The way out re-enters the maximized state
+		 * manager, whose answer can arrive *after* the fullscreen move and
+		 * overwrite it. The way out re-enters the maximized state
 		 * with ShowWindow(SW_MAXIMIZE), from saved_maximized, and never
 		 * through the style. */
 		p->saved_style =
@@ -1132,9 +1096,9 @@ static void win32_set_fullscreen(App *a, bool on)
 
 	/* The state is published with a size, and a move that changes no size
 	 * sends no WM_SIZE. A maximized window on a monitor whose work area is
-	 * the whole of it -- no taskbar there, or wine on an X server with no
-	 * panel -- already has the monitor's rectangle, and its fullscreen
-	 * would never be told: so the handler runs here when nothing ran it. */
+	 * the whole of it -- no taskbar there -- already has the monitor's
+	 * rectangle, and its fullscreen would never be told: so the handler runs
+	 * here when nothing ran it. */
 	if (p->size_serial == serial)
 		on_size(a, p->hwnd, IsZoomed(p->hwnd) ? SIZE_MAXIMIZED : SIZE_RESTORED);
 
@@ -1184,8 +1148,7 @@ static LRESULT hit_test(App *a, HWND hwnd, LPARAM lp)
 /* WM_WINDOWPOSCHANGING: a fullscreen window is the monitor, and stays it.
  * Borderless fullscreen is a rectangle this library chose, not a state the
  * window manager is keeping for it, so anything that proposes another is
- * answered with fs_rect -- which under wine the manager does when the window
- * leaves the maximized state. */
+ * answered with fs_rect. */
 static void on_pos_changing(const App *a, WINDOWPOS *pos)
 {
 	const RECT *f = &a->backend_state->fs_rect;
@@ -1340,9 +1303,9 @@ static void on_size(App *a, HWND hwnd, WPARAM wp)
 	 * is one, which matters for the state fullscreen saves and restores. */
 	if (wp != SIZE_MINIMIZED)
 		a->is_maximized = (wp == SIZE_MAXIMIZED);
-	/* The fullscreen move first, where one is owed: the configure wine
-	 * applies before it is not the rectangle to publish (hold_fullscreen's
-	 * own comment says why), and the child and the size follow from the
+	/* The fullscreen move first, where one is owed: a configure applied
+	 * before it is not the rectangle to publish (hold_fullscreen's own
+	 * comment says why), and the child and the size follow from the
 	 * corrected one. */
 	hold_fullscreen(a, hwnd);
 	present_follow(hwnd, a->backend_state->present);
@@ -1356,23 +1319,8 @@ static void on_size(App *a, HWND hwnd, WPARAM wp)
 	size_await(a);
 }
 
-static const char *win32_host(const App *a);
-static const char *win32_host_probe(void);
-/* The probe's answer, process-wide and written from win32_open(): read by
- * win32_host(), which FnlBackendVtbl::host lets come from any thread, and
- * which may not read App::backend_state -- the pump's thread frees it. A
- * literal, so two racing stores are the same value. */
-static FnlAtomicPtr host_name;
-
 /* A move to another monitor at the same DPI changes no size. Cheap: the
- * monitor is only asked about when its handle changed.
- *
- * Under wine on X11, with Vulkan, a move also asks for a frame: wine's Vulkan
- * surface there is black after the window moves until the next present, and a
- * window at rest presents nothing -- measured, a moved testbed's capture went
- * from its frame to all black and stayed there. Windows' compositor keeps a
- * window's, so nothing is asked there; nor on wine's Wayland driver, which was
- * not seen to lose it. One frame per move, as fnl_invalidate() asks for any. */
+ * monitor is only asked about when its handle changed. */
 static void imm_place(App *a, HWND hwnd);
 
 static void on_move(App *a, HWND hwnd)
@@ -1382,10 +1330,6 @@ static void on_move(App *a, HWND hwnd)
 	publish_output(a, false);
 	hold_fullscreen(a, hwnd);
 	capture_follow(a, hwnd);
-	/* The window moves while it opens, before a renderer is chosen. */
-	if (renderer_any(a) && renderer_any(a)->api == FNL_RENDERER_VULKAN &&
-		strcmp(win32_host(a), "wine on X11") == 0)
-		fnl_invalidate(a);
 }
 
 static void on_dpi_changed(App *a, HWND hwnd, WPARAM wp, LPARAM lp)
@@ -1437,9 +1381,8 @@ static void on_focus(App *a, bool in)
 		capture_apply(a, in);
 	app_publish_focus(a, in);
 	app_post_focus(a, in);
-	/* Under wine raw input reaches the window in front, and the wheel is read
-	 * there: the registration follows the focus, the capturing window
-	 * outranking it. */
+	/* The registration follows the focus, the capturing window outranking
+	 * it. */
 	raw_follow(a);
 }
 
@@ -1485,10 +1428,9 @@ static void on_char(App *a, WPARAM wp)
  *
  * What an input method is composing is the caller's to draw, as on Wayland
  * and macOS: FNL_EVENT_COMPOSE carries it, and the system's composition
- * window is never shown. Left to DefWindowProc, wine on X11 showed a dead
- * key's accent in a white box of its own at the window's bottom-left, an
- * override-redirect X window mapped for as long as the accent was held. The
- * committed text is typed from WM_IME_COMPOSITION itself, which is then not
+ * window is never shown. Left to DefWindowProc, the system would show its
+ * composition window over the window. The committed text is typed from
+ * WM_IME_COMPOSITION itself, which is then not
  * passed on, so it is never typed a second time as WM_IME_CHAR.
  *
  * imm32 is opened at run time and not linked (DESIGN *One build per
@@ -1724,25 +1666,6 @@ static void wheel_publish(App *a, bool horizontal, int delta)
 		app_pointer_scroll(a, a->ptr_x, a->ptr_y, 0.0, -d);
 }
 
-/* Whether a wheel step now is this window's by raw input's rule as well as
- * the wheel message's: wine sends raw input to the foreground process only,
- * and the message to the window under the pointer. Where both hold, the raw
- * event is the step and the message its echo; anywhere else the message is
- * all there is. Wine queues a step's raw event ahead of its message, so the
- * raw one is always read first. */
-static bool wheel_raw_here(const struct BackendState *p)
-{
-	POINT pt;
-	RAWINPUTDEVICE now = { 0 };
-	return GetForegroundWindow() == p->hwnd && GetCursorPos(&pt) &&
-		   GetAncestor(WindowFromPoint(pt), GA_ROOT) == p->hwnd &&
-		   /* And the process's raw mouse still points here: a program, or
-		    * another window, may have taken it since this window's last
-		    * raw step, and then no raw event is coming to suppress the
-		    * message for. */
-		   raw_mouse_registration(&now) > 0 && now.hwndTarget == p->hwnd;
-}
-
 /* A captured pointer's raw report: its movement, as the reticle's and the
  * caller's. */
 static void raw_motion(App *a, const RAWMOUSE *m)
@@ -1764,28 +1687,19 @@ static void raw_motion(App *a, const RAWMOUSE *m)
 	}
 }
 
-/* WM_INPUT: a wheel step under wine, whether or not the pointer is
- * captured, and a captured pointer's motion. The message goes on to
+/* WM_INPUT: a captured pointer's motion. The message goes on to
  * DefWindowProc whatever was read of it: RIM_INPUT asks for that, and it is
  * what frees the report (rawin_proc() does the same). */
 static void on_raw_input(App *a, LPARAM lp)
 {
-	struct BackendState *p = a->backend_state;
-	if (!a->pointer_captured && !p->wheel_raw)
+	if (!a->pointer_captured)
 		return;
 	RAWINPUT ri;
 	UINT size = sizeof ri;
 	if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &ri, &size,
 						sizeof(RAWINPUTHEADER)) == (UINT)-1)
 		return;
-	if (p->wheel_raw && ri.header.dwType == RIM_TYPEMOUSE &&
-		(ri.data.mouse.usButtonFlags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) &&
-		wheel_raw_here(p)) {
-		p->wheel_raw_owed++;
-		wheel_publish(a, (ri.data.mouse.usButtonFlags & RI_MOUSE_HWHEEL) != 0,
-					  (SHORT)ri.data.mouse.usButtonData);
-	}
-	if (a->pointer_captured && ri.header.dwType == RIM_TYPEMOUSE)
+	if (ri.header.dwType == RIM_TYPEMOUSE)
 		raw_motion(a, &ri.data.mouse);
 }
 
@@ -1848,38 +1762,10 @@ static void on_motion(App *a, HWND hwnd, LPARAM lp)
 	deco_pointer_at(a, a->ptr_x, a->ptr_y, &edge);
 }
 
-/* WM_MOUSEWHEEL and WM_MOUSEHWHEEL: the step, or under wine the echo of
- * one on_raw_input() has already published. */
+/* WM_MOUSEWHEEL and WM_MOUSEHWHEEL: the step. */
 static void on_wheel(App *a, UINT msg, WPARAM wp)
 {
-	if (a->backend_state->wheel_raw_owed > 0 &&
-		wheel_raw_here(a->backend_state)) {
-		a->backend_state->wheel_raw_owed--;
-		return;
-	}
 	wheel_publish(a, msg == WM_MOUSEHWHEEL, GET_WHEEL_DELTA_WPARAM(wp));
-}
-
-/* Raw input from the start under wine, for the wheel: see
- * BackendState::wheel_raw. Not on Windows, whose WM_MOUSEWHEEL loses
- * nothing and reaches an inactive window under the pointer, where raw input
- * without INPUTSINK does not. */
-static void raw_wheel_open(App *a)
-{
-	struct BackendState *p = a->backend_state;
-	if (!win32_host(a)[0])
-		return;
-	/* The window is not shown yet and so not the one in front; the
-	 * registration goes where raw_wanted() says -- another window that
-	 * captures the pointer or is in front keeps it -- and follows this one
-	 * at its WM_SETFOCUS. */
-	p->wheel_raw    = true;
-	const HWND want = raw_wanted(a);
-	if (FNL_FAULT("win32-no-raw-wheel") || !raw_point(a, want)) {
-		p->wheel_raw = false;
-		fnl_log(FNL_LOG_WARN, "raw mouse input unavailable; under wine a "
-							  "wheel step can be lost");
-	}
 }
 
 /* The six button messages. The window holds the mouse capture while any
@@ -1928,13 +1814,6 @@ static void on_capture_lost(App *a)
 
 /* ---- the window procedure ------------------------------------------------ */
 
-/* Wine: ntdll exports wine_get_version under wine and nowhere else. */
-static bool under_wine(void)
-{
-	const HMODULE nt = GetModuleHandleW(L"ntdll.dll");
-	return nt && GetProcAddress(nt, "wine_get_version");
-}
-
 /* ---- the window frames are presented into, after a move -----------------
  *
  * The window itself until a move to another GPU, and from the first move a
@@ -1942,8 +1821,7 @@ static bool under_wine(void)
  * set the window's pixel format has it for the window's life, and the next
  * GPU's swapchain is then refused (FnlBackendVtbl::present_window_renew).
  * Everything measured on Windows before was measured on the window itself,
- * so a window nobody moves keeps presenting there. Under wine on Wayland
- * the child is made at open (win32_open() says why).
+ * so a window nobody moves keeps presenting there.
  *
  * The child is the frames' alone: every hit test is passed to the window
  * under it (HTTRANSPARENT), so the pointer, the cursor, the zones and the
@@ -2351,9 +2229,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	 * overhangs the work area: see max_client_rect().
 	 *
 	 * Both spellings of the message are answered here -- wParam FALSE carries
-	 * a RECT and TRUE an NCCALCSIZE_PARAMS whose first member is that RECT --
-	 * because under wine the only one this window ever receives is the FALSE
-	 * one at creation. */
+	 * a RECT and TRUE an NCCALCSIZE_PARAMS whose first member is that RECT. */
 	case WM_NCCALCSIZE:
 		if (!deco_client(a->is_fullscreen))
 			break; /* fullscreen: the default holds */
@@ -2706,19 +2582,14 @@ static FnlResult win32_open(App *a)
 	p->dpi = GetDpiForWindow(p->hwnd);
 	if (!p->dpi)
 		p->dpi = DPI_BASE;
-	raw_wheel_open(a);
-	/* On Windows itself: wine's tick is a millisecond already, and its
-	 * wheel wants the raw mouse on the window. The raw thread is the host's
-	 * -- one for the process, started with the first window and serving
-	 * every window's capture -- so a window borrows it.
-	 */
-	if (!win32_host(a)[0]) {
-		if (FNL_FAULT("win32-no-raw-thread"))
-			fnl_log(FNL_LOG_WARN, "no raw input thread (FNL_FAULT); input "
-								  "latency is read in the tick's steps");
-		else if (!hs->rawin)
-			hs->rawin = rawin_start(p->instance, p->hwnd);
-	}
+	/* The raw thread is the host's -- one for the process, started with the
+	 * first window and serving every window's capture -- so a window borrows
+	 * it. */
+	if (FNL_FAULT("win32-no-raw-thread"))
+		fnl_log(FNL_LOG_WARN, "no raw input thread (FNL_FAULT); input "
+							  "latency is read in the tick's steps");
+	else if (!hs->rawin)
+		hs->rawin = rawin_start(p->instance, p->hwnd);
 
 	/* The size again, at the density the window landed on: WM_DPICHANGED is
 	 * sent when the DPI *changes* and never at creation. At the *resolved*
@@ -2781,32 +2652,11 @@ static FnlResult win32_open(App *a)
 		SetWindowPos(p->hwnd, NULL, x, y, w_px, h_px,
 					 SWP_NOZORDER | SWP_NOACTIVATE);
 
-	/* Under wine on Wayland the frames go into a child from the first: the
-	 * window itself is never presented into. Wine 11 keeps the surface a
-	 * destroyed swapchain leaves on a window, still showing its last frame,
-	 * for that window's next one, until the window is destroyed; and its
-	 * Wayland driver stacks each new subsurface directly above the window's
-	 * own, so a child made at a move is drawn under that frame -- frozen
-	 * there, and on a compositor that sends no frame callback to a covered
-	 * surface (cage), every present after the move blocks. A child is
-	 * destroyed at each move, which is what lets its surface go. Not on
-	 * X11: wine draws a child there offscreen and copies it into the
-	 * window at each present, a copy the window itself does not need
-	 * until a move (and one that shows nothing where wine finds no
-	 * libXcomposite). The driver is loaded by now, with the window. */
-	if (GetModuleHandleW(L"winewayland.drv") && under_wine())
-		present_renew(a, p->hwnd);
-
 	ShowWindow(p->hwnd, SW_SHOWNORMAL);
 
 	/* Prime the size: nothing has asked for a frame yet, and the render
 	 * thread must not start against a zero. */
 	publish_size(a);
-
-	/* And what stands between this window and a display driver: asked here,
-	 * where wine's has loaded, so a later host() call by any thread reads the
-	 * cached answer. */
-	fnl_atomic_store_ptr(&host_name, (void *)win32_host_probe());
 
 	return FNL_OK;
 
@@ -2828,7 +2678,6 @@ static void win32_close(App *a)
 	 * it does, raw_wanted() counts it whether or not the registry has it,
 	 * and the registration must leave before the window it points at is
 	 * destroyed. */
-	p->wheel_raw   = false;
 	const bool was = a->pointer_captured;
 	win32_release(a);
 	/* A release follows the registration itself; only one that was not
@@ -3276,52 +3125,12 @@ static void win32_cursor_changed(App *a)
 	cursor_apply(a, hwnd);
 }
 
-/* Wine, and which of its display drivers this process has loaded.
- *
- * Asked of the process and not of the registry: the driver is chosen per
- * launch -- no DISPLAY in the environment is enough for the Wayland one --
- * and the key that would pin it is usually absent; a display driver is a
- * module like any other once the first window exists. */
-/* Asked once, in win32_open(): under_wine() takes the loader lock and scans
- * ntdll for wine_get_version, and which display driver wine loaded is fixed
- * once it has one. */
-static const char *win32_host_probe(void)
-{
-	if (!under_wine())
-		return "";
-	if (GetModuleHandleW(L"winewayland.drv"))
-		return "wine on Wayland";
-	if (GetModuleHandleW(L"winex11.drv"))
-		return "wine on X11";
-	return "wine";
-}
-
-static const char *win32_host(const App *a)
-{
-	(void)a;
-	const char *h = fnl_atomic_load_ptr(&host_name);
-	if (h)
-		return h;
-	h = win32_host_probe();
-	fnl_atomic_store_ptr(&host_name, (void *)h);
-	return h;
-}
-
-/* Under wine whichever display driver: its Direct3D 12 is vkd3d-proton,
- * on the Vulkan driver its Vulkan reaches. */
-static bool win32_shared_driver(const App *a)
-{
-	(void)a;
-	return under_wine();
-}
-
 const FnlBackendVtbl fnl_backend_win32 = {
 	.name            = "Win32",
 	.id              = BACKEND_WIN32,
 	.key             = "win32",
 	.absent          = backend_always_present,
-	.host            = win32_host,
-	.shared_driver   = win32_shared_driver,
+	.host            = backend_noop_host,
 	.gpu_drivers     = backend_noop_gpu_drivers,
 	.gpu_driver_set  = backend_noop_gpu_driver_set,
 	.gpu_driver_held = backend_noop_gpu_driver_held,
@@ -3333,9 +3142,9 @@ const FnlBackendVtbl fnl_backend_win32 = {
 	 * src/core/frame.c for the signal that replaces it. */
 	.invites = false,
 	/* size_await() holds a size until its frame is shown, and the flush
-	 * that releases it runs after the present returns -- which under wine,
-	 * and on any driver that presents from a thread of its own, is before
-	 * the frame is on the screen. */
+	 * that releases it runs after the present returns -- which on any driver
+	 * that presents from a thread of its own is before the frame is on the
+	 * screen. */
 	.ack_when_shown       = true,
 	.ack_release          = win32_ack_release,
 	/* The process's: the module, the window and presentation classes and the

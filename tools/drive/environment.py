@@ -20,17 +20,16 @@
 
 """One window under test, whichever window server is holding it.
 
-Every backend, one round -- the Win32 one several times over, since the
-same binary runs under wine here and on Windows itself, in a virtual machine
-and on a laptop. What differs between them is not what a window *does* --
-that is the claim this library makes -- but what can be *asked* about it:
+Every backend, one round -- the Win32 one on Windows itself, in a virtual
+machine and on a laptop. What differs between them is not what a window
+*does* -- that is the claim this library makes -- but what can be *asked*
+about it:
 
     everywhere      what the application was handed, which it echoes itself
                     (see testbed.py) -- the area, the scale, fullscreen,
                     maximized, captured, and every event it received
-    X11 and Win32   where the window is on the screen, what monitor that is,
-                    what the manager drew around it. A wine window is an X11
-                    window on XWayland, so these two are one implementation
+    X11             where the window is on the screen, what monitor that is,
+                    what the manager drew around it
     Wayland only    the transparent grab ring, which is the only backend that
                     has one; and a composited picture, through a portal
     the machine     the same questions as an X server answers, put to Windows
@@ -376,34 +375,10 @@ class Environment:
     # Why an environment without "unminimize" has not got it, which is the
     # round's reason for skipping the section there.
     NO_UNMINIMIZE = "the harness cannot bring the window back"
-    # Who composes a dead key where it is not the library, said as the
-    # round's reason for not asserting the library's rules for one under
-    # "known-layout"; empty where the library composes.
-    COMPOSED_ELSEWHERE = ""
-    # Why a window maximized and then made fullscreen does not come back
-    # maximized, where it is something between the library and the screen
-    # that loses it: the round's reason for skipping that leg of the
-    # maximize section and going on to the restore. Empty everywhere it
-    # does.
-    MAXIMIZED_LOST_IN_FULLSCREEN = ""
-    # Why a window here goes narrower than the library's floor, where
-    # something between the library and the screen lets it: the round's
-    # reason for skipping the floor check. Empty everywhere it holds.
-    FLOOR_UNHELD = ""
-    # Why a window here does not open on the output the round pins it to,
-    # where something between the library and the screen places it by
-    # another rule: the round's reason for not asking which monitor
-    # fullscreen covers. Empty everywhere the pin holds.
-    PIN_UNHELD = ""
     # The step in pixels the library rounds the floor up to where it sizes
     # its own window, with no manager to read the hint; 0 where the floor
     # is held as it is.
     FLOOR_STEP = 0
-    # The renderers, by key, whose GPUs the list holds here but which will
-    # not draw, and why: the round's reason for not moving to one. A move
-    # there goes back with one line, which is the library right; the cause
-    # is the environment's.
-    NO_MOVE_TO: dict[str, str] = {}
     # What the library logs here because of where it is, and says nowhere
     # else: patterns, searched for, and a log check takes a line one finds
     # as no complaint. Every other line is one, so a notice this desktop
@@ -461,7 +436,7 @@ class Environment:
     @classmethod
     def stage(cls, exe, variant):
         """The program to run for the tree's `exe`: the tree's own, for
-        all but an environment that must put files beside it (_Vkd3dProton)."""
+        all but an environment that must put files beside it."""
         return exe
 
     @classmethod
@@ -546,7 +521,7 @@ class Environment:
         while True:
             # Asked before the lines are read: a program gone by then has
             # printed all it will, once the reader has taken what was still
-            # in the pipe -- bounded, since wine can hold the pipe open.
+            # in the pipe -- bounded, since a child can hold the pipe open.
             ended = not self.testbed.alive()
             if ended:
                 self.testbed.drained(0.5)
@@ -554,10 +529,9 @@ class Environment:
                 lines = list(self.testbed.lines)
             kinds, last, gap = {}, None, False
             for i, line in enumerate(lines):
-                # The other renderers' GPUs are listed ahead of the drawing
-                # one's inventory too, where the backend shares a driver
-                # (gpu_list_early()): only a listing after the
-                # inventory ends the opening.
+                # The other renderers' GPUs are listed after the first
+                # frame: only a listing after the inventory ends the
+                # opening.
                 if OPENED.match(line) and (kinds or
                                            line.startswith("moving to ")):
                     break
@@ -1137,10 +1111,10 @@ class _Portal(Environment):
     # ---- the desk's own layout ("desk-layout") ----------------------------
     #
     # A window on this desktop types through the layout the compositor
-    # holds, whichever of the four it is: the native Wayland one is sent it,
-    # XWayland mirrors it for the two X ones, and wine reads it off either.
-    # So a real dead key, from a real layout, is one switch away for all of
-    # them -- GNOME's, since that is whose setting it is.
+    # holds, whichever of the two it is: the native Wayland one is sent it,
+    # and XWayland mirrors it for the X one. So a real dead key, from a real
+    # layout, is one switch away for both -- GNOME's, since that is whose
+    # setting it is.
     #
     # German with its dead keys: the key right of the sharp s is a dead
     # acute, a dead grave with Shift, and E and U are where every Latin
@@ -1304,14 +1278,11 @@ class _Placed:
         return was
 
 
-# ---- X11, and Win32 under wine ---------------------------------------------
+# ---- X11 -------------------------------------------------------------------
 
 class _XEnvironment(_Placed, _Portal):
-    """The shared half of the two environments that live on an X server.
-
-    A wine window *is* an X11 window on XWayland, so what separates the two
-    below is the binary and the process name. The X server answers what a
-    round reads; it is not how a round drives."""
+    """A window on an X server: what the server answers is what a round
+    reads. It is not how a round drives."""
 
     CAN = frozenset({"server-rect", "edge-resize", "unminimize",
                      "read-pixels", "desk-layout", "resizable"})
@@ -1362,9 +1333,8 @@ class _XEnvironment(_Placed, _Portal):
     def _driver_gain(self):
         """Portal points per window point: a window's points are the
         library's logical points, so on this desk they are the portal's
-        too -- except under wine, whose window counts the X screen's
-        pixels, one XWayland scale above them. A bare machine's hands take
-        those X pixels, which is what _gain() says."""
+        too. A bare machine's hands take X pixels, which is what _gain()
+        says."""
         return self._gain() * self._portal_per_px()
 
     def _aim(self, wx, wy, tries=8):
@@ -1373,8 +1343,7 @@ class _XEnvironment(_Placed, _Portal):
 
         An X environment can read back where a delta left the pointer and knows
         where its window is, so the loop closes without the application
-        saying anything -- which under wine it does not over the titlebar,
-        that being non-client area.
+        saying anything.
 
         Not trusted blind. XWayland only learns where the pointer is while it
         is over an X window, so a position read elsewhere may be a monitor
@@ -1529,9 +1498,8 @@ class _XEnvironment(_Placed, _Portal):
 
         Activation and not a MapWindow: under a compositing manager an
         iconified window is still mapped, so mapping it asks for nothing.
-        The manager's hidden state is what both builds share; wine's
-        WS_MINIMIZE is invisible from this side. Returns whether it came
-        back."""
+        The manager's hidden state is what is shared. Returns whether it
+        came back."""
         ok = self.X.focus_settled(self.win, timeout=6.0)
         end = time.time() + 3.0
         while self.minimized() and time.time() < end:
@@ -1645,13 +1613,12 @@ class X11(_XEnvironment):
     TREE = "linux"
     BACKEND = "x11"
     # "wm-props": the hints, the reparenting and WM_CLASS are this library's
-    # own doing here. On the wine-hosted build the window is wine's.
+    # own doing here.
     #
     # "remap-key": the layout this environment types through is the X server's
     # keysym table, which any client may edit, so a key can be made a dead
-    # key for the length of a check whatever layout the desk has. Not wine,
-    # which has its own idea of the layout, and not Wayland, where the keymap
-    # is the compositor's to send.
+    # key for the length of a check whatever layout the desk has. Not
+    # Wayland, where the keymap is the compositor's to send.
     CAN = _XEnvironment.CAN | frozenset({"wm-props", "multi-output",
                                          "output-pick", "remap-key",
                                          "second-window"})
@@ -1696,15 +1663,6 @@ class X11(_XEnvironment):
         self.portal.keycode(self.SPARE_KEYCODE - 8, False)
 
 
-# ---- Win32 under wine, on this desktop -------------------------------------
-
-WINE_ENV = "FNL_DRIVE_WINE"
-# WineHQ's packages, a directory each and none on the path; a word in
-# WINE_ENV names one of them by its branch.
-WINE_OPT = "/opt/wine-%s"
-# Where a wine WINE_ENV names keeps its prefix, one a wine.
-WINE_PREFIXES = os.path.join(testbed.STATE_DIR, "wine-prefix")
-
 # The key root@localhost takes: FNL_DRIVE_ROOT_KEY, or the path in the state
 # directory's root-key, beside the machines' lists. Neither leaves it to
 # ssh's own configuration.
@@ -1722,321 +1680,16 @@ def root_key_args():
     if not key:
         return []
     return ["-i", os.path.expanduser(key), "-o", "IdentitiesOnly=yes"]
-_wine_versions: dict[str, str] = {}
-
-
-def wines(*versions):
-    """What `wine --version` says of these releases and their maintenance
-    releases (10.0 is 10.0.1 too), as a pattern."""
-    return re.compile(r"^wine-(%s)(\.\d+)?(\s|$)"
-                      % "|".join(re.escape(v) for v in versions))
-
-
-# The distribution's, of which every declaration here was first measured.
-WINE_10 = wines("10.0")
-
-
-def desk_wine():
-    """(the wine to run, its prefix or ""): WINE_ENV's choice.
-
-    Unset, the `wine` on the path, in whatever prefix this account's own
-    environment gives it. A word, WineHQ's package of that branch
-    (`stable`, `devel`, `staging`); a path, a wine binary or the directory
-    whose bin/ holds one. Every wine named has a prefix of its own, under
-    the state directory by the directory it is installed in: a prefix a
-    later wine has opened is upgraded past the earlier one's, and two
-    wines sharing one would each run in the other's."""
-    named = os.environ.get(WINE_ENV, "")
-    if not named:
-        return "wine", ""
-    path = WINE_OPT % named if os.sep not in named else named
-    if os.path.isdir(path):
-        path = os.path.join(path, "bin", "wine")
-    path = os.path.abspath(path)
-    home = os.path.dirname(os.path.dirname(path))
-    return path, os.path.join(WINE_PREFIXES, os.path.basename(home))
-
-
-def wine_says(wine):
-    """What `wine --version` says, asked once; "" when it says nothing."""
-    if wine not in _wine_versions:
-        try:
-            said = subprocess.run([wine, "--version"], capture_output=True,
-                                  text=True, timeout=30).stdout.strip()
-        except (OSError, subprocess.TimeoutExpired):
-            said = ""
-        _wine_versions[wine] = said
-    return _wine_versions[wine]
-
-
-class _DeskWine:
-    """What the Windows environments on this desktop have of wine: which
-    wine runs the program and in what prefix (desk_wine()), and which of
-    their declarations were measured of which wine.
-
-    A declaration a class makes of wine holds for the wines it has been
-    seen to hold for, which WINE_HELD names beside the value it takes for
-    any other: nothing is declared that has not been seen to hold, so
-    another wine is put to the checks, and its round is what says which
-    still do."""
-    SUFFIX = ".exe"
-    # The one Windows tree, with Direct3D 12 and Vulkan in each program:
-    # every Windows environment is it, told its renderer.
-    TREE: str | None = "win64"
-    RUNNER = [desk_wine()[0]]
-    # wine's own chatter is not this project's log, and a round that greps
-    # its output for trouble would otherwise find somebody else's.
-    ENV = {"WINEDEBUG": "-all"}
-    # {attribute: (its value where the declaration is lifted, the wines it
-    # holds for)}, put on the instance at start().
-    WINE_HELD: dict[str, tuple[object, re.Pattern]] = {
-        # Measured under 11.0 and 11.21: their own vkd3d draws.
-        "NO_MOVE_TO": ({}, WINE_10)}
-
-    @classmethod
-    def environ(cls, **more):
-        pfx = desk_wine()[1]
-        return super().environ(**{**({"WINEPREFIX": pfx} if pfx else {}),
-                                  **wine_layer_env(cls.RENDERER), **more})
-
-    @classmethod
-    def clear(cls):
-        """The last program's wine server waited out, and the prefix made
-        if this wine has not got one yet: with no display, so that nothing
-        is shown, and without Mono and Gecko, whose installers would ask
-        on the desktop. A prefix wineboot did not make is a skipped
-        environment."""
-        wine, pfx = desk_wine()
-        if not shutil.which(wine):
-            raise Unavailable("no wine at %s -- %s names one" % (wine,
-                                                                 WINE_ENV))
-        wine_clear()
-        if not pfx or os.path.isfile(os.path.join(pfx, "system.reg")):
-            return
-        print("making the wine prefix %s" % pfx, flush=True)
-        try:
-            os.makedirs(pfx, mode=0o700, exist_ok=True)
-        except OSError as e:
-            raise Unavailable("no wine prefix at %s: %s" % (pfx, e)) from e
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        env.update(WINEPREFIX=pfx, WINEDEBUG="-all",
-                   WINEDLLOVERRIDES="mscoree,mshtml=")
-        try:
-            subprocess.run([wine, "wineboot", "-i"], env=env, timeout=300,
-                           stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise Unavailable("wineboot made no prefix in %s: %s" % (pfx, e))
-        # Its server writes the registry out as it exits.
-        wine_clear()
-        if not os.path.isfile(os.path.join(pfx, "system.reg")):
-            raise Unavailable("wineboot made no prefix in %s" % pfx)
-
-    @classmethod
-    def wine_version(cls):
-        """The wine this environment runs, as it names itself, for the
-        ledger: where WINE_ENV named one, and "" where the path's ran."""
-        wine, pfx = desk_wine()
-        return (wine_says(wine) or wine) if pfx else ""
-
-    def start(self, variant="release", args=(), env=None):
-        said = wine_says(self.RUNNER[0])
-        for name, (lifted, held) in self.WINE_HELD.items():
-            if not held.match(said):
-                setattr(self, name, lifted)
-        return super().start(variant, args, env)
-
-    def on_output(self, out, name, home):
-        # Wine calls its monitors DISPLAY1 and DISPLAY2, and which of this
-        # desktop's connectors each is cannot be asked of it from here. What
-        # can be said is that it is no longer the one the window began on;
-        # the size that follows is the round's next check.
-        return out != home
-
-
-class Win32(_DeskWine, _XEnvironment):
-    NAME = "win64-vulkan"
-    # Wine's own Direct3D 12, which this environment loads: vkd3d makes
-    # the device and lists the GPUs, and refuses every DXIL pipeline state,
-    # so the move fails and comes back (tools/vkd3d_proton.py).
-    NO_MOVE_TO = {"d3d12": "wine 10.0's own vkd3d runs no DXIL; the d3d12 "
-                           "environments load vkd3d-proton"}
-    # "multi-output": moved to the second monitor the window says so, in
-    # wine's names for the two and not this desktop's. "output-pick": the
-    # bar's output list calls fnl_request_output(), which under wine moves a
-    # window as it does on X11.
-    CAN = _XEnvironment.CAN | frozenset({"multi-output", "output-pick",
-                                         "second-window"})
-
-
-def wine_clear():
-    """Wait out the wine server a previous program left behind.
-
-    It outlives its last program by a few seconds, with the desktop process
-    that chose a display driver still in it, and a program started meanwhile
-    joins that desktop whatever its own environment says: after the other
-    driver's round it has no window at all (CreateWindowExW fails, 1400) or,
-    the other way about, one on the wrong driver and nothing to say so.
-    Waited for and not killed: a server that stays up is somebody's own
-    wine program, and that is a skipped environment."""
-    # By its process and not by `wineserver -w`: the distribution keeps that
-    # binary off the PATH, and a wait that cannot run is no wait.
-    end = time.time() + 20.0
-    while time.time() < end:
-        up = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x",
-                             "wineserver"], capture_output=True).stdout
-        if not up.strip():
-            return
-        time.sleep(5 * POLL)
-    raise Unavailable("a wine server is still up from another program, and "
-                      "its display driver would be this one's")
 
 
 # What a Debug win64 tree drawing with Direct3D 12 says where Windows'
-# Graphics Tools are not installed, and vkd3d-proton has no debug layer
-# either: a fact about the machine, said once at open.
+# Graphics Tools are not installed: a fact about the machine, said once at
+# open.
 D3D12_NO_LAYER = r"^the Direct3D 12 debug layer is not installed$"
 # size_await()'s bound in win32.c, reached: a frame at the new size took
 # longer than the window waits for one.
 SIZE_UNSHOWN = (r"^no frame at the new size in \d+ ms; sizes are not "
                 r"waited for until one is shown$")
-
-
-def wine_layer_env(renderer):
-    """A checker round's validation layer for a program under wine.
-
-    The library names the layer to the loader its instance is made by
-    (FNL_VK_VALIDATION), and under wine that is Windows' loader, which has
-    no layer to give: winevulkan hands the instance to the host's loader,
-    which has one but was never asked. So the host's loader is asked for
-    it (VK_LOADER_LAYERS_ENABLE) and the library is not, which would only
-    log that it found none. Every instance of the process gets it that
-    way, which the round declines elsewhere (stress.py) and takes here
-    for Vulkan, whose program makes no instance but the library's;
-    a Direct3D 12 round's vkd3d-proton makes its own, so it runs with no
-    layer at all, and the Direct3D 12 debug layer is its checker."""
-    if not validation_asked():
-        return {}
-    env = {"FNL_VK_VALIDATION": "0"}
-    if renderer == "vulkan":
-        layers = os.environ.get("VK_LOADER_LAYERS_ENABLE", "")
-        if "validation" not in layers:
-            layers = ",".join(x for x in (layers, "*validation") if x)
-        env["VK_LOADER_LAYERS_ENABLE"] = layers
-    return env
-
-
-# "wine" puts the Direct3D 12 environments on wine's own vkd3d in place of
-# vkd3d-proton, for a wine whose vkd3d runs DXIL (11.20's does, on the
-# thinkpad); "proton", or nothing, is the default. Here and on the bare
-# machines alike.
-VKD3D_ENV = "FNL_DRIVE_VKD3D"
-# What wine's own DXGI answers for frame statistics, which it has not got
-# (E_NOTIMPL), under 11.0 and 11.21: said once a swapchain, and the
-# library goes on without them. vkd3d-proton's DXVK has them.
-WINE_DXGI_NO_STATS = (r"^no frame statistics \(0x80004001\): a frame that "
-                      r"answers a size is not waited for until shown$")
-
-
-class _Vkd3dProton:
-    """The win64 tree under wine, told to draw with Direct3D 12, on
-    vkd3d-proton and DXVK's DXGI (tools/vkd3d_proton.py says why wine
-    10.0's own will not do). The program is run from a directory of its
-    own under build/drive/, the tree's .exe and .dll files with the two
-    releases' beside them, and wine is told to load those and not its own;
-    the tree is left as build.sh made it. The directory is the
-    environment's, by its name: the Vulkan environments run the same
-    tree's program from the tree itself, where a dxgi.dll of DXVK's beside
-    it would be the one their process loads.
-
-    With VKD3D_ENV=wine the program is the tree's, as a Vulkan round's
-    is, and wine's own Direct3D 12 draws."""
-    RENDERER = "d3d12"
-    # vkd3d-proton draws, so every GPU is one to move to.
-    NO_MOVE_TO: dict[str, str] = {}
-    # Errors only from vkd3d-proton, whose information lines would read as
-    # the program's in a log check; nothing from DXVK, which here is only
-    # DXGI and says at error level that wine's registry has no EDID. No
-    # shader cache: a file in the run directory that outlives the round.
-    ENV = {"WINEDEBUG": "-all", "VKD3D_DEBUG": "err",
-           "VKD3D_SHADER_DEBUG": "err", "DXVK_LOG_LEVEL": "none",
-           "VKD3D_SHADER_CACHE_PATH": "0"}
-    EXPECTED_LOG: tuple[str, ...] = (D3D12_NO_LAYER,)
-
-    @classmethod
-    def vkd3d(cls):
-        """VKD3D_ENV's choice, for the ledger: "wine" where it named wine's
-        own, and "" for vkd3d-proton."""
-        said = os.environ.get(VKD3D_ENV, "")
-        if said not in ("", "proton", "wine"):
-            raise Unavailable("%s is proton or wine, not %r"
-                              % (VKD3D_ENV, said))
-        return "wine" if said == "wine" else ""
-
-    def expected_line(self, line):
-        return super().expected_line(line) or bool(
-            self.vkd3d() and re.search(WINE_DXGI_NO_STATS, line))
-
-    @classmethod
-    def stage(cls, exe, variant):
-        # tools/vkd3d_proton.py, which is a directory above this one and
-        # not on the path. The overrides are its, and are put into ENV here
-        # because every start reads ENV after staging.
-        if cls.vkd3d():
-            # Its overrides less the DLLs: still no debugger.
-            cls.ENV = dict(cls.ENV, WINEDLLOVERRIDES="winedbg.exe=d")
-            return exe
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "vkd3d_proton", os.path.join(ROOT, "tools", "vkd3d_proton.py"))
-        V = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(V)
-        cls.ENV = dict(cls.ENV, WINEDLLOVERRIDES=V.OVERRIDES)
-        try:
-            extra = V.dlls()
-            if not extra:
-                V.fetch()
-                extra = V.dlls()
-        except (OSError, SystemExit) as e:
-            raise Unavailable("no vkd3d-proton to run Direct3D 12 under "
-                              "wine: %s" % e)
-        tree = os.path.dirname(exe)
-        run = os.path.join(OUT, "run-%s-%s" % (cls.NAME, variant))
-        try:
-            os.makedirs(run, exist_ok=True)
-            listing = sorted(os.listdir(tree))
-        except OSError as e:
-            raise Unavailable("no program to stage from %s: %s"
-                                % (tree, e)) from e
-        srcs = [os.path.join(tree, f) for f in listing
-                if f.endswith((".exe", ".dll"))] + list(extra or ())
-        for src in srcs:
-            dst = os.path.join(run, os.path.basename(src))
-            try:
-                st = os.stat(src)
-            except OSError as e:
-                raise Unavailable("no %s to stage: %s" % (src, e)) from e
-            try:
-                same = os.stat(dst)
-                if (same.st_size, same.st_mtime_ns) == (st.st_size,
-                                                        st.st_mtime_ns):
-                    continue
-            except FileNotFoundError:
-                pass
-            # Written beside and renamed over: a sweep on another machine
-            # stages the same directory, and must find a whole file.
-            tmp = "%s.%d.tmp" % (dst, os.getpid())
-            shutil.copy2(src, tmp)
-            os.replace(tmp, dst)
-        return os.path.join(run, os.path.basename(exe))
-
-
-class Win32D3D12(_Vkd3dProton, Win32):
-    """The win64 binary under wine on X11, told to draw with Direct3D 12:
-    Win32's in everything but the renderer and what draws it
-    (_Vkd3dProton)."""
-    NAME = "win64-d3d12"
 
 
 # ---- Wayland ----------------------------------------------------------------
@@ -2178,194 +1831,6 @@ class Wayland(_Portal):
         return Image.open(path).convert("RGB")
 
 
-# ---- Win32 under wine, on the compositor itself ------------------------------
-
-class Win32Wayland(_DeskWine, Wayland):
-    """The win64 tree's binary under wine, with wine drawing through its
-    Wayland driver and not its X11 one.
-
-    Not another build and not Win32 with a flag: the tree is Win32's and the
-    program is the same, but the window is a Wayland surface of wine's, so
-    everything an X server answers about the other wine window is gone and
-    what is left is what the native Wayland environment has -- the echo for the
-    focus and the pointer, the portal for a picture.
-
-    The driver is chosen by the launch alone. With no DISPLAY wine has no X
-    server to prefer, and winewayland.drv is what it loads; nothing is
-    written to the prefix."""
-
-    NAME = "win64-vulkan-wl"
-    # Wine's own Direct3D 12, which this environment loads: vkd3d makes
-    # the device and lists the GPUs, and refuses every DXIL pipeline state,
-    # so the move fails and comes back (tools/vkd3d_proton.py).
-    NO_MOVE_TO = {"d3d12": "wine 10.0's own vkd3d runs no DXIL; the d3d12 "
-                           "environments load vkd3d-proton"}
-    TREE = "win64"     # _DeskWine's, over Wayland's
-    BACKEND = ""       # a Windows tree, though Wayland's environment
-    UNSET = ("DISPLAY",)
-    # Nothing is declared that has not been seen to hold. "edge-resize":
-    # the edge is an inner margin, as on every Win32 window, and the drag
-    # is wine's to turn into a resize. No "grab-ring": that margin is the
-    # Wayland backend's own surface geometry. No "input-method": on Win32
-    # the system composes, and here that is wine. No "desk-layout": 10.0's
-    # Wayland driver does not type through the desk's layout at all beyond
-    # the letters -- under German the accent key types nothing, dead or
-    # not, the sharp s a hyphen and the o-umlaut a u-umlaut -- so there is
-    # no dead key to switch to. No "multi-output": 10.0's never says the
-    # window changed monitor.
-    CAN = frozenset({"composited", "edge-resize", "resizable"})
-    # Measured: the border carried past the floor leaves the window 119
-    # points wide, under the floor the Win32 backend arms after a resize
-    # (win32_apply_size_bounds()), which wine's X11 driver holds at FLOOR_W.
-    FLOOR_UNHELD = ("wine's Wayland driver lets the compositor's resize "
-                    "take the window below the floor the Win32 backend "
-                    "arms after one")
-    # Measured on this desktop, DVI-D-1 left of DP-1: the window opened on
-    # wine's DISPLAY1 with the pointer parked on DP-1, and fullscreen
-    # covered that. mutter's rule is the pointer's monitor; wine's driver
-    # opens it by its own idea of the monitors, which the pointer does not
-    # steer.
-    PIN_UNHELD = ("wine's Wayland driver opens the window on a monitor of "
-                  "its own choosing, not the pointer's")
-    # Measured on this desktop, 2026-11-26, under 10.0 and 11.0 stable with
-    # DVI-D-1 beside DP-1: after the corner resize the grown part of the
-    # window takes no pointer input -- motion stops at the old surface's
-    # edge and a press there is never delivered -- so the round cannot aim
-    # at its corner again. The same drags pass with DVI-D-1 off, which is
-    # why the round leaves them out only where the driver is shown more
-    # than one output.
-    REGROW_UNHELD = ("wine's Wayland driver leaves the grown window's "
-                     "corner with no pointer input, with more than one "
-                     "output shown to it")
-    # The floor and the opening monitor measured again under 11.0, and as
-    # 10.0 had them: 119 points wide, and DVI-D-1 for DP-1. 11.0's driver
-    # says the window changed monitor, and with a size that is neither
-    # monitor's (TODO.md *Wine 11 on this desktop*), so multi-output is
-    # lifted and fails.
-    WINE_HELD = {"NO_MOVE_TO": ({}, WINE_10),
-                 "FLOOR_UNHELD": ("", wines("10.0", "11.0")),
-                 "PIN_UNHELD": ("", wines("10.0", "11.0")),
-                 "REGROW_UNHELD": ("", wines("10.0", "11.0")),
-                 "CAN": (CAN | {"multi-output", "desk-layout"}, WINE_10)}
-
-    # The library's bar and its resize margin, in points (DECO_TITLEBAR_H,
-    # DECO_GRAB with room to spare), and how far inside either a point is
-    # taken to be in the scene.
-    BAR = 34
-    EDGE = 8
-    UNDER = 24
-
-    def start(self, variant="release", args=(), env=None):
-        super().start(variant, args, env)
-        self.drv.aim = self._aim
-        return self
-
-    def clipboard_missing(self):
-        """Asked of the driver this wine loaded, and not of its version: one
-        that binds no wl_data_device_manager has no clipboard to cross to
-        the desktop, in either direction, and a wine whose driver does is
-        then put to the checks with nothing here to change. Not being able
-        to tell is not a reason to skip."""
-        why = super().clipboard_missing()
-        if why:
-            return why
-        try:
-            with open("/proc/%d/maps" % self.pid()) as f:
-                drivers = {line.split()[-1] for line in f
-                           if line.rstrip().endswith("/winewayland.so")}
-            for path in drivers:
-                with open(path, "rb") as f:
-                    if b"wl_data_device" in f.read():
-                        return ""
-        except OSError:
-            return ""
-        if drivers:
-            return ("this wine's Wayland driver has no clipboard: it binds "
-                    "no wl_data_device_manager")
-        return ""
-
-    def _in_scene(self):
-        """Have the echo say where the pointer is; False when it will not.
-
-        Silence is the pointer over something that reports no motion, and
-        the round leaves it in two such places: on the bar, and on the
-        corner a resize was dragged by. A step down gets out of the first
-        and a step up and left out of the second, which is cheaper than
-        the sweep by forty seconds."""
-        drv, g = self.drv, self.drv.gain()
-        if drv._observe():
-            return True
-        step = self.BAR + self.UNDER
-        self.portal.rel(0, step * g)
-        if drv._observe():
-            return True
-        self.portal.rel(-step * g, -2 * step * g)
-        if drv._observe():
-            return True
-        drv.at = None
-        return False
-
-    def _refresh_free(self):
-        self._in_scene()
-        return super()._refresh_free()
-
-    def _aim(self, wx, wy):
-        """Put the pointer at a point on the bar or on a resize edge, by
-        reckoning from one inside them; None for anywhere else, which is
-        the echo's.
-
-        Under wine the bar and the edges are non-client area and no motion
-        over them is reported -- _XEnvironment._aim() has the same reason -- and
-        here there is no server to ask instead. What there is: the portal's
-        motion is not accelerated, so a delta asked for is the delta the
-        echo reports. A point in the scene the echo has confirmed, and one
-        move from it, is therefore a known place and not a guess. The
-        controls on the bar are client area and do echo; they are reckoned
-        like the rest, since which part of the bar a point is on is the
-        library's to know."""
-        st = self.state()
-        if not st:
-            return None
-        w, h = st["area"][0], st["area"][1] + self.BAR
-        if (wy >= self.BAR and wy < h - self.EDGE
-                and self.EDGE <= wx < w - self.EDGE):
-            return None
-        drv = self.drv
-        # Where it is now, first: a window that has just moved or grown
-        # under the pointer has left `at` describing somewhere else.
-        self._in_scene()
-        inset = self.EDGE + self.UNDER
-        ax = min(max(wx, inset), w - inset)
-        ay = min(max(wy, self.BAR + self.UNDER), h - inset)
-        drv.aim = None
-        try:
-            drv.move_to(ax, ay)
-        finally:
-            drv.aim = self._aim
-        m = self.mark()
-        g = drv.gain()
-        self.portal.rel((wx - ax) * g, (wy - ay) * g)
-        # Nothing may answer, so nothing is waited on but the echo going
-        # quiet: over a control the move is reported, elsewhere it is not.
-        self.testbed.quiet()
-        seen = self.since(m, "motion")
-        if seen:
-            return (float(seen[-1]["parts"][1]), float(seen[-1]["parts"][2]))
-        return (wx, wy)
-
-
-class Win32WaylandD3D12(_Vkd3dProton, Win32Wayland):
-    """The win64 binary under wine on Wayland, told to draw with Direct3D
-    12, as Win32D3D12 is Win32's."""
-    NAME = "win64-d3d12-wl"
-    # size_await()'s bound, run past once a round at the maximize: the frame
-    # at the new size comes after 250 ms, its present 28 to 63 ms, on the
-    # RX 590 (2026-10-31 and 2026-11-02, release and gc). Wine's Direct3D 12
-    # resize on its Wayland driver and not the library's: the same window
-    # drawn with Vulkan beside it never says it.
-    EXPECTED_LOG: tuple[str, ...] = _Vkd3dProton.EXPECTED_LOG + (SIZE_UNSHOWN,)
-
-
 # ---- Win32 on Windows, driven by an agent ------------------------------------
 
 class WindowsAgent(_Placed, _Portal):
@@ -2374,8 +1839,7 @@ class WindowsAgent(_Placed, _Portal):
     which supplies the way in (`each()` and `_open()`).
 
     Not another build: the tree is Win32's, and what is different is whose
-    Windows it is. Under wine the window is an X11 one and wine answers for
-    the window manager; here it is Windows' own, with a foreground lock, a
+    Windows it is. The window is Windows' own, with a foreground lock, a
     modal size loop and raw input that are the real ones."""
 
     TREE = "win64"
@@ -3358,7 +2822,7 @@ class _OnBare(Environment):
         try:
             self.box = D.Bare(self.machine, x=self.FORWARD_X)
             # The tree the machine's processor takes, before anything is
-            # done there: an ARM machine has no wine round.
+            # done there.
             exe, tree = self.bare_exe(variant)
             busy = self.box.busy()
             if busy:
@@ -3491,21 +2955,15 @@ class _OnBare(Environment):
         self.portal = None
 
     def alive(self):
-        # Until the ssh ends, or the shell there says the program has: a
-        # wine program's ssh outlives it (Bare.run_argv()).
-        import bare_driver as D
-        return (self.testbed.alive()
-                and D.Bare.exit_said(self.testbed) is None)
+        # Until the ssh ends, which is the program's end (Bare.run_argv()).
+        return self.testbed.alive()
 
     def stop(self, sig=15):
         """The program there signalled, and the ssh here waited out.
 
         Not the other way round: the ssh here, signalled, answers with the
         signal and not with the program's code, and a program that exits
-        cleanly on SIGTERM is what stress.py's Escape check reads. Where the
-        shell there says the code, that is the code: the ssh of a wine
-        program is still waiting on wine's helpers."""
-        import bare_driver as D
+        cleanly on SIGTERM is what stress.py's Escape check reads."""
         testbed = getattr(self, "testbed", None)
         if testbed is None:
             return None
@@ -3526,13 +2984,6 @@ class _OnBare(Environment):
                 except Exception:
                     pass
 
-        said = D.Bare.exit_said(testbed)
-        if said is not None:
-            # The program has gone, and what holds its ssh open is wine's
-            # helpers, which go with the wine server.
-            clean()
-            testbed.stop(sig)
-            return said
         rc = testbed.stop(sig)
         clean()
         return rc
@@ -4146,244 +3597,8 @@ class KmsBare(WaylandBare):
         return "there is no other program on a bare display to share one"
 
 
-# ---- Win32 under wine, on the bare machine -----------------------------------
-
-# Mesa's loader, under wine on a machine whose GPU NVIDIA's own driver has:
-# wine's EGL asks every device, and Mesa has no driver for that one. A fact
-# about the machine, said at open.
-MESA_NO_DRIVER = (r"^pci id for fd \d+: [0-9a-f]{4}:[0-9a-f]{4}, "
-                  r"driver \(null\)$")
-
-
-class _WineOnBare:
-    """What a Windows tree's round on the bare machine has whichever server
-    it is on: the .exe, wine to run it (Bare.install() sees the suffix and
-    takes the .dll files and the prefix with it), and wine's chatter kept
-    out of the log, as Win32.ENV keeps it here."""
-    SUFFIX = ".exe"
-    # Wine's own Direct3D 12, which this environment loads: vkd3d makes
-    # the device and lists the GPUs, and refuses every DXIL pipeline state,
-    # so the move fails and comes back (tools/vkd3d_proton.py).
-    NO_MOVE_TO = {"d3d12": "wine 10.0's own vkd3d runs no DXIL; the d3d12 "
-                           "environments load vkd3d-proton"}
-    # First in every wine round's order, ahead of the Linux environment of
-    # the server it is on, whose backend a Windows tree has not got.
-    BACKEND = ""
-    # The Win32 backend's floor, which is not X11's (X11Bare).
-    FLOOR_STEP = 0
-    ENV = {"WINEDEBUG": "-all"}
-    EXPECTED_LOG: tuple[str, ...] = (MESA_NO_DRIVER,)
-
-    def program_env(self):
-        # ENV and not the round's variables: _Vkd3dProton.stage() puts
-        # its overrides there. Ahead of what is forwarded, so the layer is
-        # asked of the machine's loader and not the library (wine_layer_env).
-        return {**self.ENV, **wine_layer_env(self.RENDERER)}
-
-    def wine_version(self):
-        # The machine's own wine runs it unless FNL_DRIVE_BARE_WINE names
-        # one, which FNL_DRIVE_WINE does not choose: the desk's answer
-        # (_DeskWine), which the Wayland ones inherit, would be about
-        # another wine. A named wine's version is the machine's answer,
-        # asked when its prefix was made (Bare._install_wine).
-        import bare_driver as D
-
-        if not D.wine_bin():
-            return ""
-        return getattr(getattr(self, "box", None), "wine_said", "")
-
-    def install_dir(self, tree):
-        # One a renderer, and not the tree's: what is copied is not the same
-        # for the two -- a Direct3D 12 round's comes from the directory
-        # _Vkd3dProton stages, with DXVK's dxgi.dll beside the program,
-        # which a Vulkan round there must not load. Bare.install() clears a
-        # directory's .dll files before each copy as well.
-        return "%s-%s" % (tree, self.RENDERER)
-
-    def device_found(self, said):
-        # size_await()'s bound, which a frame drawn by the CPU outlasts on
-        # a slow machine: the thinkpad's llvmpipe, under vkd3d-proton most
-        # of all (DESIGN *Wine on the bare machine*). On a GPU it is still
-        # a complaint. Lavapipe calls itself llvmpipe too -- but under wine
-        # on the thinkpad's Xorg the program names its device after the X
-        # driver ("modesetting", and "hardware" at that), so the machine's
-        # own Vulkan devices are asked as well: llvmpipe alone, and every
-        # frame there is the CPU's.
-        cpu = bool(said) and said[0].startswith("llvmpipe")
-        if not cpu:
-            vk = [ln.split(": ", 1)[1] for ln in self.box.facts()
-                  if ln.startswith("vulkan: ")]
-            cpu = bool(vk) and all(d.startswith("llvmpipe") for d in vk)
-        self.EXPECTED_LOG = type(self).EXPECTED_LOG + (
-            (SIZE_UNSHOWN,) if cpu else ())
-
-
-class Win32Bare(_WineOnBare, X11Bare):
-    """The win64 tree's binary under wine on the bare machine's Xorg: wine
-    with no window manager to answer it, which nothing on this desktop
-    has. X11Bare's round in what the server answers -- the rectangle, the
-    focus, XTEST -- with the window wine's, as Win32 is X11's here.
-
-    Less "wm-props": the hints and WM_CLASS are wine's. Less "remap-key":
-    wine reads the keymap into a layout of its own once, and a keysym put
-    on a spare key afterwards is no key of that layout. Less
-    "multi-output" and "output-pick": wine's X11 driver takes the X
-    server's monitors once, and a bare Xorg -- one screen, no Xinerama
-    heads -- gives it one, so the window is moved to the second output and
-    the program is never told (Wine 11 on black's console, 2026-11-26).
-    The Linux environments keep the section; the library reads RandR."""
-    NAME = "win64-vulkan-bare"
-    TREE = "win64"
-    CAN = X11Bare.CAN - {"wm-props", "remap-key", "multi-output",
-                         "output-pick"}
-    on_output = Win32.on_output
-    COMPOSED_ELSEWHERE = ("wine composes, by Xlib's Compose table: "
-                          "an accent and a space is an apostrophe, and an "
-                          "accent before a letter it does not go on is "
-                          "nothing")
-
-    def start(self, variant="release", args=(), env=None):
-        """X11Bare's, and the window then given the X server's focus.
-
-        Wine sets the focus on a window it keeps itself only where a child
-        of the window has the Win32 focus (X11DRV_MapNotify asks IsChild),
-        so a top-level window that has it never does: keys reach it through
-        PointerRoot, but wine clips the pointer only for a process that has
-        the X focus (is_current_process_focused()), and a captured pointer
-        then neither stays in the window nor moves by raw motion. Given here
-        as a manager or a click on one would give it, so that the round is
-        about the library; TODO.md *Wine on the bare machine*."""
-        X11Bare.start(self, variant, args, env)
-        self.focus()
-        return self
-
-    def pin_to_target(self):
-        """Left where wine put it, and the pointer put over it.
-
-        Not moved: wine's window there is its own to place (Managed=N,
-        Bare.WINE_SETUP), and wine reads no position off the server -- a
-        window moved behind its back is one wine still thinks is where it
-        was, and every point the pointer is at is then off by the move."""
-        x, y, w, h = self.rect_still()
-        self.portal.warp(x + w // 2, y + h // 2)
-        self.drv.at = None
-        tgt = self.target_monitor()
-        if tgt:
-            self.parked_on = tgt[0]
-        return tgt[0] if tgt else None
-
-    def move_window_by(self, dx, dy):
-        """By its titlebar, as a hand would, and for pin_to_target()'s
-        reason: a ConfigureWindow moves a window wine still thinks is where
-        it was. In points, by the title and not the middle, as
-        Wayland.move_window_by() drags; the pointer goes with the window."""
-        s = self._gain()
-        st = self.state()
-        x = caption_x(st["area"][0] if st and "area" in st else None)
-        self.drv.drag(x, 17, x + dx / s, 17 + dy / s, steps=24, settle=0.7)
-        self.rect_still()
-
-
-class Win32D3D12Bare(_Vkd3dProton, Win32Bare):
-    """The win64 binary there told to draw with Direct3D 12, on
-    vkd3d-proton as Win32D3D12 is here: the run directory
-    _Vkd3dProton.stage() makes is what is copied over."""
-    NAME = "win64-d3d12-bare"
-    EXPECTED_LOG = _Vkd3dProton.EXPECTED_LOG + _WineOnBare.EXPECTED_LOG
-
-
-class Win32WaylandBare(_WineOnBare, WaylandBare, Win32Wayland):
-    """The win64 tree's binary under wine on the bare machine's weston:
-    wine's Wayland driver on a compositor that offers less than GNOME's.
-    WaylandBare's round in how the window is found and pictured, and
-    Win32Wayland's in how a point of the bar or an edge is reached, which
-    under wine echoes nothing (_aim()): weston's pointer is unaccelerated,
-    which that reckoning needs.
-
-    The same declarations as Win32Wayland's, and for its reasons. Not
-    "known-layout" either: weston is given the console's layout, and wine's
-    Wayland driver types through a table of its own -- under German, Y is
-    y and the o-umlaut key a u-umlaut."""
-    NAME = "win64-vulkan-wl-bare"
-    TREE = "win64"
-    CAN = frozenset({"composited", "edge-resize", "resizable"})
-    # Measured with WINEDEBUG=+waylanddrv (wine 11.20, weston 15): leaving
-    # fullscreen for maximized, the window is restored and then maximized,
-    # and wine sends weston unset_fullscreen and then set_maximized. weston
-    # answers the first with a configure of its own, which wine takes for
-    # its answer to both: it clears WS_MAXIMIZE, calls a window that covers
-    # the monitor and is not maximized fullscreen, and weston is left
-    # showing a floating window as wide as the monitor, at the restored
-    # window's place. mutter answers the two with one configure, and the
-    # round on this desktop passes.
-    MAXIMIZED_LOST_IN_FULLSCREEN = (
-        "wine's Wayland driver takes weston's answer to unset_fullscreen "
-        "for its answer to the set_maximized that followed it, and leaves "
-        "the window floating at the monitor's width")
-    # The window's own top-left corner: a Win32 window's resize edge is a
-    # margin inside it, and there is no ring outside.
-    GRIP = 3
-
-    def start(self, variant="release", args=(), env=None):
-        WaylandBare.start(self, variant, args, env)
-        self.drv.aim = self._aim
-        return self
-
-
-class Win32D3D12WaylandBare(_Vkd3dProton, Win32WaylandBare):
-    NAME = "win64-d3d12-wl-bare"
-    EXPECTED_LOG = _Vkd3dProton.EXPECTED_LOG + _WineOnBare.EXPECTED_LOG
-
-
-class Win32CageBare(Win32WaylandBare):
-    """The win64 tree's binary under wine on the bare machine with no
-    window server but cage: the KMS round of a program that cannot open the
-    DRM node itself (bare_driver.py says why cage).
-
-    A kiosk's window is the output: cage sizes it and nothing else may, so
-    not "resizable" and not "edge-resize", and nothing minimizes it. Unlike
-    on the KMS backend, the library does not know that, and its bar keeps
-    every button. The hands are an absolute pointer, since cage's relative
-    one is accelerated and the bar's points are reckoned (_aim())."""
-    NAME = "win64-vulkan-cage-bare"
-    TREE = "win64"
-    # "composited": grim, through cage's screencopy. Not "known-layout",
-    # for Win32WaylandBare's reason.
-    CAN = frozenset({"composited"})
-    NO_UNMINIMIZE = "a kiosk has nothing to minimize into"
-
-    def clipboard_missing(self):
-        return ("cage offers no data-control protocol, and another program "
-                "takes the selection only with a window, which cage would "
-                "show in this one's place")
-
-    def bring_up(self):
-        self.box.cage_up(self._want_output())
-
-    def server(self):
-        self.bring_up()
-        _n, _p, _x, _y, w, h = self._mons[0]
-        return self.box.uinput_hands(absolute=(w, h))
-
-    def make_room(self, room):
-        return False
-
-    def capture(self, path):
-        from PIL import Image
-        self.box.cage_capture(path)
-        return Image.open(path).convert("RGB")
-
-
-class Win32D3D12CageBare(_Vkd3dProton, Win32CageBare):
-    NAME = "win64-d3d12-cage-bare"
-    EXPECTED_LOG = _Vkd3dProton.EXPECTED_LOG + _WineOnBare.EXPECTED_LOG
-
-
-ALL = (Wayland, X11, Win32, Win32D3D12, Win32Wayland,
-       Win32WaylandD3D12, Win32Native,
-       Win32NativeD3D12, X11Bare, WaylandBare,
-       KmsBare, Win32Bare, Win32D3D12Bare, Win32WaylandBare,
-       Win32D3D12WaylandBare, Win32CageBare, Win32D3D12CageBare,
+ALL = (Wayland, X11, Win32Native, Win32NativeD3D12,
+       X11Bare, WaylandBare, KmsBare,
        CocoaNative, CocoaNativeVulkan)
 
 

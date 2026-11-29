@@ -582,11 +582,9 @@ void app_gpu_hotplug(App *a)
 /* The list made again where it can be: not while a move, a swap or a
  * calibration is under way, which have the GPU list as it is; and after the
  * veil, as any move to a GPU is (gpu_switch_owed()). The rebuild is on the GPU
- * in use, by its name -- its place in the list may be another's now -- and
- * lists the other renderers first, as a landing on another kernel driver does
- * (gpu_relist_landing()). A GPU in use that went is a lost device first, which
- * the recovery answers on another; the list is made again after it all the
- * same. */
+ * in use, by its name -- its place in the list may be another's now. A GPU in
+ * use that went is a lost device first, which the recovery answers on another;
+ * the list is made again after it all the same. */
 void app_gpu_hotplug_poll(App *a)
 {
 	const uint32_t gen = fnl_atomic_load_u32(&a->gpu_hotplug_gen);
