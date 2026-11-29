@@ -222,6 +222,10 @@ static const char *g_output;
 /* The Windows desktop a round is driven on through its agent (--agent), and
  * whether a backend was named: the tree there has one of its own. */
 static const char *g_agent;
+/* A program on another machine keeps its log there: the path there and the
+ * file here, fetched while a section waits on a line of it. */
+static char        g_sw_log[512];
+static char        g_sw_local[600];
 static bool        g_backend_named;
 
 /* The NAME=VALUE words a launcher gave for the program alone (--pass): a
@@ -515,7 +519,9 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 	/* `none`: a tree with one backend of its own, whose state names it. */
 	const char *want = !strcmp(backend, "none")
 						 ? NULL
-						 : !strcmp(backend, "wayland") ? "Wayland" : "X11";
+						 : !strcmp(backend, "wayland") ? "Wayland"
+						 : !strcmp(backend, "kms")     ? "KMS"
+													   : "X11";
 #endif
 	/* A program on another machine keeps its log there, fetched at the
 	 * round's end: the state names the backend meanwhile. */
@@ -1189,7 +1195,12 @@ static void section_faults(Port *p, Prog *pr, const char *variant)
 		ask(p, "fault", "%s", args);
 		const double end = now_s() + 30.0 * patience();
 		bool         hit = false;
+		int          k   = 0;
 		while (now_s() < end && !hit) {
+			/* A line the program on another machine said is there: the log
+			 * is fetched while this waits, not only at the round's end. */
+			if (g_sw_log[0] && g_ssh && k++ % 5 == 0)
+				remote_log(g_ssh, g_sw_log, g_sw_local);
 			hit = has_line(pr, LINE[i]);
 			if (!hit)
 				sleep_s(0.05);
@@ -1967,6 +1978,8 @@ static int round_one(const char *variant, const char *backend,
 				sleep_s(0.1);
 			}
 		}
+		snprintf(g_sw_log, sizeof g_sw_log, "%s", remote_log_path);
+		snprintf(g_sw_local, sizeof g_sw_local, "%s", log_path);
 		char mcp_cmd[1024];
 		snprintf(mcp_cmd, sizeof mcp_cmd,
 				 "ssh -o BatchMode=yes %.120s %.300s/fenestal-mcp %.400s",
