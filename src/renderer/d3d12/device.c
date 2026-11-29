@@ -287,6 +287,18 @@ static FnlResult choose_adapter(App *a)
 				rank = k;
 				break;
 			}
+		/* The pick's own order, for a ranked tie (GpuEntry::pick_rank):
+		 * hardware by DXGI's performance ranking, hardware DXGI cannot
+		 * rank, then software -- what the pick below takes. */
+		if (n <= GPU_LIST_MAX) {
+			GpuEntry *e = &list[n - 1];
+			if (soft)
+				e->pick_rank = 1;
+			else if (rank != INT_MAX)
+				e->pick_rank = 2 + (ranked - rank);
+			else
+				e->pick_rank = 2;
+		}
 		if (!soft && (!first_hw || rank < hw_rank)) {
 			D3D_RELEASE(first_hw);
 			IDXGIAdapter1_AddRef(ad);

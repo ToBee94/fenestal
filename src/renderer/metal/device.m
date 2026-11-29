@@ -244,6 +244,10 @@ static id<MTLDevice> choose_device(App *a)
 			cur = i;
 		i++;
 	}
+	/* The pick, for a ranked tie (GpuEntry::pick_rank): the layer's
+	 * preferred device, or the system's default. */
+	if (cur >= 0 && cur < GPU_LIST_MAX)
+		list[cur].pick_rank = 1;
 	app_gpu_list_publish(a, list, n, cur);
 	return pick;
 }

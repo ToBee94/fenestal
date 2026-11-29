@@ -521,6 +521,13 @@ typedef struct {
 	 * (DESIGN *Ranked by measured frame rate*). Set by the renderer that
 	 * lists it. */
 	bool direct;
+	/* The renderer's own order among the GPUs it listed, higher first:
+	 * the rank its pick takes them in (Vulkan's device_type_rank() with
+	 * the pre-Turing NVK demotion, DXGI's preference, Metal's chosen
+	 * device), 0 where it lists no order. A ranked tie is broken by it,
+	 * and only between two entries of one renderer, whose ranks are one
+	 * scale (app_rank_sort()). Set by the renderer that lists it. */
+	int pick_rank;
 	/* Its measured frame rate where a ranking has one (src/core/rank.c),
 	 * 0 where none; set by gpu_merge(). */
 	float fps;

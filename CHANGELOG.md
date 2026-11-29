@@ -617,6 +617,14 @@ experimental in the header: no panel has shown it yet.
   `GpuEntry::direct` false, so its devices sorted below every other
   renderer's in a ranking; a window-server device presents directly, as
   Direct3D 12's and Metal's listings say.
+- **A ranked tie goes to the renderer's own order, not the enumeration's.**
+  Two entries whose figures are equal -- both at the display's rate, or both
+  unmeasured on it -- kept the order the devices were enumerated in, which
+  is the ICD manifests' and can put a GPU the pick passes over first.
+  `GpuEntry::pick_rank` carries each renderer's order among its GPUs
+  (Vulkan's kind with the NVK pre-Turing demotion, DXGI's preference,
+  Metal's chosen device), and the ranking compares it last, within one
+  renderer.
 
 ## 0.9.0
 

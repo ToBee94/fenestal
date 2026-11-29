@@ -761,6 +761,19 @@ static bool device_passed_over(const VkPhysicalDeviceProperties *p)
 		   app_name_has(p->deviceName, "(NVK ");
 }
 
+/* The pick's own order among the devices, higher first: the kind, and an
+ * NVK GPU before Turing one step below an integrated GPU, its boot clocks
+ * (device_passed_over()). The list keeps it (GpuEntry::pick_rank), so that
+ * a ranked tie is broken as this pick would break it. */
+static int device_pick_rank(const VkPhysicalDeviceProperties *p)
+{
+	int rank = device_type_rank(p->deviceType);
+	if (device_passed_over(p) &&
+		p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+		rank = device_type_rank(VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) - 1;
+	return rank;
+}
+
 static FnlResult pick_device(App *a)
 {
 	uint32_t n = 0;
@@ -830,6 +843,7 @@ static FnlResult pick_device(App *a)
 			 * that present (app_rank_sort()). */
 			e->direct = !VK(a)->bridge->direct ||
 						VK(a)->bridge->direct(a, devs[i]);
+			e->pick_rank = device_pick_rank(&props);
 		}
 		if (!a->gpu_cross)
 			app_gpu_inventory(a, seen - 1, props.deviceName,
@@ -837,16 +851,14 @@ static FnlResult pick_device(App *a)
 		if (q < 0)
 			continue;
 
-		int rank = device_type_rank(props.deviceType);
+		const int rank = device_pick_rank(&props);
 		if (device_passed_over(&props) &&
-			props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-			rank = device_type_rank(VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) - 1;
+			props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
 			fnl_log(FNL_LOG_INFO,
 					"%s is ranked below an integrated one: "
 					"NVK on a GPU before Turing runs at its boot clocks; "
 					"FNL_GPU names it to choose it anyway",
 					props.deviceName);
-		}
 		if (rank > best_rank) {
 			best = devs[i];
 			best_q = q;
@@ -969,8 +981,9 @@ static int vk_list_gpus(App *a, GpuEntry *out, int max)
 			vkGetPhysicalDeviceProperties(devs[i], &props);
 			memset(&out[n], 0, sizeof out[n]);
 			snprintf(out[n].name, sizeof out[n].name, "%s", props.deviceName);
-			out[n].kind = device_kind(props.deviceType);
-			out[n].renderer = FNL_RENDERER_VULKAN;
+			out[n].kind      = device_kind(props.deviceType);
+			out[n].pick_rank = device_pick_rank(&props);
+			out[n].renderer  = FNL_RENDERER_VULKAN;
 			/* A window-server device presents directly, as
 			 * pick_device() finds. KMS's answer reads the renderer's
 			 * own state (VkBridge::direct), which here is another

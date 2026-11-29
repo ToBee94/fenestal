@@ -144,6 +144,9 @@ int app_gpu_driver_entries(App *a, GpuEntry *list, int n, int max)
 		memset(e, 0, sizeof *e);
 		snprintf(e->name, sizeof e->name, "%s, on %s", gpu, g->other);
 		e->kind = own >= 0 ? list[own].kind : FNL_GPU_KIND_DISCRETE;
+		/* The GPU's own rank, that a tie between this row and the GPU's
+		 * keeps their order (rank_after()). */
+		e->pick_rank = own >= 0 ? list[own].pick_rank : 0;
 		e->renderer = r;
 		e->driver_move = 1;
 		snprintf(e->driver, sizeof e->driver, "%s", g->other);

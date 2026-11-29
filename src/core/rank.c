@@ -724,7 +724,15 @@ static bool rank_after(const GpuEntry *before, const GpuEntry *e)
 {
 	if (before->direct != e->direct)
 		return !before->direct;
-	return before->fps < e->fps;
+	if (before->fps != e->fps)
+		return before->fps < e->fps;
+	/* A tie -- both at the display's rate, or both unmeasured on it -- is
+	 * broken by the renderer's own order among the GPUs it listed, never
+	 * by the order they were enumerated in, which is the ICD manifests'
+	 * and nothing the machine chose. Only within one renderer: two of
+	 * them keep no one scale. */
+	return before->renderer == e->renderer &&
+		   before->pick_rank < e->pick_rank;
 }
 
 void app_rank_sort(const App *a, GpuEntry *list, int n)
@@ -742,7 +750,9 @@ void app_rank_sort(const App *a, GpuEntry *list, int n)
 	if (a->rank_n == 0)
 		return;
 	/* Insertion, stable: the unmeasured keep the list's own order after
-	 * the measured, and so does a tie: where the ranking moves the window
+	 * the measured, and a tie between two of one renderer's GPUs goes to
+	 * its pick's order among them (rank_after()), not to the
+	 * enumeration's: where the ranking moves the window
 	 * (app_rank_tick()). */
 	for (int i = 1; i < n; i++) {
 		const GpuEntry e = list[i];

@@ -6428,8 +6428,12 @@ copy is a cost of the *path* rather than of a frame: on schenker's HDMI monitor,
 the HD 630 that drives it at 60.0 fps with present 0.22 ms and 6.5 % of a core,
 the GTX 1050 Ti that cannot at 58.4 to 60.1 with present 6.9 to 12.8 ms and 17 %
 of a core, and a frame of 33 ms now and then as a copy overruns a vblank. So the
-sort takes the two keys in that order -- direct first, then the measured rate --
-and a KMS window opens on the GPU that owns its output without being told. A GPU
+sort takes those two keys in that order -- direct first, then the measured rate
+-- and breaks a tie between two entries of one renderer by the order that
+renderer's pick takes its GPUs in (Vulkan's kind, an NVK GPU before Turing one
+step below an integrated one), never by the order they were enumerated in,
+which is the ICD manifests' and nothing the machine chose: a KMS window opens
+on the GPU that owns its output without being told. A GPU
 named (`FNL_GPU`, `--gpu`) is not the ranking's to refuse: the calibration
 measures that one alone, and the copy path stays reachable by naming it.
 
