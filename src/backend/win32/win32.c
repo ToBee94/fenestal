@@ -319,6 +319,79 @@ static void release_lost_keys(App *a)
 	}
 }
 
+/* ---- what the keys print ---------------------------------------------------
+ *
+ * For fnl_key_label(): each key's code under the thread's layout, as
+ * seed_map() works it out, and what ToUnicodeEx makes of that code. Not
+ * MapVirtualKey's MAPVK_VK_TO_CHAR, which answers A to Z for those codes
+ * whatever the layout types there, Cyrillic included. */
+
+/* ToUnicodeEx's wFlags bit 2: the thread's keyboard state is left alone, so
+ * that asking for a dead key's accent does not hold it for the next letter
+ * typed. From Windows 10 1607. */
+#define TO_UNICODE_NO_STATE 0x4u
+
+/* The keypad's codes with Num Lock on, from SC_KP_FIRST: MapVirtualKey gives
+ * the navigation keys for the same scancodes. 0 leaves its answer. */
+static const uint8_t KP_VK[] = {
+	VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, 0, VK_NUMPAD4, VK_NUMPAD5,
+	VK_NUMPAD6, 0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD0,
+	VK_DECIMAL,
+};
+_Static_assert(sizeof KP_VK == SC_KP_LAST - SC_KP_FIRST + 1,
+			   "KP_VK has a code for each keypad scancode");
+
+/* The one character a code types, alone or with Shift; 0 for none, and for a
+ * key that types several (Arabic's lam-alef). A dead key answers -1 and its
+ * accent. Num Lock is on for Wine, which asks its state of the keypad's
+ * digits. */
+static uint32_t vk_types(UINT vk, UINT sc, bool shift, HKL hkl)
+{
+	BYTE state[256]   = { 0 };
+	WCHAR u[8]        = { 0 };
+	state[VK_SHIFT]   = shift ? 0x80 : 0;
+	state[VK_NUMLOCK] = 1;
+	const int n = ToUnicodeEx(vk, sc, state, u, (int)(sizeof u / sizeof u[0]),
+							  TO_UNICODE_NO_STATE, hkl);
+	if (n == 2 && u[0] >= 0xd800 && u[0] <= 0xdbff && u[1] >= 0xdc00 &&
+		u[1] <= 0xdfff)
+		return 0x10000u + (((uint32_t)u[0] - 0xd800u) << 10) +
+			   ((uint32_t)u[1] - 0xdc00u);
+	return n == 1 || n < 0 ? u[0] : 0;
+}
+
+static uint32_t vk_label(UINT vk, UINT sc, HKL hkl)
+{
+	const uint32_t c  = vk_types(vk, sc, false, hkl);
+	const uint32_t up = vk_types(vk, sc, true, hkl);
+	/* One character in place of a string: CharUpperW's own form. */
+	const uint32_t capital =
+		c && c <= 0xffff
+			? (uint32_t)(UINT_PTR)CharUpperW((LPWSTR)(UINT_PTR)c) : c;
+	return key_label_case(c, up, capital);
+}
+
+/* The layout is the thread's, so the host's windows share it; asked at the
+ * open and at each WM_INPUTLANGCHANGE. Of the extended half the keypad's
+ * slash is the one key that prints. */
+static void key_labels_update(Host *h)
+{
+	const HKL hkl            = GetKeyboardLayout(0);
+	uint32_t ucs[KEY_LABELS] = { 0 };
+	for (UINT sc = 0; sc < sizeof SC_PLAIN; sc++) {
+		if (!SC_PLAIN[sc])
+			continue;
+		UINT vk = sc >= SC_KP_FIRST && sc <= SC_KP_LAST
+				? KP_VK[sc - SC_KP_FIRST] : 0;
+		if (!vk)
+			vk = MapVirtualKeyExW(sc, MAPVK_VSC_TO_VK_EX, hkl);
+		if (vk)
+			ucs[SC_PLAIN[sc]] = vk_label(vk, sc, hkl);
+	}
+	ucs[FNL_KEY_KP_DIVIDE] = vk_label(VK_DIVIDE, 0x35, hkl);
+	host_key_labels(h, ucs);
+}
+
 /* ---- publishing to the render thread ------------------------------------- */
 
 /* The monitor's work area, where the system's answer can be one.
@@ -3121,6 +3194,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 	case WM_CHAR: on_char(a, wp); return 0;
 
+	/* The thread has the new layout by now. DefWindowProc's as well. */
+	case WM_INPUTLANGCHANGE: key_labels_update(a->host); break;
+
 	/* Alt and a letter is a menu's mnemonic, and with no menu to take it
 	 * DefWindowProc beeps. Alt+Space still opens the system menu.
 	 *
@@ -3384,6 +3460,7 @@ static FnlResult win32_open(App *a)
 	fnl_mutex_init(&p->ack_lock);
 	/* The module is the host's; a window borrows it. */
 	p->instance = hs->instance;
+	key_labels_update(a->host);
 
 	/* Before the window, whose creation is already a size. Without one a
 	 * size is simply not waited for. */

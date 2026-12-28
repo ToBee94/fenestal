@@ -320,6 +320,21 @@ uint32_t keymap_type(const Keymap *km, KeyCompose *kc, unsigned code,
 	return made ? made : c;
 }
 
+uint32_t keymap_label(const Keymap *km, unsigned code, unsigned group)
+{
+	/* Num Lock is on, which the keypad alone reads: its keys are engraved
+	 * with the digit first. */
+	KeyMods mods = { .num = true, .group = group };
+	uint32_t sym;
+	const uint32_t c = keymap_lookup(km, code, &mods, &sym);
+	if (keysym_is_dead(sym))
+		return dead_spacing(sym, DEAD_TWICE);
+
+	mods.shift = true;
+	const uint32_t up = keymap_lookup(km, code, &mods, &sym);
+	return key_label_case(c, up, ucs_upper(c));
+}
+
 void keymap_composing(const KeyCompose *kc, char out[8])
 {
 	uint32_t c = kc->dead ? dead_spacing(kc->dead, DEAD_TWICE) : 0;

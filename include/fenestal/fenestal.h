@@ -2093,6 +2093,32 @@ FNL_API int fnl_text_width(const char *utf8, FnlTextSize sz); /* [any] */
  * unrecognised name parses to, so the two round-trip. Static storage, [any]. */
 FNL_API const char *fnl_key_name(FnlKey key);       /* [any] */
 FNL_API FnlKey fnl_key_from_name(const char *name); /* [any] */
+
+/* What is printed on a key under the keyboard layout in force, for a prompt
+ * or a list of bindings: FnlKey and fnl_key_name() name a place by its US
+ * key, and FNL_KEY_Y is "Z" on a German keyboard, FNL_KEY_Q "A" on a French
+ * one. UTF-8 and terminated, into `dst` of `cap` bytes; 8 hold any label.
+ *
+ * The label is the one character the key types with nothing held, and its
+ * capital where Shift makes that of it, as a key is engraved: "Q", but "1",
+ * and on a French digit row "&". It is the active layout's where several are
+ * set up. A dead key is the accent by itself ("^"), and a keypad key what
+ * it types with Num Lock on, so "4" is FNL_KEY_4 and FNL_KEY_KP_4 both.
+ *
+ * False, and `dst` empty, for a key that prints nothing -- Escape, F1, the
+ * arrows, Shift, and Space, Enter and Tab, whose characters cannot be seen --
+ * for FNL_KEY_UNKNOWN, for a `cap` too small, and for every key while the
+ * layout is not known: a caller shows fnl_key_name()'s answer then.
+ *
+ * A change of layout has no event. It asks for a frame of every window, as
+ * fnl_invalidate() does, so a label asked for in on_overlay is never stale;
+ * the call reads one word and may be made for every label in every frame.
+ * On Wayland the compositor says which of several layouts is active only to
+ * the window with the keyboard, and on Windows the layout is the window's
+ * own: without the focus the answer is the last one known. Since 1.3. */
+FNL_API bool fnl_key_label(const FnlApp *app, FnlKey key, char *dst,
+						   size_t cap); /* [any] */
+
 FNL_API int fnl_text_line(FnlTextSize sz);    /* baseline to baseline [any] */
 FNL_API int fnl_text_height(FnlTextSize sz);  /* cap height           [any] */
 FNL_API int fnl_text_advance(FnlTextSize sz); /* one cell; mono only  [any] */

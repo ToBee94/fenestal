@@ -886,7 +886,7 @@ that list is the baseline: a finding not on it is new.
   `xkb_ask()` selects `NewKeyboardNotify` and `MapNotify` instead, and
   `MapNotify` is selected by `affectMap`/`map`, not by `selectAll`. Lose
   either and the layout read at startup is the layout for the window's life.
-  The events only set `keymap_stale`; the next key that types reloads.
+  The events only set `keymap_stale`; the end of the turn reloads.
 - **Strings too long for an event are fetched, not carried.** The composition
   and the clipboard arrive as `FNL_EVENT_COMPOSE` / `FNL_EVENT_CLIPBOARD` with a
   length, and `fnl_compose_text()` / `fnl_clipboard_text()` copy them out under

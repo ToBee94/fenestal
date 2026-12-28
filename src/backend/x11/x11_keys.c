@@ -239,10 +239,11 @@ void x11_keymap_take(struct BackendState *p, X11KeymapAsk ask)
 	const xcb_setup_t *setup = xcb_get_setup(p->conn);
 	const int lo = setup->min_keycode, hi = setup->max_keycode;
 
-	/* Asked for again only by the next key that types: a layout change
-	 * arrives as a burst of events, and each load is a round trip on the
-	 * thread that pumps input. */
+	/* Asked for again once a turn (x11_key_labels_flush()) and not by each
+	 * event: a layout change arrives as a burst of them, and each load is a
+	 * round trip on the thread that pumps input. */
 	p->keymap_stale = false;
+	p->labels_owed  = true;
 	if (!ask.sent)
 		return;
 
@@ -294,6 +295,35 @@ void x11_keymap_take(struct BackendState *p, X11KeymapAsk ask)
 				}
 		}
 	free(m);
+}
+
+/* What the keys print, for fnl_key_label(), read again where the layout or
+ * the group is another. At the end of a turn, once for its burst; and at the
+ * open, with the names and the group answered. */
+void x11_key_labels_flush(App *a)
+{
+	struct BackendState *p = a->backend_state;
+	if (p->keymap_stale)
+		x11_keymap_take(p, x11_keymap_ask(p));
+	if (!p->labels_owed)
+		return;
+	p->labels_owed = false;
+	key_names_fresh(p);
+
+	/* A key the server named comes before one that only sits where evdev
+	 * would have it (key_from_keycode()): under another ruleset both can
+	 * claim a key. */
+	uint32_t ucs[KEY_LABELS] = { 0 };
+	bool named[KEY_LABELS]   = { false };
+	for (unsigned kc = 0; kc < KEYMAP_CODES; kc++) {
+		const FnlKey k = key_from_keycode(p, (xcb_keycode_t)kc);
+		const bool own = p->key_names && p->key_of[kc];
+		if (k == FNL_KEY_UNKNOWN || (named[k] && !own))
+			continue;
+		ucs[k]   = keymap_label(&p->keymap, kc, p->group);
+		named[k] = own;
+	}
+	host_key_labels(a->host, ucs);
 }
 
 static KeyMods key_mods(const struct BackendState *p, uint16_t state)

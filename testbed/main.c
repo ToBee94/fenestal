@@ -132,6 +132,34 @@ static void program_icon_set(FnlApp *app)
 		free((void *)set[i].rgba);
 }
 
+/* --key-labels: what each key prints, as fnl_key_label() has it. */
+static bool key_labels;
+/* From on_overlay, which a change of layout draws again: one line on stderr,
+ * by the keys' names, when it is not the last one written. The first window's
+ * alone, so its render thread is the only one here. */
+static void key_labels_note(FnlApp *app)
+{
+	static char last[2048];
+	char line[sizeof last] = "";
+	size_t len             = 0;
+	for (int k = FNL_KEY_UNKNOWN + 1; k <= FNL_KEY_MUTE; k++) {
+		char label[8];
+		if (!fnl_key_label(app, (FnlKey)k, label, sizeof label))
+			continue;
+		const int n = snprintf(line + len, sizeof line - len, " %s=%s",
+							   fnl_key_name((FnlKey)k), label);
+		if (n < 0 || (size_t)n >= sizeof line - len)
+			break;
+		len += (size_t)n;
+	}
+	static bool said;
+	if (said && !strcmp(line, last))
+		return;
+	said = true;
+	memcpy(last, line, sizeof last);
+	fprintf(stderr, "key labels:%s\n", len ? line : " none");
+}
+
 /* --transition=MS, in milliseconds; -1 leaves the library's own. */
 static int trans_ms = -1;
 /* --freeze: the scene drawn at a fixed clock while the library's own clock
@@ -625,6 +653,9 @@ static void usage(FILE *f, const char *prog)
 		"                     drawn for the window's scale; stderr says\n"
 		"                     whether the backend shows it: \"cursor image:\n"
 		"                     shown\" or \"... the shape\".\n"
+		"  --key-labels       what each key prints under the keyboard layout,\n"
+		"                     by the key's name, as a line on stderr: at the\n"
+		"                     first frame and at every change of layout.\n"
 		"  --text-input       switch text entry on at startup. With\n"
 		"                     --echo-events each character a key types is a\n"
 		"                     line of its own, under the layout in force, and\n"
@@ -742,7 +773,7 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 		 * reader of pads, a finger that is no pointer. */
 		"--app-id=",       "--app-name=",       "--bare-titlebar",
 		"--cursor-image",  "--echo-events",     "--pads",
-		"--no-touch-pointer",
+		"--no-touch-pointer", "--key-labels",
 	};
 
 	for (int i = 1; i < argc; i++) {
@@ -865,6 +896,10 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 				return false;
 			}
 			d->width_pt = (int)n;
+			continue;
+		}
+		if (!strcmp(arg, "--key-labels")) {
+			key_labels = true;
 			continue;
 		}
 		if (!strcmp(arg, "--text-input")) {
@@ -1307,6 +1342,8 @@ static void testbed_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 
 	testbed_overlay_draw(app, f);
 	testbed_titlebar_custom_draw(app, f);
+	if (key_labels)
+		key_labels_note(app);
 
 	/* --fps: hold the present rate by sleeping out the rest of the frame's
 	 * budget. The deadline advances by one interval each frame, and is

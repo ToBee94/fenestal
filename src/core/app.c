@@ -3036,6 +3036,50 @@ bool fnl_key_down(const FnlApp *app, FnlKey k)
 	return key_held_get(a, k);
 }
 
+/* A code point that can stand on its own as a label: not a control
+ * character, a space, or a combining mark with nothing under it. */
+static bool label_shows(uint32_t c)
+{
+	return c > 0x20 && !(c >= 0x7f && c <= 0xa0) &&
+		   !(c >= 0x300 && c <= 0x36f);
+}
+
+/* A key is a word of its own and the table is not written as one: a reader
+ * on another thread may see some keys of the old layout beside some of the
+ * new, for the frame that the change asks to be drawn again. */
+void host_key_labels(Host *h, const uint32_t ucs[KEY_LABELS])
+{
+	const bool none = FNL_FAULT("no-key-labels");
+	bool moved = false;
+	for (int k = FNL_KEY_UNKNOWN + 1; k < KEY_LABELS; k++) {
+		const uint32_t c = !none && label_shows(ucs[k]) ? ucs[k] : 0;
+		if (fnl_atomic_load_u32(&h->key_label[k]) == c)
+			continue;
+		fnl_atomic_store_u32(&h->key_label[k], c);
+		moved = true;
+	}
+	for (App *w = moved ? h->windows : NULL; w; w = w->next)
+		fnl_invalidate(w);
+}
+
+bool fnl_key_label(const FnlApp *app, FnlKey key, char *dst, size_t cap)
+{
+	const App *a = (const App *)app;
+	if (!dst || !cap)
+		return false;
+	dst[0] = '\0';
+	if (!a || !key_tracked(key))
+		return false;
+	char u[4];
+	const uint32_t c = fnl_atomic_load_u32(&a->host->key_label[key]);
+	const size_t n   = c ? (size_t)utf8_encode(c, u) : 0;
+	if (!n || n >= cap)
+		return false;
+	memcpy(dst, u, n);
+	dst[n] = '\0';
+	return true;
+}
+
 uint32_t fnl_version(void)
 {
 	return FNL_VERSION;

@@ -2180,6 +2180,8 @@ static void on_key(App *a, KmsInput *d, unsigned code, int value)
 	if (pressed) {
 		const KeyMods mods = kb_mods(p);
 		const bool grouped = group_switch(p, code, &mods);
+		if (grouped)
+			evdev_key_labels(a->host, &hs->keymap, hs->group);
 		/* By the keysym the press selects: under ctrl:nocaps the Caps Lock
 		 * key is Control and toggles nothing, and Caps Lock is Shift's
 		 * level of Escape under caps:escape_shifted_capslock. */
@@ -8955,6 +8957,7 @@ static FnlResult kms_host_open(App *a)
 	uevent_open(hs);
 
 	keymap_load(hs);
+	evdev_key_labels(a->host, &hs->keymap, hs->group);
 	return FNL_OK;
 }
 

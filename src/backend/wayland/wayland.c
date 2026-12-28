@@ -543,6 +543,7 @@ static void kb_keymap(void *d, struct wl_keyboard *kb, uint32_t fmt, int fd,
 	if (!parsed)
 		memset(&hs->keymap, 0, sizeof hs->keymap);
 	close(fd);
+	evdev_key_labels(d, &hs->keymap, hs->kb_group);
 }
 
 /* The core protocol's eight modifier bits, which an XKB keymap lists first and
@@ -774,8 +775,11 @@ static void kb_modifiers(void *d, struct wl_keyboard *kb, uint32_t serial,
 	struct BackendHostState *hs = hs_of(d);
 	if (!hs)
 		return;
-	hs->kb_mods  = dep | lat | lck;
+	hs->kb_mods = dep | lat | lck;
+	if (hs->kb_group == grp)
+		return;
 	hs->kb_group = grp;
+	evdev_key_labels(d, &hs->keymap, grp);
 }
 static void kb_repeat(void *d, struct wl_keyboard *kb, int32_t rate,
 					  int32_t delay)

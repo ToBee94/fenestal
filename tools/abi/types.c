@@ -318,6 +318,8 @@ FUNC(fnl_font_licence, const char *, (void));
 FUNC(fnl_text_width, int, (const char *utf8, FnlTextSize sz));
 FUNC(fnl_key_name, const char *, (FnlKey key));
 FUNC(fnl_key_from_name, FnlKey, (const char *name));
+FUNC(fnl_key_label, bool,
+	 (const FnlApp *app, FnlKey key, char *dst, size_t cap));
 FUNC(fnl_text_line, int, (FnlTextSize sz));
 FUNC(fnl_text_height, int, (FnlTextSize sz));
 FUNC(fnl_text_advance, int, (FnlTextSize sz));
