@@ -179,6 +179,22 @@ bool fault_selftest(const char *name);
 #define FNL_SELFTEST(name) fault_selftest(name)
 #endif
 
+/* A variable of the environment that is there for whoever develops a program
+ * and not for whoever runs it. A build without the development tools
+ * (-DFNL_DEV_TOOLS=OFF, DESIGN *Building*) reads none of them, and the
+ * constant folds their names out of an optimised tree. A variable a program's
+ * user may need, or the testbed sets for one of its flags, is read with
+ * getenv(). */
+static inline const char *dev_env(const char *name)
+{
+#if defined(FNL_NO_DEV_TOOLS)
+	(void)name;
+	return NULL;
+#else
+	return getenv(name);
+#endif
+}
+
 /* Propagate a failure out of the current function. Early return rather than a
  * goto: almost every failure is answered by the caller tearing the whole
  * device down (see destroy_device_objects), so there is nothing half-built to
@@ -3973,7 +3989,8 @@ bool binding_acts(const App *a, FnlAction action, FnlKey k, bool *back);
 /* ---- mcp.c and json.c ---------------------------------------------------
  * The MCP port: a Model Context Protocol server on a local socket, for an
  * agent that drives the window from inside -- see src/core/mcp.c and DESIGN
- * *Driven from inside*. */
+ * *Driven from inside*. A build without the development tools has
+ * mcp_none.c in mcp.c's place, so what is declared here is defined twice. */
 
 /* Opened as each window is built where `asked` (Host::mcp_socket), or
  * where that is NULL and FNL_MCP, asks for it: the program's word wins,

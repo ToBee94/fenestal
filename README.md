@@ -248,6 +248,10 @@ the FUSE module is loaded and user mounts are allowed (`kldload fusefs`,
 `sysctl vfs.usermount=1`, as root), and extracts itself where not.
 `DESIGN.md` *FreeBSD AppBundles*.
 
+`-DFNL_DEV_TOOLS=OFF` leaves the MCP port and the variables that are for
+developing a program (*Environment variables*) out of the library, for a
+program that is handed to its users. The API is the same.
+
 Optimised builds are `-O3` and hardened (`-DFNL_HARDEN=OFF` to leave that
 out). The library, and the programs and demos built beside it, target the
 oldest processor the project runs on:
@@ -399,7 +403,10 @@ What a caller has to know beyond the API reference:
 
 ## Environment variables
 
-The library reads these in every program's environment.
+The library reads these in every program's environment. Built with
+`-DFNL_DEV_TOOLS=OFF` it reads neither `FNL_MCP` and `FNL_MCP_WARP` nor
+`FNL_ECHO_EVENTS`, `FNL_FREEZE_TIME`, `FNL_FRAME_TIME`, `FNL_HIDE_DECOR`,
+`FNL_COST_PARTS` and `FNL_VK_VALIDATION`.
 
 | Variable | Effect |
 |---|---|

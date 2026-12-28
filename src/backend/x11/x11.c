@@ -4245,7 +4245,7 @@ static FnlResult x11_window_open(App *a)
 	fnl_atomic_store_u32(&p->hidden, FNL_HIDDEN_UNKNOWN);
 	p->cursor_applied    = X11_CURSOR_UNKNOWN;
 	p->published_monitor = -1;
-	const char *plog     = getenv("FNL_X11_PRESENT_LOG");
+	const char *plog     = dev_env("FNL_X11_PRESENT_LOG");
 	p->present_log       = plog && strcmp(plog, "1") == 0;
 	fnl_mutex_init(&p->sync_lock);
 	fnl_mutex_init(&p->present_lock);

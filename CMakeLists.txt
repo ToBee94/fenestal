@@ -393,6 +393,11 @@ ARM, none on x86-64)")
 # -DFNL_VERIFY_FONT=OFF skips the check on the bake; see verifyfont below.
 option(FNL_VERIFY_FONT "Check the baked font atlases against FreeType" ON)
 
+# -DFNL_DEV_TOOLS=OFF leaves out what a finished program has no use for: the
+# MCP port (src/core/mcp_none.c stands in for mcp.c) and the environment
+# variables read with dev_env() (core/app.h). The API is the same.
+option(FNL_DEV_TOOLS "The MCP port and the development variables" ON)
+
 # Link-time optimisation, where supported. The check is an LTO try-compile and
 # build.sh configures on every invocation, so the answer is cached -- keyed on
 # the compiler, so CC=clang or a new gcc asks again. A change to CMAKE_C_FLAGS
@@ -1954,6 +1959,11 @@ if(vulkan IN_LIST FNL_RENDERERS)
                                      ${_fnl_vk_bridges})
 endif()
 
+if(FNL_DEV_TOOLS)
+    set(_fnl_mcp src/core/mcp.c)
+else()
+    set(_fnl_mcp src/core/mcp_none.c)
+endif()
 set(FNL_CORE_SOURCES
     src/core/app.c src/core/error.c src/core/frame.c
     src/core/decor.c src/core/text_measure.c src/core/text_atlas.c
@@ -1964,7 +1974,7 @@ set(FNL_CORE_SOURCES
     src/core/events.c src/core/controls.c src/core/echo.c
     src/core/fault.c src/core/drivers.c src/core/rank.c
     src/core/parts.c src/core/metrics.c src/core/json.c src/core/binding.c
-    src/core/mcp.c src/core/pixels.c src/core/prepare.c src/core/watch.c
+    ${_fnl_mcp} src/core/pixels.c src/core/prepare.c src/core/watch.c
     src/core/readback.c)
 
 # The audio streams (fenestal.h *audio*): the system's own service, its
@@ -2029,6 +2039,9 @@ if(WIN32)
     target_compile_definitions(fenestal_objects PRIVATE FNL_STATIC)
 else()
     target_compile_definitions(fenestal_objects PRIVATE FNL_BUILD)
+endif()
+if(NOT FNL_DEV_TOOLS)
+    target_compile_definitions(fenestal_objects PRIVATE FNL_NO_DEV_TOOLS)
 endif()
 set_target_properties(fenestal_objects PROPERTIES C_VISIBILITY_PRESET hidden
                       OBJC_VISIBILITY_PRESET hidden)

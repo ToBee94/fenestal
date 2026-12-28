@@ -3950,7 +3950,7 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 	 * on, for a render that does not follow the wall (the MCP `record`
 	 * then steps it). */
 	fnl_atomic_store_u64(&a->frame_pin, FRAME_PIN_LIVE);
-	const char *pinned = getenv("FNL_FRAME_TIME");
+	const char *pinned = dev_env("FNL_FRAME_TIME");
 	if (pinned && *pinned) {
 		double at;
 		if (json_num(pinned, &at) && at == at)
@@ -3959,7 +3959,7 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 			fnl_log(FNL_LOG_WARN, "FNL_FRAME_TIME=%s: not seconds; the "
 								  "frame clock runs", pinned);
 	}
-	const char *freeze = getenv("FNL_FREEZE_TIME");
+	const char *freeze = dev_env("FNL_FREEZE_TIME");
 	double held;
 	if (freeze && *freeze) {
 		/* Stored as fnl_set_scene_time_frozen() stores it, without the
@@ -3973,7 +3973,7 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 								  "scene's clock runs", freeze);
 		}
 	}
-	const char *hide_deco = getenv("FNL_HIDE_DECOR");
+	const char *hide_deco = dev_env("FNL_HIDE_DECOR");
 	a->hide_deco = hide_deco && *hide_deco && hide_deco[0] != '0';
 	fnl_atomic_store_u32(&a->veil_out_ms, VEIL_MS);
 	fnl_atomic_store_u32(&a->veil_in_ms, VEIL_MS);

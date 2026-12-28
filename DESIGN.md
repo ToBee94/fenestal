@@ -193,6 +193,26 @@ yet. `-DFNL_VERIFY_FONT=OFF` skips the in-build bake check, which is otherwise
 run on every build that re-bakes; a bake it did not check is lent to no other
 tree (`build.sh`'s `font_ready()`).
 
+**`-DFNL_DEV_TOOLS=OFF` leaves the development tools out**, for a program
+handed to its users. The MCP port is a remote control of the window which
+anything that sets the program's environment can open, and the development
+variables hold its clocks, take its titlebar away or print what its user
+types. `mcp_none.c` is compiled in place of `mcp.c`: no window has a port,
+whatever `FnlInitDesc::mcp_socket` or `FNL_MCP` asks for, and
+`fnl_mcp_add_tool()` and `fnl_mcp_socket()` answer as for a window without
+one, so a program needs no `#ifdef` and the exported symbols are the same.
+The variables read with `dev_env()` (`core/app.h`) -- `FNL_ECHO_EVENTS`,
+`FNL_COST_PARTS`, `FNL_FREEZE_TIME`, `FNL_FRAME_TIME`, `FNL_HIDE_DECOR`,
+`FNL_VK_VALIDATION` and `FNL_X11_PRESENT_LOG` -- are never looked up, and
+their names fold out of an optimised tree. The calls beside them stay:
+`FnlInitDesc::echo_events` and `fnl_set_scene_time_frozen()` are the
+program's own word. The other variables stay too: they choose a backend, a
+GPU or an output, or get a user past a desktop's fault, and the testbed sets
+some for its own flags (`FNL_SCALE120`, `FNL_LATE_LATCH_MS`). `FNL_FAULT` and
+`FNL_SELFTEST` need no option, being Debug trees' alone. `fenestal-mcp` is
+built either way, since it drives other programs. The harness needs the
+option on, its default.
+
 **The library and its programs are compiled for the oldest processor the
 project runs on** (`FNL_ARCH` empty, its default) -- the testbed,
 `fenestal-dev`, `fenestal-mcp` and each demo built in the tree take the
@@ -2714,6 +2734,7 @@ src/core/      every platform's. Names no window server and no graphics API,
                  the pump's wait, and the calls posted to the main thread
   mcp.c          the MCP port (*Driven from inside*), and json.c, the reader
                  of its requests
+  mcp_none.c     in mcp.c's place where FNL_DEV_TOOLS is off (*Building*)
   mcp_path.h     the port's private directory, shared with the bridge
   dynlib.h       a runtime opened at run time rather than linked
   pixels.c       the pixel scene: a picture handed over from any thread,
