@@ -430,6 +430,8 @@ static void null_app(void)
 	fnl_set_text_rect_pt(NULL, 0, 0, 1, 1);
 	(void)fnl_clipboard_set(NULL, "x");
 	fnl_clipboard_request(NULL);
+	fnl_screenshot_request(NULL);
+	(void)fnl_screenshot_take(NULL, NULL, 0, &a, &b);
 	(void)fnl_clipboard_text(NULL, buf, sizeof buf);
 	(void)fnl_claim(NULL, 0, 0, 1, 1);
 	(void)fnl_renderer_via(NULL);

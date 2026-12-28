@@ -225,6 +225,9 @@ offset FnlPadEvent.pad 0
 offset FnlPadEvent.control 4
 offset FnlPadEvent.value 8
 offset FnlPadEvent.flags 12
+sizeof FnlScreenshotEvent 8
+offset FnlScreenshotEvent.w_px 0
+offset FnlScreenshotEvent.h_px 4
 sizeof FnlPadState 176
 offset FnlPadState.size 0
 offset FnlPadState.connected 8
@@ -301,6 +304,8 @@ offset FnlEvent.pad.pad 16
 offset FnlEvent.pad.control 20
 offset FnlEvent.pad.value 24
 offset FnlEvent.pad.flags 28
+offset FnlEvent.screenshot.w_px 16
+offset FnlEvent.screenshot.h_px 20
 sizeof FnlMetalGpu 16
 offset FnlMetalGpu.device 0
 offset FnlMetalGpu.queue 8
@@ -542,6 +547,7 @@ enum FNL_EVENT_PEN 29
 enum FNL_EVENT_PAD_ADDED 30
 enum FNL_EVENT_PAD_REMOVED 31
 enum FNL_EVENT_PAD_BUTTON 32
+enum FNL_EVENT_SCREENSHOT 33
 enum FNL_PEN_IN_RANGE 1
 enum FNL_PEN_TIP 2
 enum FNL_PEN_BARREL_1 4

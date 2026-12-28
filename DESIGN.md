@@ -2713,6 +2713,8 @@ src/core/      every platform's. Names no window server and no graphics API,
                  pixels.h, what the renderers read of it
   prepare.c      the scene's own preparation on a thread, and what is drawn
                  in its place meanwhile
+  readback.c     a screenshot: which frame is copied, when it is there, and
+                 its pixels made sRGB bytes for the thread that takes them
 
 src/audio/     the audio streams, no window's: audio.c (the descriptor,
                the choice, the null stream and the watch over a service
@@ -16727,6 +16729,7 @@ image as well.
 | no present stamps from the driver (Vulkan) | `FNL_FAULT=no-present-timing`, a Debug tree on KMS's display path or the Mac's MoltenVK | neither `VK_EXT_present_timing` nor `VK_GOOGLE_display_timing` enabled: the frames drawn as before and none stamped as shown, so no latch-to-screen figure there |
 | no present fences from the driver (Vulkan) | `FNL_FAULT=no-present-fence`, a Debug tree on X11 with Mesa's SHM present | neither VK_EXT nor VK_KHR_swapchain_maintenance1 enabled, and a retired swapchain waited out by the countdown and the queue's drain alone: `ShmAttach` and `DRI3 FenceFromFD` errors from Xorg at a rapid resize, the path the fences remove |
 | a failed present's fence that does not signal (Vulkan) | `FNL_FAULT=vk-present-fence-unsignalled`, a Debug tree on X11 whose driver refuses a present at a fullscreen switch (NVIDIA 580; F11 in the testbed) | `Vulkan: a failed present's fence did not signal; it is let go and another made`, once a refused present; the frames go on, no `VUID-vkDestroyFence-fence-01120`, and at exit the layer names the fences let go as never destroyed. Not yet run |
+| no screenshot | `FNL_FAULT=no-screenshot`, a Debug tree, the testbed's `--screenshot=FILE` | `screenshot: no frame can be read back here`, then the testbed's `screenshot: none`: an `FNL_EVENT_SCREENSHOT` of 0 by 0, and the window drawing on |
 | UNORM surface | `FNL_FAULT=unorm-surface` | the palette *not* linearised |
 | no `wp_viewporter` | `FNL_FAULT=no-viewporter` | integer `set_buffer_scale`; `--scale=1.25` rounds **up** to 2.00 |
 | no unaccelerated relative motion (Wayland) | `FNL_FAULT=wl-accelerated-relative`, a Debug tree on Wayland, the pointer captured | `relative motion: the compositor gives no unaccelerated delta; accelerated instead`, once; the reticle moved by the desktop's curve. Run 2026-11-03: `wayland-vulkan` on the `gc` tree, the line once and the round's 75 checks otherwise clean |
@@ -16855,6 +16858,103 @@ campaigns that came before the harnesses, and what they established:
   decodes a modifiers list by `json_strs()`, which `mods_parse()` is. The
   nesting is a count and not a recursion, so no depth of brackets reaches the
   stack.
+
+### A screenshot
+
+`fnl_screenshot_request()`, `FNL_EVENT_SCREENSHOT`, `fnl_screenshot_take()`
+(`core/readback.c`). The library read a frame back already, for the cover of a
+move between GPUs (`App::snap_owed`, *The veil, and what the screen shows
+across a move*) and for the MCP port's `capture`, which rides on it. What a
+program could be handed is not that readback as it stands: it waits for the
+frame's fence on the render thread, which a move can afford and a game's
+screenshot key cannot; it is declined under HDR, where the cover's pixels are
+eight bits; and it is the window with its titlebar and grab ring. The copy at
+the end of the frame's own submit is the same (`record_copy_out()` on
+Vulkan), and what is around it is new.
+
+**Nothing waits.** The frame asked for copies itself into a host buffer and is
+presented as any other. The turns after it ask whether the device is done --
+the slot's fence on Vulkan, the queue's fence value on Direct3D 12, the
+command buffer's status on Metal (`FnlRendererVtbl::still_poll`) -- and the
+one that finds it so posts the event. The bytes stay in the renderer's mapped
+buffer, and the thread that takes the picture converts them from there into
+its own memory, so the render thread touches no pixel. `App::still` holds the
+phase: `STILL_TAKEN` is a caller's thread reading the buffer, with
+`App::lock` let go, and a teardown waits for it. The buffer goes in the turn
+after the picture was taken.
+
+**The buffer is made at the top of a turn, ahead of its wait**
+(`still_prepare`), and a request that lands in the wait is the next turn's.
+Making it is most of what a screenshot costs the CPU -- 33 MB at 4K that the
+kernel clears first -- and it was made in `draw_frame()` before, past the late
+latch, where the milliseconds left belong to the recording: on a loaded
+machine at 60 Hz the frame that made it took 31 ms in the mean over 32
+screenshots, a refresh missed most times. From the top of the turn the wait
+absorbs it.
+
+Measured with `on_overlay`'s own clock, one frame's to the next, on a Radeon
+RX 9070 XT under a virtual KWin output, a window of 3800x2050 and a request
+every 40 frames (release, 2026-12-28; medians, longest in brackets):
+
+| | vsync off, 89 requests | 60 Hz, 32 requests |
+|---|---|---|
+| frames with no request near | 0.21 ms (2.5) | 16.69 ms (20.0) |
+| the frame that makes the buffer | 1.70 ms (18.0) | 16.70 ms (19.0) |
+| the frame copied | 0.15 ms (0.3) | 16.68 ms (17.6) |
+| the frame that waits for the slot the copy ran in | 1.59 ms (3.1) | 16.68 ms (18.0) |
+| the one after | 0.16 ms (0.4) | 16.70 ms (19.3) |
+| from the request to the event | 3.8 ms (20.4) | 50.0 ms (51.4) |
+| `fnl_screenshot_take()`, on the thread that calls it | 5.8 ms (7.0) | 5.3 ms (10.0) |
+
+So flat out a screenshot costs the CPU about 1.5 ms and the GPU about 1.4 ms,
+once, and at the display's rate no frame is late for it. A frame without one
+pays two atomic loads. The recording that holds the copy is that image's
+alone and is dropped after its submit (`img_cmd_gen`), so the other images'
+stay as they are.
+
+**One format**, straight 8-bit RGBA in sRGB with the alpha at 255, whatever
+the window presents. A program that saves a picture wants a file every viewer
+shows alike, and the format of a swapchain is the machine's choice. An SDR
+window's bytes are sRGB as they stand and only change places. An HDR frame is
+taken back to linear light -- ST 2084 and BT.2020's primaries on Vulkan,
+half floats over sRGB's on the other two -- SDR white made 1.0 by the scale
+`FnlOutputColor` names, and what is above it or outside sRGB's primaries
+clipped. A tone map would keep the highlights and move every other pixel,
+the overlay's text among them; the library does not pick one. Ten-bit PQ has
+steps of about one percent of the light at SDR white, so a channel that is
+nearly dark beside a bright one comes back up to 15 of 255 off (every fifth
+level of each channel through `shaders/encode.frag`'s arithmetic and back; 94
+of 100 colours are within one).
+The alpha is not handed over: it is the compositor's, what an opaque
+rectangle's colour put there (*Recording*), and a picture with holes in it is
+not what the screen showed over any one desktop.
+
+**The program's area and not the window's.** The titlebar is the library's, a
+grab ring is transparent, and a screenshot of a game has neither. What is
+drawn over the area -- the outline, the metrics panel, an open drop-down --
+is in the frame's image already and stays in the picture: a frame drawn
+without them would be a frame the user sees flicker. The pointer is a plane
+or the window server's, and in no frame. Under a veil no frame is taken: it
+would be a mixture with the last device's, so the request waits for the
+first frame after the lift.
+
+**Hidden, it waits** rather than failing: a covered window draws nothing, the
+backends do not all know that they are covered (Wayland does not say), and an
+answer that came on one of them and not on another would be the harder rule
+to write a program against. A device lost with a copy on its way asks the next
+device; one lost with a picture nobody has taken yet keeps it in memory of the
+library's own (`app_still_detach()`). The event is owed past an overflow of
+the queue, like the clipboard's.
+
+Checked on 2026-12-28 on that GPU, on an X server and a KWin of the check's
+own: the testbed's picture equal to the X server's own root window in every
+pixel but the metrics panel's figures, which had moved on; requests across
+`device-lost%37`, `device-lost%11`, `surface-lost%41`, `occluded*60` and
+`frame-submit%23,frame-record%31`, each answered once and with a picture.
+UNVERIFIED: Direct3D 12 and Metal, whose code has passed a compiler's check
+and has been neither linked nor run (Metal's against stand-ins for the
+framework), the KMS backend, and an HDR output, whose conversion alone was
+run.
 
 ### Driven from inside
 

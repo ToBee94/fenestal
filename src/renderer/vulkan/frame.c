@@ -1167,6 +1167,16 @@ static bool record_command_buffer(App *a, VkCommandBuffer cb, uint32_t img,
 	if (!VK(a)->present_copy && a->snap_owed &&
 		VK(a)->snap_buf[0] != VK_NULL_HANDLE)
 		record_readback(a, cb, img, VK(a)->snap_buf[0]);
+	/* A screenshot's, at the end for the snapshot's reason. */
+	if (app_still_owed(a)) {
+		const FnlRect *r  = &VK(a)->still_rect;
+		const VkRect2D rc = { { r->x, r->y },
+							  { (uint32_t)r->w, (uint32_t)r->h } };
+		const VkExtent2D ext = { (uint32_t)a->extent.w,
+								 (uint32_t)a->extent.h };
+		record_copy_out(a, cb, img, VK(a)->still_buf[0], VK_NULL_HANDLE,
+						false, ext.width, ext, false, &rc, 1);
+	}
 	rr = vkEndCommandBuffer(cb);
 	if (vk_lost(a, rr))
 		return false;
@@ -1350,6 +1360,77 @@ static bool ensure_snap_buf(App *a)
 		return false;
 	VK(a)->snap_bytes = need;
 	return true;
+}
+
+/* ---- a screenshot -------------------------------------------------------- */
+
+void vk_still_free(App *a)
+{
+	destroy_instance_buffers(a, 1, VK(a)->still_buf, &VK(a)->still_mem,
+							 VK(a)->still_map);
+	VK(a)->still_bytes = 0;
+}
+
+/* The buffer a frame asked for copies itself into, at this extent. No drain:
+ * a frame is asked for only once the copy before it is done (App::still). */
+static bool still_ensure(App *a)
+{
+	const VkDeviceSize need =
+		(VkDeviceSize)a->extent.w * 4u * (VkDeviceSize)a->extent.h;
+	if (need <= VK(a)->still_bytes)
+		return true;
+	vk_still_free(a);
+	if (create_instance_buffers(a, need, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+								VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 1,
+								VK(a)->still_buf, &VK(a)->still_mem,
+								VK(a)->still_map) < 0)
+		return false;
+	VK(a)->still_bytes = need;
+	return true;
+}
+
+void vk_still_prepare(App *a)
+{
+	if (VK(a)->snap_usage)
+		(void)still_ensure(a);
+}
+
+/* What of this frame is copied, and whether it can be. */
+static bool still_begin(App *a, const FnlDrawState *ds)
+{
+	const FnlRect r = app_still_rect(a, ds);
+	if (!VK(a)->snap_usage || r.w == 0 || r.h == 0 ||
+		FNL_FAULT("no-screenshot") || !still_ensure(a))
+		return false;
+	VK(a)->still_rect  = r;
+	VK(a)->still_pitch = (size_t)a->extent.w * 4u;
+	return true;
+}
+
+/* The seam's still_poll. The slot's fence is the copy's until the slot is
+ * drawn with again, and draw_frame() has waited for it by then and said so
+ * in done_serial. */
+void vk_still_poll(App *a)
+{
+	const uint64_t serial = VK(a)->still_serial;
+	const uint32_t slot   = VK(a)->still_slot;
+	if (VK(a)->done_serial < serial) {
+		if (VK(a)->slot_serial[slot] != serial)
+			return;
+		const VkResult fr =
+			vkGetFenceStatus(VK(a)->device, VK(a)->in_flight[slot]);
+		if (vk_lost(a, fr) || fr != VK_SUCCESS)
+			return;
+		VK(a)->done_serial = serial;
+	}
+	const FnlRect *r   = &VK(a)->still_rect;
+	const size_t pitch = VK(a)->still_pitch;
+	app_still_ready(a, (const unsigned char *)VK(a)->still_map[0] +
+						   (size_t)r->y * pitch + (size_t)r->x * 4u,
+					pitch,
+					VK(a)->hdr        ? PIXELS_RGB10
+					: surface_bgra(a) ? PIXELS_BGRA8
+									  : PIXELS_RGBA8);
 }
 
 /* A turn that drew nothing, its slot's image not written: the next turn is
@@ -2289,6 +2370,15 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	}
 	if (snap)
 		a->record_gen++;
+	/* A screenshot's frame is recorded with its copy in it, HDR or not:
+	 * whoever takes it converts it (readback.c). */
+	bool still = app_still_owed(a);
+	if (still && !still_begin(a, ds)) {
+		app_still_decline(a);
+		still = false;
+	}
+	if (still)
+		VK(a)->img_cmd_gen[img] = 0;
 	/* A copy path that gave the direct copy up reads every frame back, into
 	 * buffers its swapchain did not make (ensure_readback()). */
 	if (VK(a)->present_copy && !VK(a)->scan_direct &&
@@ -2296,8 +2386,13 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 		return frame_bail(a, frame, false);
 	double t_rec = t_ready;
 	app_frame_mark(a, FRAME_MARK_REC);
-	if (!frame_record(a, img, ds, t_ready, &t_rec) ||
-		FNL_FAULT("frame-record"))
+	const bool recorded = frame_record(a, img, ds, t_ready, &t_rec);
+	/* A recording with a screenshot's copy in it is good for this submit
+	 * alone, and for none where this frame is dropped: the image's next
+	 * frame is recorded without it. The other images' stand. */
+	if (still)
+		VK(a)->img_cmd_gen[img] = 0;
+	if (!recorded || FNL_FAULT("frame-record"))
 		return frame_bail(a, frame, false);
 	/* The copy path written by the device: its copy is a command buffer of
 	 * its own, after the image's, in the same submit. */
@@ -2357,6 +2452,11 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	VK(a)->xfer_lost_n[img] = VK(a)->xfer_pend_lost_n[img];
 	memcpy(VK(a)->xfer_lost[img], VK(a)->xfer_pend_lost[img],
 		   sizeof VK(a)->xfer_lost[img]);
+	if (still) {
+		VK(a)->still_serial = VK(a)->slot_serial[frame];
+		VK(a)->still_slot   = frame;
+		app_still_drawn(a, &VK(a)->still_rect);
+	}
 	VK(a)->ts_unread[img] = VK(a)->ts_pool != VK_NULL_HANDLE;
 	if (VK(a)->ts_unread[img])
 		VK(a)->ts_index[img] = app_gpu_timed(a);

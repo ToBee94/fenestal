@@ -33,6 +33,7 @@ static const char *const SITES[] = {
 	"no-present-fence",     /* create_device: no swapchain present fences */
 	"no-incremental-present", /* create_device: presents name no region */
 	"no-msaa",              /* every renderer: one sample is the best */
+	"no-screenshot",        /* every renderer: no buffer to read back */
 	"unorm-surface",        /* query_surface_info: a UNORM format chosen */
 	"no-viewporter",        /* wayland: wp_viewporter not bound */
 	"wl-accelerated-relative", /* relative_motion: the accelerated delta */

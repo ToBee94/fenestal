@@ -161,6 +161,11 @@ struct RendererState {
 	__strong id<MTLTexture>             cover_tex;
 	uint32_t                            cover_gen;
 	__strong id<MTLBuffer>              snap_buf;
+	/* A screenshot's buffer (App::still) and the command buffer that
+	 * copies into it. */
+	__strong id<MTLBuffer>              still_buf;
+	__strong id<MTLCommandBuffer>       still_cb;
+	FnlRect                             still_rect;
 	/* Neither tested nor written: everything the library draws over a
 	 * depth it does not use. */
 	__strong id<MTLDepthStencilState>   ds_off;

@@ -2226,6 +2226,8 @@ static void destroy_device_objects(App *a, bool save_cache)
 	destroy_instance_buffers(a, 1, VK(a)->snap_buf, &VK(a)->snap_mem,
 							 VK(a)->snap_map);
 	VK(a)->snap_bytes = 0;
+	app_still_detach(a);
+	vk_still_free(a);
 	/* The scanout buffers imported go with the device that imported them;
 	 * the backend's own stay. The next device asks for them afresh. */
 	if (VK(a)->bridge->scan_free) {
@@ -2775,6 +2777,9 @@ const FnlRendererVtbl fnl_renderer_vulkan = {
 	.text_end              = vk_text_end,
 	.overlay_cover         = vk_overlay_cover,
 	.cover_release         = vk_cover_release,
+	.still_prepare         = vk_still_prepare,
+	.still_poll            = vk_still_poll,
+	.still_free            = vk_still_free,
 	.pixels_created        = vk_pixels_created,
 	.pixels_lost           = vk_pixels_lost,
 	.pixels_record         = vk_pixels_record,

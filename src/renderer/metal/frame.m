@@ -569,6 +569,84 @@ static id<MTLBuffer> snapshot_encode(App *a, id<MTLCommandBuffer> cb,
 	return g->snap_buf;
 }
 
+/* ---- a screenshot -------------------------------------------------------- */
+
+void mt_still_free(App *a)
+{
+	MT(a)->still_buf = nil;
+	MT(a)->still_cb = nil;
+}
+
+/* The shared buffer a frame asked for is blitted into, at this extent. */
+static bool still_ensure(App *a)
+{
+	struct RendererState *g = MT(a);
+	const NSUInteger need = (NSUInteger)a->extent.w * (g->hdr ? 8u : 4u) *
+							(NSUInteger)a->extent.h;
+	if (need == 0)
+		return true;
+	if (!g->still_buf || g->still_buf.length < need)
+		g->still_buf =
+			[g->device newBufferWithLength:need
+								   options:MTLResourceStorageModeShared];
+	return g->still_buf != nil;
+}
+
+void mt_still_prepare(App *a)
+{
+	(void)still_ensure(a);
+}
+
+/* The program's area of the drawable blitted into that buffer at the
+ * end of the command buffer, in the drawable's format, whichever that is.
+ * False where no buffer or encoder is to be had. */
+static bool still_encode(App *a, const FnlDrawState *ds,
+						 id<MTLCommandBuffer> cb, id<MTLTexture> tex)
+{
+	struct RendererState *g = MT(a);
+	const FnlRect r = app_still_rect(a, ds);
+	/* No further than the texture, for snapshot_encode()'s reason. */
+	if (r.w == 0 || r.h == 0 || (NSUInteger)(r.x + r.w) > tex.width ||
+		(NSUInteger)(r.y + r.h) > tex.height || FNL_FAULT("no-screenshot") ||
+		!still_ensure(a))
+		return false;
+	const NSUInteger pitch = (NSUInteger)r.w * (g->hdr ? 8u : 4u);
+	const NSUInteger need  = pitch * (NSUInteger)r.h;
+	id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+	if (!blit)
+		return false;
+	[blit copyFromTexture:tex
+			  sourceSlice:0
+			  sourceLevel:0
+			 sourceOrigin:MTLOriginMake((NSUInteger)r.x, (NSUInteger)r.y, 0)
+			   sourceSize:MTLSizeMake((NSUInteger)r.w, (NSUInteger)r.h, 1)
+				 toBuffer:g->still_buf
+		destinationOffset:0
+   destinationBytesPerRow:pitch
+ destinationBytesPerImage:need];
+	[blit endEncoding];
+	g->still_rect = r;
+	return true;
+}
+
+/* The seam's still_poll. A command buffer that failed is a frame that did
+ * not come out: declined, and the loss it may be is the frame's to find. */
+void mt_still_poll(App *a)
+{
+	struct RendererState *g = MT(a);
+	const MTLCommandBufferStatus s = g->still_cb.status;
+	if (s < MTLCommandBufferStatusCompleted)
+		return;
+	g->still_cb = nil;
+	if (s != MTLCommandBufferStatusCompleted) {
+		app_still_decline(a);
+		return;
+	}
+	app_still_ready(a, g->still_buf.contents,
+					(size_t)g->still_rect.w * (g->hdr ? 8u : 4u),
+					g->hdr ? PIXELS_RGBA16F : PIXELS_BGRA8);
+}
+
 bool mt_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 				   uint32_t cfg_serial, bool cfg_pending)
 {
@@ -656,6 +734,12 @@ bool mt_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 			if (!snap)
 				app_snapshot_decline(a);
 		}
+		/* And for a screenshot, which a later turn finds done. */
+		bool still = app_still_owed(a);
+		if (still && !still_encode(a, ds, cb, drawable.texture)) {
+			app_still_decline(a);
+			still = false;
+		}
 
 		/* What rides on the present is requested immediately before it, as
 		 * on Vulkan (app_surface_sync()). */
@@ -679,8 +763,13 @@ bool mt_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 		[cb presentDrawable:drawable];
 		[cb commit];
 		g->slot_cb[slot] = cb;
-		g->slot_untimed[slot] = snap != nil;
-		if (!snap)
+		if (still) {
+			g->still_cb = cb;
+			app_still_drawn(a, &g->still_rect);
+		}
+		/* Its time holds the blit, which is no part of drawing it. */
+		g->slot_untimed[slot] = snap != nil || still;
+		if (!g->slot_untimed[slot])
 			g->slot_index[slot] = app_gpu_timed(a);
 		a->present_calls++;
 		a->presents++;

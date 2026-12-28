@@ -675,6 +675,8 @@ void d3d_destroy_overlay(App *a)
 	g->cover_live = false;
 	D3D_RELEASE(g->snap_read);
 	g->snap_read_bytes = 0;
+	app_still_detach(a);
+	d3d_still_free(a);
 	D3D_RELEASE(g->pso_cover);
 	D3D_RELEASE(g->pso_rect);
 	D3D_RELEASE(g->pso_shape);
