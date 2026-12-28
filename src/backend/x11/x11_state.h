@@ -617,8 +617,14 @@ struct BackendState {
 	 * layout without one, and a mask that matches nothing. */
 	Keymap keymap;
 	/* The server said the layout changed and it has not been read since.
-	 * Read by the next key that types, not by the event. */
+	 * Read once at the end of the turn, for the labels, or by a key that
+	 * types before it, and not by the event. */
 	bool keymap_stale;
+	/* The group in force, as the server last said it, for the labels alone:
+	 * a key brings its own in its state. And whether the labels are owed,
+	 * the keymap or the group being another (x11_key_labels_flush()). */
+	uint8_t group;
+	bool labels_owed;
 	uint16_t mod_num;
 	uint16_t mod_level3;
 	uint16_t mod_switch;
@@ -709,7 +715,7 @@ struct BackendState {
 
 /* Sequence numbers, 0 for a request that was not sent. */
 typedef struct {
-	unsigned int xkb_use, xkb_flags, xkb_names;
+	unsigned int xkb_use, xkb_flags, xkb_names, xkb_state;
 	unsigned int randr_version, monitors;
 	unsigned int xi_version, xi_devices;
 } X11ExtAsk;
@@ -769,6 +775,7 @@ bool x11_xi_is_pen(const struct BackendState *p, uint16_t id);
 /* x11_keys.c: which key an event names, and what it types. */
 X11KeymapAsk x11_keymap_ask(struct BackendState *p);
 void x11_keymap_take(struct BackendState *p, X11KeymapAsk ask);
+void x11_key_labels_flush(App *a);
 void x11_keys_seed(App *a);
 void x11_keys_at_focus(App *a, const xcb_keymap_notify_event_t *e);
 void x11_keys_from_names(struct BackendState *p, const uint8_t *names,

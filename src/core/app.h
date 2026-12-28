@@ -1169,6 +1169,8 @@ FnlAntialias app_aa_in_force(const App *a, FnlAntialias aa);
 #define KEY_HELD_WORDS 4
 _Static_assert(FNL_KEY_MUTE < 32 * KEY_HELD_WORDS,
 			   "FnlKey has outgrown the held set -- raise KEY_HELD_WORDS");
+/* The entries of a table by FnlKey, sized as the held set is. */
+#define KEY_LABELS (32 * KEY_HELD_WORDS)
 
 /* ---- the overlay's three primitives ---------------------------------------
  * Solid rectangles, antialiased strokes and glyphs. Each is one instance in a
@@ -1423,6 +1425,11 @@ struct Host {
 	FnlMutex post_lock;
 	struct AppPost main_post[APP_POST_MAX];
 	int main_post_n;
+
+	/* What each key prints under the layout in force, by FnlKey: a code
+	 * point, 0 for nothing (host_key_labels()). The host's, as the keyboard
+	 * is. The main thread writes, fnl_key_label() reads on any. */
+	FnlAtomicU32 key_label[KEY_LABELS];
 
 	/* The gamepads and joysticks (src/pad/), NULL unless
 	 * FnlInitDesc::pads asked for them: the program's, opened with the
@@ -3622,6 +3629,27 @@ void app_pointer_scroll(App *a, double x_pt, double y_pt, double dx, double dy);
  * which are held to be held. app_key_repeat() drops the rest; a backend that
  * times its own repeats (Wayland) asks before arming the timer. */
 bool app_key_repeats(FnlKey k);
+/* The label of a key that types `c`, and `up` with Shift, `capital` being
+ * c's capital as the backend's own case table has it: the capital only where
+ * it is the one Shift types, since the French 2 has an e acute under a 2 and
+ * is not engraved with a capital one. Turkish pairs its two i's its own way,
+ * and Greek's final sigma has a key beside sigma's, which its capital would
+ * name twice. Inline for keymap.c, as utf8_encode() is. */
+static inline uint32_t key_label_case(uint32_t c, uint32_t up,
+									  uint32_t capital)
+{
+	if (c == 0x3c2)
+		return c;
+	if ((c == 'i' && up == 0x130) || (c == 0x131 && up == 'I'))
+		return up;
+	return up == capital ? up : c;
+}
+/* What every key prints, by FnlKey, as code points and 0 for nothing: for
+ * fnl_key_label(). A backend calls it with the whole table once it knows the
+ * layout and whenever that or the active group changes; the same table again
+ * costs the comparison. What cannot be shown as a label is dropped here, so
+ * a backend passes what its layout says. */
+void host_key_labels(Host *h, const uint32_t ucs[KEY_LABELS]);
 /* One code point the layout made of a key press. Dropped unless text entry is
  * on, and dropped if it is not something a text field would insert; both
  * tests are here so that no two backends can disagree about either. */

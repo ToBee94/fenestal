@@ -326,6 +326,33 @@ static void check_levels(const Keymap *km)
 	   keymap_text(km, K_SCOMMA, &m), 0x1e9e);
 }
 
+/* What fnl_key_label() says of each kind of key. */
+static void check_labels(const Keymap *km)
+{
+	EQ("label of a letter", keymap_label(km, K_Q, 0), 'Q');
+	EQ("label of a letter alone on its key", keymap_label(km, K_A, 0), 'A');
+	EQ("label of a digit", keymap_label(km, K_1, 0), '1');
+	EQ("label in group 2", keymap_label(km, K_E, 1), 0x423);
+	EQ("label in group 2 of a key with one", keymap_label(km, K_Q, 1), 'Q');
+	EQ("label in a group off the table", keymap_label(km, K_Q, 7), 'Q');
+	EQ("label of a dead key", keymap_label(km, K_DEAD, 0), 0xb4);
+	EQ("label of keypad 7", keymap_label(km, K_KP7, 0), '7');
+	EQ("label of the keypad's point", keymap_label(km, K_KPDL, 0), '.');
+	EQ("label of i with a dotted capital", keymap_label(km, K_I, 0), 0x130);
+	EQ("label of a dotless i", keymap_label(km, K_DOTLESS, 0), 'I');
+	EQ("label of a final sigma", keymap_label(km, K_SIGMA, 0), 0x3c2);
+	EQ("label of Shift", keymap_label(km, K_SHIFT, 0), 0);
+	EQ("label of a key with no symbols", keymap_label(km, 200, 0), 0);
+	EQ("label of a keycode off the table", keymap_label(km, 4000, 0), 0);
+
+	/* The French 2: a letter over which Shift has no capital. */
+	static Keymap fr;
+	fr.sym[K_2][0][0] = 0xe9;
+	fr.sym[K_2][0][1] = '2';
+	EQ("label of a small letter under a digit", keymap_label(&fr, K_2, 0),
+	   0xe9);
+}
+
 /* Caps Lock over each kind of pair (keymap.h, KeyCaps), with the type the
  * layouts name or none; and the accents a space does not type as twice the
  * accent does. Each key is one an xkeyboard-config layout has. */
@@ -1470,6 +1497,7 @@ int main(void)
 		return 1;
 	}
 	check_levels(km);
+	check_labels(km);
 	check_dead(km);
 	check_caps();
 	check_groups();

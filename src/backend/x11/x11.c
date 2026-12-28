@@ -3364,6 +3364,7 @@ static void x11_pump(App *a, int timeout_ms)
 		}
 		/* One answer per turn, however many events asked for it. */
 		outputs_flush(w);
+		x11_key_labels_flush(w);
 		publish_flush(w);
 		background_update(w);
 		gfx_drain(w);
@@ -4021,6 +4022,7 @@ static FNL_MUST_USE FnlResult create_window_x11(App *a)
 	 * names, and that wait is the third. The properties follow it, so the
 	 * SYNC counter is advertised only once it answered. */
 	x11_ext_take(p, &ext_ask);
+	x11_key_labels_flush(a);
 	/* A position the caller named is from the primary output's corner
 	 * (FnlInitDesc::x_pt), and the root's origin is not that where the
 	 * desktop lays its monitors out around the primary. The monitors are

@@ -116,6 +116,11 @@ typedef struct {
 uint32_t keymap_type(const Keymap *km, KeyCompose *kc, unsigned code,
 					 const KeyMods *mods, bool repeat);
 
+/* What is printed on the key at `code` in `group`, for fnl_key_label(): the
+ * character it types with nothing held, the capital where Shift types that,
+ * the digit of a keypad key and the accent of a dead one. 0 for none. */
+uint32_t keymap_label(const Keymap *km, unsigned code, unsigned group);
+
 /* The held accent as something to show, UTF-8 and terminated, or the empty
  * string when none is held or it has no spacing form. */
 void keymap_composing(const KeyCompose *kc, char out[8]);

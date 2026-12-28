@@ -20,6 +20,8 @@
 
 #include "core/app.h"
 
+#include "backend/keymap.h"
+
 _Static_assert(FNL_KEY_UNKNOWN == 0 && FNL_KEY_MUTE <= UINT8_MAX,
 			   "EVDEV_KEYS stores FnlKey in a byte and reads a gap as UNKNOWN");
 
@@ -138,6 +140,16 @@ static inline FnlKey key_from_evdev(uint32_t code)
 {
 	return code < sizeof EVDEV_KEYS ? (FnlKey)EVDEV_KEYS[code]
 									: FNL_KEY_UNKNOWN;
+}
+
+/* The labels of a keymap whose keycodes are evdev's plus 8: Wayland's and
+ * KMS's. X11 asks its server which key a keycode is. */
+static inline void evdev_key_labels(Host *h, const Keymap *km, unsigned group)
+{
+	uint32_t ucs[KEY_LABELS] = { 0 };
+	for (uint32_t code = 0; code < sizeof EVDEV_KEYS; code++)
+		ucs[EVDEV_KEYS[code]] = keymap_label(km, code + 8u, group);
+	host_key_labels(h, ucs);
 }
 
 #endif /* FNL_EVDEV_KEYS_H */

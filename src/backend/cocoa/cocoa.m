@@ -246,6 +246,86 @@ static FnlKey key_from_code(unsigned short code)
 	return (FnlKey)MAC_KEYS[code];
 }
 
+/* What the keys print, for fnl_key_label(): the layout's own data, through
+ * UCKeyTranslate. The input source functions are HIToolbox's, by name for
+ * iso_board()'s reason, and to be called on the main thread alone. With an
+ * input method up it is the layout under it. A name that is not there, or a
+ * layout with no data, is a layout not known. UNVERIFIED on a Mac. */
+static uint32_t code_types(const void *layout, unsigned short code, bool shift,
+						   uint32_t board)
+{
+	/* The arguments in UCKeyTranslate's order: the layout, the key code,
+	 * the action, the modifiers, the keyboard's type, the options, the dead
+	 * key's state, the room, the length and the characters. */
+	typedef OSStatus (*TranslateFn)(const void *, uint16_t, uint16_t,
+									uint32_t, uint32_t, uint32_t, uint32_t *,
+									unsigned long, unsigned long *,
+									uint16_t *);
+	enum {
+		ACTION_DISPLAY = 3,         /* kUCKeyActionDisplay */
+		NO_DEAD_KEYS   = 1u << 0,   /* kUCKeyTranslateNoDeadKeysMask: the
+									 * accent and not a state */
+		SHIFT_STATE    = 0x02,      /* shiftKey, shifted down eight */
+	};
+	TranslateFn translate =
+		(TranslateFn)dlsym(RTLD_DEFAULT, "UCKeyTranslate");
+	uint32_t dead   = 0;
+	unsigned long n = 0;
+	uint16_t u[8]   = { 0 };
+	if (!translate ||
+		translate(layout, code, ACTION_DISPLAY, shift ? SHIFT_STATE : 0, board,
+				  NO_DEAD_KEYS, &dead, sizeof u / sizeof u[0], &n, u) != 0)
+		return 0;
+	if (n == 2 && CFStringIsSurrogateHighCharacter(u[0]) &&
+		CFStringIsSurrogateLowCharacter(u[1]))
+		return CFStringGetLongCharacterForSurrogatePair(u[0], u[1]);
+	return n == 1 ? u[0] : 0;
+}
+
+/* c's capital where that is one character, else c: a sharp s has two. */
+static uint32_t code_upper(uint32_t c)
+{
+	if (!c || c > 0xffff)
+		return c;
+	const unichar u = (unichar)c;
+	NSString *s =
+		[NSString stringWithCharacters:&u length:1].uppercaseString;
+	return s.length == 1 ? [s characterAtIndex:0] : c;
+}
+
+static void key_labels_update(Host *h)
+{
+	typedef CFTypeRef (*LayoutSourceFn)(void);
+	typedef void *(*PropertyFn)(CFTypeRef, CFStringRef);
+	LayoutSourceFn current = (LayoutSourceFn)dlsym(
+		RTLD_DEFAULT, "TISCopyCurrentKeyboardLayoutInputSource");
+	PropertyFn property =
+		(PropertyFn)dlsym(RTLD_DEFAULT, "TISGetInputSourceProperty");
+	const CFStringRef *data_key = (const CFStringRef *)dlsym(
+		RTLD_DEFAULT, "kTISPropertyUnicodeKeyLayoutData");
+	uint32_t ucs[KEY_LABELS] = { 0 };
+
+	CFTypeRef source = current && property && data_key ? current() : NULL;
+	/* The source's own, and gone with it. */
+	CFDataRef data = source ? (CFDataRef)property(source, *data_key) : NULL;
+	if (data) {
+		CGEventSourceRef src =
+			CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
+		const uint32_t board = src ? CGEventSourceGetKeyboardType(src) : 0;
+		if (src)
+			CFRelease(src);
+		const void *layout = CFDataGetBytePtr(data);
+		for (unsigned short code = 0; code < sizeof MAC_KEYS; code++) {
+			const uint32_t c  = code_types(layout, code, false, board);
+			const uint32_t up = code_types(layout, code, true, board);
+			ucs[key_from_code(code)] = key_label_case(c, up, code_upper(c));
+		}
+	}
+	if (source)
+		CFRelease(source);
+	host_key_labels(h, ucs);
+}
+
 /* The keys already down as focus arrives, which fenestal.h promises: asked
  * per key of the session's state. Caps Lock is a lock and not a key held,
  * and is left out. */
@@ -1605,6 +1685,7 @@ static void ask_to_close(App *a)
 	app_keys_clear(app);
 	if (in) {
 		iso_swap = iso_board();
+		key_labels_update(app->host);
 		seed_held_keys(app);
 	} else {
 		compose_discard(app);
@@ -1992,6 +2073,14 @@ static bool session_is_ending(NSAppleEventDescriptor *e)
 			app_resumed(w);
 }
 
+/* Another keyboard layout chosen, from the menu or by its shortcut. */
+- (void)layoutChanged:(NSNotification *)n
+{
+	(void)n;
+	if (host)
+		key_labels_update(host);
+}
+
 /* A Dock or a menu bar that moved, or a screen added: same windows,
  * different room. */
 - (void)screensChanged:(NSNotification *)n
@@ -2331,6 +2420,12 @@ static FnlResult cocoa_host_open(App *a)
 			addObserver:ad selector:@selector(screensChanged:)
 				   name:NSApplicationDidChangeScreenParametersNotification
 				 object:nil];
+		[NSNotificationCenter.defaultCenter
+			addObserver:ad selector:@selector(layoutChanged:)
+				   name:NSTextInputContextKeyboardSelectionDidChangeNotification
+				 object:nil];
+		iso_swap = iso_board();
+		key_labels_update(a->host);
 		/* After finishLaunching (app_launch()), which installs AppKit's own
 		 * handler: this one replaces it (quitEvent:withReply:). */
 		[NSAppleEventManager.sharedAppleEventManager

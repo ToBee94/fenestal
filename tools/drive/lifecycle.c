@@ -419,6 +419,11 @@ static void null_app(void)
 	(void)fnl_scale120(NULL);
 	fnl_request_size_pt(NULL, 100, 100);
 	(void)fnl_key_down(NULL, FNL_KEY_A);
+	{
+		char label[8];
+		(void)fnl_key_label(NULL, FNL_KEY_A, label, sizeof label);
+		(void)fnl_key_label(NULL, FNL_KEY_A, NULL, 0);
+	}
 	fnl_set_text_input(NULL, true);
 	(void)fnl_is_text_input(NULL);
 	(void)fnl_compose_text(NULL, buf, sizeof buf);
