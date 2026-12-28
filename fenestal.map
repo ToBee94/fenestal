@@ -268,6 +268,7 @@ FENESTAL_1_2 {
 
 FENESTAL_1_3 {
 	global:
+		fnl_overlay_image_part;
 		fnl_set_supersample;
 		fnl_supersample;
 		fnl_audio_capture_start;

@@ -7247,6 +7247,31 @@ the *draw*, not to the append, so a rectangle appended before the call would
 otherwise be issued after it and come out clipped by a clip asked for
 afterwards.
 
+**A picture is a draw of its own, and a part of one is the same draw**
+(`fnl_overlay_image_part()`). A program that draws its interface out of an
+atlas had the scene pass for it, which a scaled scene blurs, or an image a
+picture, of which a window has 1024. What was missing was the rectangle in the
+image and the colour times it, and both are push constants
+(`shaders/image.vert`), so the whole picture goes the same way, with the unit
+square and white. The fragment stage holds the fetch half a texel inside the
+part: a linear filter at a part's edge otherwise takes in the picture beside it,
+and every atlas would need a border round everything in it. The tint is
+converted as every overlay colour is, so it multiplies in the space the overlay
+blends in.
+
+There is no list of parts and no command buffer to record into. Measured on
+Vulkan (RADV, a Radeon RX 9070 XT, a window of 1000 by 600 flat out, the machine
+busy with other work, medians of 600 frames, two runs), with each part 24 points
+square out of a 2048 by 2048 atlas and in a tint of its own, a call costs about
+half a microsecond of the CPU, as a whole picture's does: 1000 parts 0.6 ms and
+0.03 to 0.05 ms of the GPU, 4000 parts 2.0 to 2.6 ms and 0.16 ms. That is within
+a frame for what an interface draws, and calls in a row out of one image could
+be made one instanced draw behind this signature if it ever is not.
+
+An image still does not change. Making one of 256 by 256 again costs about
+0.1 ms, and one of 2048 by 2048 15 ms, nearly all of it copies, so a part that
+changes often is an image of its own rather than a corner of the atlas.
+
 **Text is not clipped by it**, and that is the invariant's cost rather than an
 omission. A caller's glyphs are one draw, so the only scissor they can
 have is the one in force when that draw is issued, and the frame takes back a

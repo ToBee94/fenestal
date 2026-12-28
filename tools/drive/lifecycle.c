@@ -379,6 +379,7 @@ static void null_app(void)
 	fnl_overlay_box(NULL, 0, 0, 1, 1, 1, white);
 	fnl_overlay_flush(NULL);
 	fnl_overlay_clip(NULL, 0, 0, 1, 1);
+	fnl_overlay_image_part(NULL, 0, 0, 1, 1, NULL, 0, 0, 1, 1, white);
 	fnl_window_size_pt(NULL, &a, &b);
 	fnl_invalidate(NULL);
 	(void)fnl_titlebar_reserve(NULL, 10, &a, &b, &c, &d);

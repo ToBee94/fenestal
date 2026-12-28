@@ -410,6 +410,16 @@ struct FnlImage {
 	bool refused; /* said once that it would not upload */
 };
 
+/* One draw of an image: where, which part of it, and times what. The part in
+ * uv with half a texel each way beside it, and the tint as the target holds a
+ * colour, are what shaders/image.* take, worked out once for every renderer. */
+typedef struct {
+	float rect[4]; /* the rectangle: x, y, w, h -- pixels */
+	float src[4];  /* the part: x, y, w, h -- uv          */
+	float edge[2]; /* half a texel -- uv                  */
+	float tint[4]; /* in the target's units               */
+} ImageDraw;
+
 /* The image would not upload: tried again at the next recording, since room
  * may come back, and said once, since a moving scene records every frame. */
 static inline void image_refused(FnlImage *img)

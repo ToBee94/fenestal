@@ -72,15 +72,20 @@ _Static_assert(offsetof(MtTextPush, texel_u) == 12,
 typedef struct {
 	float rect[4];
 	float screen[2];
-	float scale;        /* SDR white in the target's units */
-	float pad;          /* the block's size rounds to the vec4's alignment */
+	float edge[2]; /* half a texel, in uv */
+	float src[4];  /* the part of the image: x, y, w, h -- uv */
+	float tint[4]; /* in the target's units, alpha straight */
 } MtImagePush;
 
-_Static_assert(sizeof(MtImagePush) == 32,
+_Static_assert(sizeof(MtImagePush) == 64,
 			   "MtImagePush must match shaders/image.*");
 _Static_assert(offsetof(MtImagePush, screen) == 16,
 			   "MtImagePush layout drifted");
-_Static_assert(offsetof(MtImagePush, scale) == 24,
+_Static_assert(offsetof(MtImagePush, edge) == 24,
+			   "MtImagePush layout drifted");
+_Static_assert(offsetof(MtImagePush, src) == 32,
+			   "MtImagePush layout drifted");
+_Static_assert(offsetof(MtImagePush, tint) == 48,
 			   "MtImagePush layout drifted");
 
 /* Let an image's texture go, which is the whole of FnlImage::gpu here: the
@@ -701,7 +706,7 @@ static bool image_upload(App *a, FnlImage *img)
 	return true;
 }
 
-void mt_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
+void mt_overlay_image(App *a, FnlImage *img, const ImageDraw *d)
 {
 	struct RendererState *g = MT(a);
 	id<MTLRenderCommandEncoder> enc = g->enc;
@@ -720,11 +725,13 @@ void mt_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
 	[enc setRenderPipelineState:g->pso_image];
 	[enc setFragmentTexture:(__bridge id<MTLTexture>)img->gpu atIndex:0];
 	[enc setFragmentSamplerState:g->smp_linear atIndex:0];
-	const MtImagePush push = {
-		.rect   = { (float)x, (float)y, (float)w, (float)h },
+	MtImagePush push = {
 		.screen = { (float)a->extent.w, (float)a->extent.h },
-		.scale  = a->draw_color.sdr_scale,
 	};
+	memcpy(push.rect, d->rect, sizeof push.rect);
+	memcpy(push.edge, d->edge, sizeof push.edge);
+	memcpy(push.src, d->src, sizeof push.src);
+	memcpy(push.tint, d->tint, sizeof push.tint);
 	[enc setVertexBytes:&push length:sizeof push atIndex:MT_BUF_PUSH];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0
 			vertexCount:6];

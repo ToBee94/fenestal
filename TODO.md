@@ -126,6 +126,10 @@ sees):
   its route straight into the window (`scene_ss_direct()`), with and without
   FSAA, against a build where that answers false, no pixel to differ, and the
   time it saves; a pixel scene under 150 %, its edges and `fnl_pixels_at()`.
+- **A part of a picture** (`fnl_overlay_image_part()`): `examples/image.c` on
+  Direct3D 12 and on Metal, its four quarters upright and tinted beside the
+  whole; the cover of a move between GPUs on Direct3D 12, which is drawn by the
+  same shaders; and on a scRGB swapchain a white tint at SDR white.
 - **The pixel scene on an X server 16 or 30 bits deep** (`vk_copy_order()`):
   `examples/pixels.c` and the testbed's copied scene under lavapipe on Xvnc or
   Xephyr at each depth, drawn and not black.
