@@ -45,9 +45,12 @@ typedef struct {
 	GlyphCell cell;
 } Slot;
 
-/* A power of two, and more than twice what one frame can draw: SLOTS_FULL is
- * where a recording begins from nothing, and TEXT_MAX_GLYPHS more still
- * leave a free slot for every search to end at. */
+/* A power of two, and more than twice what one frame can draw: past
+ * SLOTS_FULL a recording begins from nothing, so that each has room for
+ * TEXT_MAX_GLYPHS new ones. A character with no ink, or outside the window,
+ * takes a slot and is none of those, and a frame may have more of them than
+ * there are slots: glyph_place() keeps the last one free, for every search to
+ * end at. */
 #define SLOTS 16384u
 #define SLOTS_FULL (SLOTS - SLOTS / 8u - TEXT_MAX_GLYPHS)
 
@@ -63,6 +66,8 @@ struct GlyphAtlas {
 	uint32_t       slots;
 	uint32_t       rec; /* this recording; never 0 */
 	bool           full; /* something found no room in it */
+	bool           bare; /* nothing was in the rows when it began */
+	bool           over; /* one that began so was full too */
 	bool           afresh; /* begin the next from nothing */
 	bool           said; /* the line about that */
 	FnlRect        up[SHELVES];
@@ -78,6 +83,7 @@ static void empty(App *a)
 	g->slots   = 0;
 	g->shelves = 0;
 	g->rows    = 0;
+	g->bare    = true;
 	g->afresh  = false;
 	g->s120    = scale120(a);
 	/* A recording kept for another image of the swapchain names places that
@@ -283,7 +289,10 @@ GlyphFound glyph_place(App *a, uint32_t cp, TextSize sz, GlyphCell *cl,
 	}
 
 	/* Once one has found no room the rest of the frame's are not tried, or
-	 * each would be resampled at every frame for nothing. */
+	 * each would be resampled at every frame for nothing. The last free slot
+	 * is not room: without it slot_of() would search for ever. */
+	if (!s->key && g->slots >= SLOTS - 1)
+		g->full = true;
 	if (g->full || !glyph_render(cp, sz, g->s120, cl, g->cell))
 		return GLYPH_REFUSED;
 	int at = -1;
@@ -327,6 +336,11 @@ void glyph_atlas_end(App *a)
 	GlyphAtlas *g = a->glyphs;
 	if (!g || !a->glyph_rows || a->glyph_refused)
 		return;
+	/* Whether a frame draws more than the rows hold is told by a recording
+	 * that had them to itself, and by any that found room. */
+	if (g->bare || !g->full)
+		g->over = g->full;
+	g->bare = false;
 	int n = 0;
 	for (int i = 0; i < g->shelves; i++) {
 		Shelf *s = &g->shelf[i];
@@ -344,15 +358,21 @@ void glyph_atlas_end(App *a)
 	}
 	if (!g->full)
 		return;
-	/* No room for one that was drawn. Where the frame did not itself fill
-	 * the rows -- shelves of heights nothing asks for any more -- the next
-	 * one begins from nothing and has it. */
-	for (int i = 0; i < g->shelves; i++)
-		if (g->shelf[i].used != g->rec) {
-			g->afresh = true;
-			fnl_invalidate(a);
-			return;
-		}
+	/* No room for one that was drawn. A shelf is not emptied under the frame
+	 * that draws from it, and a page of text draws a few characters from
+	 * each while most of what they hold is the pages' before it: the next
+	 * recording begins from nothing and has the room. Not where the last to
+	 * begin so had none either, or every frame would be resampled whole for
+	 * the same answer -- but for a shelf this one left alone, of a height
+	 * nothing asks for any more. */
+	bool again = !g->over;
+	for (int i = 0; !again && i < g->shelves; i++)
+		again = g->shelf[i].used != g->rec;
+	if (again) {
+		g->afresh = true;
+		fnl_invalidate(a);
+		return;
+	}
 	if (!g->said)
 		fnl_log(FNL_LOG_WARN, "more of the program's own characters in one "
 				"frame than the glyph atlas has room for; the rest are drawn "

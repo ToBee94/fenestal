@@ -12320,6 +12320,16 @@ hold some 8,700 characters of 14 pixels and at 200 % 2,200 of them, more than
 a window shows; a frame with more than fit draws the rest as U+FFFD, and the
 log says so once.
 
+A shelf is not emptied under the frame that draws from it, and a page of text
+soon draws from all of them, a few characters each, while most of what they
+hold is the pages' before it. A character that finds no room for that reason is
+U+FFFD in one frame, and the next begins the rows from nothing
+(`glyph_atlas_end()`). In a model of the shelves, a page of 667 characters at
+200 % scrolled a line a frame through 5,500, that is 12 frames of 1500;
+without it, 1370, and for as long as the page stood. A frame begun from
+nothing and full all the same is not followed by another, which would find no
+more room and, at rest, never let the window be.
+
 The rows exist only once a picture does: 6 MiB on the device and the same in
 the process, which nobody pays who gives none. The first one given while a
 window is up makes the atlas again with them. Its bake is decoded on the

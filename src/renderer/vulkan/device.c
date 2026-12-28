@@ -2301,7 +2301,12 @@ static int path_switch_keep(App *a)
 	/* One still held from a switch before: the output is the backend's
 	 * again before this one decides anything. */
 	vk_handover_end(a, true);
-	(void)vk_device_wait_idle(a);
+	/* Every submit is done with that, and said to be: the slots' serials go
+	 * with their fences (create_sync()), and a screenshot on its way would
+	 * wait for a frame after it to say so (vk_still_poll()), which a window
+	 * at rest does not draw. */
+	if (vk_device_wait_idle(a) == VK_SUCCESS)
+		VK(a)->done_serial = VK(a)->submit_serial;
 	shown_stop(a);
 	reap_stop(a);
 	free_all_retired(a);

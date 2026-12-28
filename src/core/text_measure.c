@@ -634,7 +634,9 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 		size_t i          = 0;
 		size_t cells      = 0;
 		const size_t most = (size_t)(max_w / adv);
-		while (i < n && s[i] && cells < most) {
+		/* Not ended by the last column taken: a mark that has none of its
+		 * own goes with the character before it, as in the loop below. */
+		while (i < n && s[i]) {
 			uint32_t cp;
 			const char *q = utf8_next(s + i, &cp);
 			if ((size_t)(q - s) > n)

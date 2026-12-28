@@ -630,12 +630,17 @@ static bool still_encode(App *a, const FnlDrawState *ds,
 }
 
 /* The seam's still_poll. A command buffer that failed is a frame that did
- * not come out: declined, and the loss it may be is the frame's to find. */
+ * not come out: declined, but for a device that has gone, whose loss
+ * mt_cb_lost() raises and whose request is then the next one's
+ * (app_still_detach()). */
 void mt_still_poll(App *a)
 {
 	struct RendererState *g = MT(a);
 	const MTLCommandBufferStatus s = g->still_cb.status;
 	if (s < MTLCommandBufferStatusCompleted)
+		return;
+	if (s == MTLCommandBufferStatusError &&
+		g->still_cb.error.code == MTLCommandBufferErrorDeviceRemoved)
 		return;
 	g->still_cb = nil;
 	if (s != MTLCommandBufferStatusCompleted) {

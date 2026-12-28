@@ -319,7 +319,8 @@ struct BackendState {
 	/* Which FnlKey each keycode is, read off XKB's key names (<AC01>, <UP>)
 	 * where the server gives them, so a keymap that is not evdev's still
 	 * names keys by position. Without them, evdev plus 8; see
-	 * x11_keys.c. Stale like keymap_stale, and read by the next key. */
+	 * x11_keys.c. Stale like keymap_stale, and read again as that is: at
+	 * the end of the turn, or by a key before it. */
 	uint8_t key_of[256];
 	bool key_names;
 	bool key_names_stale;

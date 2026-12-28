@@ -132,7 +132,13 @@ sees):
 - **A screenshot** (DESIGN *A screenshot*): the testbed's `--screenshot=FILE`
   on Direct3D 12, on Metal and on KMS's copy path, each against the port's
   `capture` of the same frozen scene; on an HDR output of each renderer; and
-  a move to another GPU between the request and its event.
+  a move to another GPU between the request and its event, and on KMS a
+  switch of vsync there, the window at rest.
+- **More of the program's own characters than the atlas has room for**
+  (`glyph_atlas_end()`, tried in a model alone): pages of some 700 different
+  ones at 200 %, scrolled past the 2,200 it holds, with none on the last line
+  left as U+FFFD; and one frame that asks for more than 16,384, most of them
+  outside the window, which draws and then rests.
 - **Text entry on all five backends**: a key held down across
   `fnl_set_text_input()`, and the field opened by the key that is pressed (the
   testbed's), neither typing nor repeating into it, on Windows by `WM_CHAR`

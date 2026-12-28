@@ -46,6 +46,27 @@ static void own_glyphs(void)
 		}
 }
 
+/* A mark with no advance of its own stays with the character it is set over
+ * where a line is cut after that one: Thai KO KAI under SARA I, four of them
+ * in the room of two. */
+#define KO_SARA "\xe0\xb8\x81" "\xe0\xb8\xb4"
+static void marks_stay(void)
+{
+	const FnlGlyph sara = { .codepoint = 0x0e34, .scale120 = 120 };
+	if (fnl_glyphs_add(&sara, 1) != 1)
+		abort();
+	char buf[64];
+	const int lines = text_wrap(buf, sizeof buf,
+								KO_SARA KO_SARA KO_SARA KO_SARA,
+								2 * text_advance(TEXT_BODY), TEXT_BODY);
+	if (lines != 2 ||
+		strcmp(buf, KO_SARA KO_SARA "\n" KO_SARA KO_SARA) != 0) {
+		fprintf(stderr, "wrap: %d lines, a mark cut from its character: %s\n",
+				lines, buf);
+		abort();
+	}
+}
+
 static void check(const uint8_t *data, size_t size)
 {
 	char *s = malloc(size + 1);
@@ -196,6 +217,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if (!loaded) {
 		if (text_load_cells() < 0)
 			abort();
+		marks_stay();
 		loaded = true;
 	}
 	fnl_glyphs_remove(0, 0x10ffff);
