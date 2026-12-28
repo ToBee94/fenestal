@@ -39,6 +39,7 @@ fnl_font_licence
 fnl_text_width
 fnl_key_name
 fnl_key_from_name
+fnl_key_label
 fnl_text_line
 fnl_text_height
 fnl_text_advance

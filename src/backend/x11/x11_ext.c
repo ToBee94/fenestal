@@ -47,6 +47,7 @@
 /* XKB's opcodes. */
 #define XKB_USE_EXTENSION     0
 #define XKB_SELECT_EVENTS     1
+#define XKB_GET_STATE         4
 #define XKB_GET_MAP           8
 #define XKB_GET_NAMES        17
 #define XKB_PER_CLIENT_FLAGS 21
@@ -55,6 +56,10 @@
  * keyboard description altogether, and a change within the one in force. */
 #define XKB_NEW_KEYBOARD_NOTIFY 0
 #define XKB_MAP_NOTIFY          1
+/* And the one that says another of its groups is active: selected for the
+ * effective group alone, or every Shift would send one. */
+#define XKB_STATE_NOTIFY        2
+#define XKB_GROUP_STATE_MASK    (1u << 4)
 
 /* SYNC's opcodes: just what _NET_WM_SYNC_REQUEST needs, a counter of our
  * own and setting it. */
@@ -778,21 +783,25 @@ static void xkb_ask(struct BackendState *p, X11ExtAsk *ask)
 	 * of NewKeyboardNotify. MapNotify ignores selectAll and reports only the
 	 * parts named by affectMap and map; with those at zero the event is
 	 * "selected" and never sent. All eight components, since any of them can
-	 * move what a key types. */
+	 * move what a key types. StateNotify's details, the effective group
+	 * alone, follow the fixed part. */
 	struct {
 		uint16_t device_spec, affect_which, clear, select_all;
 		uint16_t affect_map, map;
+		uint16_t affect_state, state;
 	} sel = {
 		.device_spec  = XKB_USE_CORE_KBD,
 		.affect_which = (1u << XKB_NEW_KEYBOARD_NOTIFY) |
-						(1u << XKB_MAP_NOTIFY),
+						(1u << XKB_MAP_NOTIFY) | (1u << XKB_STATE_NOTIFY),
 		.clear        = 0,
 		.select_all   = (1u << XKB_NEW_KEYBOARD_NOTIFY) |
 						(1u << XKB_MAP_NOTIFY),
 		.affect_map   = 0xff,
 		.map          = 0xff,
+		.affect_state = XKB_GROUP_STATE_MASK,
+		.state        = XKB_GROUP_STATE_MASK,
 	};
-	_Static_assert(sizeof sel == 12, "XkbSelectEvents payload is 12 bytes");
+	_Static_assert(sizeof sel == 16, "XkbSelectEvents payload is 16 bytes");
 	(void)ext_send(p, &xkb_ext, XKB_SELECT_EVENTS, &sel, sizeof sel, false);
 
 	struct {
@@ -809,6 +818,13 @@ static void xkb_ask(struct BackendState *p, X11ExtAsk *ask)
 	ask->xkb_flags = ext_send(p, &xkb_ext, XKB_PER_CLIENT_FLAGS, &pcf,
 							  sizeof pcf, true);
 	ask->xkb_names = names_send(p);
+
+	/* The group as it is now, after the select, so that no change falls
+	 * between the two. */
+	struct { uint16_t device_spec, pad; } now = { XKB_USE_CORE_KBD, 0 };
+	_Static_assert(sizeof now == 4, "XkbGetState payload is four bytes");
+	ask->xkb_state = ext_send(p, &xkb_ext, XKB_GET_STATE, &now, sizeof now,
+							  true);
 }
 
 static void xkb_take(struct BackendState *p, const X11ExtAsk *ask)
@@ -816,6 +832,7 @@ static void xkb_take(struct BackendState *p, const X11ExtAsk *ask)
 	xcb_generic_reply_t *ur = ext_take(p, ask->xkb_use);
 	uint8_t *r = ext_take(p, ask->xkb_flags);
 	uint8_t *names = ext_take(p, ask->xkb_names);
+	uint8_t *state = ext_take(p, ask->xkb_state);
 
 	/* The reply's `supported` byte is where a generic reply's first pad byte
 	 * is -- XKB uses it rather than adding a field. */
@@ -824,9 +841,14 @@ static void xkb_take(struct BackendState *p, const X11ExtAsk *ask)
 	if (!usable) {
 		free(r);
 		free(names);
+		free(state);
 		return;
 	}
 	names_take(p, names);
+	/* The effective group follows the generic reply's header and the four
+	 * modifier bytes. No reply is the first group, until an event says. */
+	p->group = state ? state[12] : 0;
+	free(state);
 	p->xkb_first_event = xcb_get_extension_data(p->conn, &xkb_ext)->first_event;
 	p->have_xkb_events = true;
 
@@ -1375,7 +1397,7 @@ bool x11_xi_event(struct BackendState *p, const xcb_generic_event_t *ev,
  * x11_ext_take(). */
 X11ExtAsk x11_ext_ask(struct BackendState *p)
 {
-	X11ExtAsk ask = { 0, 0, 0, 0, 0, 0, 0 };
+	X11ExtAsk ask = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	xkb_ask(p, &ask);
 	randr_ask(p, &ask);
 	xi_ask(p, &ask);
@@ -1812,6 +1834,12 @@ bool x11_ext_event(struct BackendState *p, const xcb_generic_event_t *ev)
 		if (ev->pad0 == XKB_NEW_KEYBOARD_NOTIFY ||
 			ev->pad0 == XKB_MAP_NOTIFY)
 			p->keymap_stale = p->key_names_stale = true;
+		else if (ev->pad0 == XKB_STATE_NOTIFY) {
+			/* The effective group, after the time, the device and four
+			 * bytes of modifiers. */
+			p->group       = ((const uint8_t *)ev)[13];
+			p->labels_owed = true;
+		}
 		return true;
 	}
 	return false;

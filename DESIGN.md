@@ -5162,6 +5162,86 @@ which does it). Escape's exception stays Escape's: while text entry is on or
 the spin box has the keyboard, the close action does not run on Escape,
 which cancels a field; bound to another key it runs.
 
+### What a key prints
+
+A key is a place, and a program that says "press E" has to name it by what
+the person sees on it: `FNL_KEY_Y` is Z on a German keyboard and `FNL_KEY_Q`
+is A on a French one. `fnl_key_name()` cannot be that name, being the one a
+config file keeps. `FNL_EVENT_TEXT` knows, but only once the key has been
+pressed. The library holds the layout already on three backends, and a
+program that wants it from outside has to open a second connection to the
+server -- which on Wayland is never told the active group, that being sent to
+the window with the keyboard alone. So `fnl_key_label()` answers it, a key at
+a time.
+
+**The label is the character typed with nothing held, and its capital where
+Shift types that.** An engraved letter is a capital, and only the library can
+say when to write one: capitalising the plain character is wrong for the
+French 2, whose e acute has a 2 over it and is engraved as it is.
+`key_label_case()` is the rule, over each backend's own case table, with the
+three letters no table pairs as their layouts do: Turkish's two i's, and
+Greek's final sigma, whose capital is the key beside it. The digits get no
+such treatment: a French digit row answers `&`, `é`, `"`, what the key types.
+The second and third characters a key may have engraved are left out; a label
+is for finding the key.
+
+**A dead key is its accent, and the keypad its digits.** The accent is the
+spacing form (`dead_spacing()`), which is what is engraved. The keypad is
+read with Num Lock on, whatever it is, for `FnlKey`'s reason: a place does not
+move with a lock.
+
+**What cannot be seen is no label.** Space, Enter and Tab type characters
+with nothing to draw, Escape and the arrows none; for these, for a combining
+mark with nothing under it and for a key that types two characters
+(Windows's Arabic lam-alef) the call says false, and the caller has
+`fnl_key_name()` for all of them. Words for those keys ("Entf", "Suppr")
+would be a table of languages, which is the caller's to have.
+
+**One table, written by the pump and read by any thread.** The layout is the
+pump's, and a label is wanted where text is drawn, on a render thread. So a
+backend hands over the whole table when it learns the layout and when that or
+the group changes (`host_key_labels()`), a code point a key in
+`Host::key_label`, each an atomic word, and the call reads one of them.
+Nothing waits on a lock, and a program that asks for every label in every
+frame pays nothing worth keeping them for. The table is the host's because
+the keyboard is.
+
+**There is no event for a change.** `host_key_labels()` compares, and where
+a key moved it asks for a frame of every window: a label drawn from
+`on_overlay` is redrawn, on a window at rest too, and nobody has to remember
+to handle anything. An event would have been one more value in a stable enum,
+for a program that keeps a copy it does not need. One that does keep one can
+compare it as cheaply as it could handle an event.
+
+**The change is heard without a key.** Each backend had the layout for text
+alone, where the next key is early enough:
+
+- *Wayland*: `wl_keyboard.keymap`, and `modifiers` where the group moved. The
+  compositor sends both on its own, the second to the focused window.
+- *X11*: the XKB events that mark the keymap stale do so still, and it is
+  read again at the end of the pump's turn, once for the burst, where it was
+  the next key that waited for it. The group comes from `XkbStateNotify`,
+  selected for the effective group alone or every Shift would send one, and
+  from `XkbGetState` at the open. A server without XKB says no group but in a
+  key's state, so its labels are the first group's.
+- *KMS*: at the load and at a group key, both the library's own.
+- *Win32*: `WM_INPUTLANGCHANGE`. `ToUnicodeEx` is asked with the flag that
+  leaves the dead-key state alone (Windows 10 1607), and not
+  `MapVirtualKey`'s `MAPVK_VK_TO_CHAR`, which answers A to Z for the letters'
+  codes whatever the layout has there. **Unverified** on Windows itself: the
+  lookup was run under Wine 11.22, in a program of its own.
+- *Cocoa*: AppKit's `NSTextInputContextKeyboardSelectionDidChangeNotification`
+  and each focus, which is when the board is asked for. `UCKeyTranslate` over
+  the input source's layout data, its functions found by name as
+  `KBGetLayoutType` is, so that Carbon stays off the link line. **Unverified.**
+
+Seen on 2026-12-28, with the testbed's `--key-labels` and a window at rest
+that draws two labels: X11 on Xvfb, `setxkbmap` to de, fr, ua, tr, gr and
+"us,ua" with the group locked to each; Wayland on `kwin_wayland --virtual`,
+four layouts switched by KWin. No key was pressed in either, every change was
+one line, and the resting window drew two frames for it. `verifykeymap` holds
+the rule itself.
+
 ### Text entry
 
 `fnl_set_text_input()` switches it on, and while it is on a key press is
@@ -5315,10 +5395,11 @@ layout for the life of the window. So the backend selects (`xkb_ask()` in
 `x11_ext.c`) `NewKeyboardNotify` and `MapNotify`, hand-encoded like the rest —
 and `MapNotify` is selected by `affectMap` and `map`, not by `selectAll`, which
 it ignores: with those at zero the request succeeds and no event is ever sent.
-The events only mark the layout stale; it is read again by the next key that
-types, because a layout change arrives as a burst of them and each read is a
-round trip on the thread that pumps input — one, not two: both requests are sent
-before either reply is collected.
+The events only mark the layout stale; it is read again at the end of the
+pump's turn, for the labels (*What a key prints*), or by a key that types
+before that, because a layout change arrives as a burst of them and each read
+is a round trip on the thread that pumps input — one, not two: both requests
+are sent before either reply is collected.
 
 What that leaves out, stated rather than hidden:
 
@@ -12609,8 +12690,8 @@ middle of a window still 1920 wide is then the Samsung's.
 alone. A server whose keycodes are not evdev's numbers the same keys
 otherwise, and every XKB keymap names each key by where it sits -- `<AC01>`,
 `<UP>` -- whatever its keycode or the layout. The names are re-read after
-any XKB keyboard event, by the next key. With the thinkpad's server switched
-to xfree86's keycodes under a running testbed (`setxkbmap -keycodes
+any XKB keyboard event, by the end of the turn. With the thinkpad's server
+switched to xfree86's keycodes under a running testbed (`setxkbmap -keycodes
 xfree86`), twelve keys sent by their xfree86 codes -- Up at 98, Home at 97,
 the right Control, Alt and keypad Enter among them -- were each named right,
 where the subtraction would have named 98 the keypad's divide; switched
@@ -16656,6 +16737,7 @@ image as well.
 | a move to another kernel driver is not drawn across | `FNL_FAULT=gpu-driver-uncrossed`, the same | `GPU driver: not drawn across the move (FNL_FAULT)`, `GPU driver: the frames pause for this move and every later one`, and the move made as before, the window drawn on the GPU moved; the next move paused without asking. Run on schenker, KMS, gc tree, a move each way: 1.40 and 0.77 s without a frame |
 | something of NVIDIA's driver is left in the process before a move | `FNL_FAULT=gpu-driver-leftover`, the same | `GPU driver: (FNL_FAULT) is open in this process with no renderer built, so … stays on …`, `GPU driver: no move offered from now on: …`, the window drawn again where it was, and the list without the move entry. Run on schenker, KMS, gc tree, the GPU on nouveau |
 | a move to another renderer's GPU will not build | `FNL_FAULT=renderer-move-refused@1` in a Debug tree, then the GPU box onto another renderer's GPU | `… would not draw here (… refused (FNL_FAULT)); back to …`, and the window drawn again with the renderer and the GPU it had |
+| no keyboard layout to name the keys by | `FNL_FAULT=no-key-labels`, the testbed's `--key-labels` | `key labels: none`: `fnl_key_label()` false for every key |
 | KMS with no keymap data | `FNL_FAULT=kms-no-keymap` | one line, `no keymap for layout …`; keys arrive and text entry types nothing |
 | KMS with no cursor plane | `FNL_FAULT=kms-no-cursor` | one line, `… so the pointer is not shown`; the round still aims by the echo |
 | KMS's cursor plane refusing its commits | `FNL_FAULT=kms-cursor-legacy` | three refused with nothing taken, then `KMS: the cursor plane took no atomic commit (…); the legacy cursor ioctl is used`, once, and the pointer drawn by the legacy ioctl for that window's life |

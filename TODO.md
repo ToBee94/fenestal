@@ -402,6 +402,10 @@ desk's GNOME, Wayland and X11, on 2026-12-16 (the ledger,
   frames; keys under PointerRoot with no manager, a key waiting for the
   focus; a resize drag with `FNL_X11_PRESENT_LOG=1`, a dropped completion of
   the retired chain logged and none taken for the new one's.
+- **What the keys print on KMS** (DESIGN *What a key prints*): the testbed's
+  `--key-labels` with `--layout=de,us` and a group key, whose press should
+  write the other layout's line. `verifykeymap` holds the lookup; the backend's
+  two calls have not run.
 - **weston**: a presentation global, a seat and a cursor-shape manager each
   taken away and offered again (`--modules`, or a nested compositor).
 - **The pixel scene** (DESIGN *The pixel scene*): no round has run one.
@@ -432,6 +436,10 @@ Tools optional feature), so the checks that name it wait on that.
 - **Win32 with a CJK input method**: nothing composed with text entry off; a
   commit longer than 255 UTF-16 units arriving whole; the candidate list
   beside the caret on a window not at the screen's origin.
+- **What the keys print on Win32** (`key_labels_update()`, run under Wine
+  alone): the testbed's `--key-labels` over U.S., German, French and
+  Ukrainian switched by Win+Space, the keypad with Num Lock off, and an
+  accent typed across a switch still composing with its letter.
 - **Win32's held keys at focus** with each layout's codes kept, a layout
   switch while the window is away included.
 - **The `win64-msvc` tree on a Windows with no Visual C++ redistributable**:
@@ -452,6 +460,10 @@ Tools optional feature), so the checks that name it wait on that.
   of the key window; one scale publish a backing change; a logout and a
   restart with the testbed open, and Cmd+Q and the Dock's Quit closing the
   window as before.
+- **What the keys print on Cocoa** (`key_labels_update()`, by reading and
+  not yet run): the testbed's `--key-labels` on U.S., German, French and
+  Ukrainian, switched from the menu; an ISO board's key left of 1; a Japanese
+  input method, whose labels should be the layout's under it.
 - **TAAU's depth history** in Metal's second colour attachment.
 
 ### The harness

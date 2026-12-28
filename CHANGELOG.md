@@ -24,6 +24,14 @@ minor's node, since 1.2.0 was released without them.
   overlay. `FnlFrame::scene_w_px` and `fnl_scene_size_px()` report the render
   grid. A grid the device has no room for costs the supersampling alone, at
   that size.
+- **What is printed on a key.** `fnl_key_label()` gives the character a key
+  has under the keyboard layout in force, as UTF-8 and a letter as its
+  capital: "Z" for `FNL_KEY_Y` on a German keyboard, "A" for `FNL_KEY_Q` on
+  a French one. False for a key that prints nothing and while the layout is
+  not known, where `fnl_key_name()` stands in. A change of layout asks for a
+  frame, so a label drawn from `on_overlay` follows it. On every backend;
+  not yet run on KMS, Windows and macOS. The testbed's `--key-labels` writes
+  them out.
 - **Audio: a stream's mix kept to a file.** `fnl_audio_capture_start()`
   keeps what a stream plays, after the limiter and its gain, and
   `fnl_audio_capture_stop()` writes it as a 32-bit float WAV;
