@@ -2997,6 +2997,10 @@ struct FnlApp {
 	 * titlebar controls filter their size list against it from *both*
 	 * threads, and the two have to filter to the same list. */
 	int pub_out_w_pt, pub_out_h_pt;
+	/* The followed output's own mode in pixels (want_out_mode_w), 0 by 0
+	 * where the backend publishes none: the size list's fullscreen row,
+	 * published beside the room for the same reason. */
+	int pub_out_mode_w, pub_out_mode_h;
 	bool pub_csd;
 	/* The titlebar band the published figures were measured against, in
 	 * points -- 0 in fullscreen. */

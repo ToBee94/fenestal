@@ -891,6 +891,48 @@ static void section_titlebar(Port *p)
 		check("each row is a pick the state follows", !missed,
 			  missed ? missed : "");
 	}
+	/* The output's own size, where the backend publishes its mode, is one
+	 * row, the last, and the list is widened for it past the box, which
+	 * stays as wide as the window sizes. Its pick is fullscreen, which
+	 * section_window's knobs already go through, and is not made here. */
+	n = controls_get(p, c, CTL_MAX);
+	const Ctl *size = ctl_by_name(c, n, "size");
+	if (size) {
+		const double box_w = size->w;
+		click_ctl(p, size);
+		sleep_s(0.3);
+		n           = controls_get(p, c, CTL_MAX);
+		int rows    = 0;
+		int full_at = -1;
+		int fulls   = 0;
+		const Ctl *last = NULL;
+		for (int i = 0; i < n; i++) {
+			if (strcmp(c[i].name, "size_row") != 0)
+				continue;
+			const size_t len = strlen(c[i].label);
+			if (len >= 10 && !strcmp(c[i].label + len - 10, "fullscreen")) {
+				full_at = rows;
+				fulls++;
+			}
+			last = &c[i];
+			rows++;
+		}
+		check("the size box lists sizes", rows >= 2, "");
+		check("a fullscreen row is the last, and one",
+			  fulls == 0 || (fulls == 1 && full_at == rows - 1),
+			  last ? last->label : "no rows");
+		if (fulls && last) {
+			char detail[128];
+			snprintf(detail, sizeof detail, "%s: %.0f against the box's %.0f",
+					 last->label, last->w, box_w);
+			check("the list is widened for the fullscreen row",
+				  last->w > box_w, detail);
+		}
+		/* The box again is the way out, with no row picked. */
+		n = controls_get(p, c, CTL_MAX);
+		click_ctl(p, ctl_by_name(c, n, "size"));
+		sleep_s(0.3);
+	}
 }
 
 /* What the state says of the two knobs a section_window check asks of the

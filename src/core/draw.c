@@ -267,6 +267,8 @@ void app_publish_window(App *a, const FnlDrawState *ds)
 	a->pub_scale120  = scale120(a);
 	a->pub_out_w_pt  = ds->out_w_pt;
 	a->pub_out_h_pt  = ds->out_h_pt;
+	a->pub_out_mode_w = a->want_out_mode_w;
+	a->pub_out_mode_h = a->want_out_mode_h;
 	a->pub_csd       = csd;
 	a->pub_bar_h     = ds->bar_h;
 	fnl_mutex_unlock(&a->lock);
