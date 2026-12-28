@@ -1656,7 +1656,8 @@ if(FNL_CHECKS_BUILT)
                          src/backend/keymap_xkb.c src/backend/keymap_rules.c)
     set(_fuzz_font_src   tools/fuzz/fuzz_font.c)
     set(_fuzz_text_src   tools/fuzz/fuzz_text.c src/core/text_measure.c
-                         src/core/error.c ${FNL_FONT_STUB})
+                         src/core/text_glyphs.c src/core/error.c
+                         ${FNL_FONT_STUB})
     set(_fuzz_json_src   tools/fuzz/fuzz_json.c src/core/json.c)
     set(_fuzz_keymap_runs 3000)
     set(_fuzz_rules_runs  3000)
@@ -1682,9 +1683,10 @@ if(FNL_CHECKS_BUILT)
     foreach(_h keymap rules font text json)
         fnl_host_tool(fuzz_${_h} SANITIZED ${_fuzz_${_h}_src}
                       tools/fuzz/replay.c)
-        if(_h STREQUAL json AND NOT MSVC)
-            # json_num() asks isfinite(), which FreeBSD's libc has in libm.
-            target_link_libraries(fuzz_json PRIVATE m)
+        if(_h MATCHES "^(json|text)$" AND NOT MSVC)
+            # json_num() asks isfinite(), which FreeBSD's libc has in libm,
+            # and a character's resampling floorf().
+            target_link_libraries(fuzz_${_h} PRIVATE m)
         endif()
         set(_targets fuzz_${_h})
         # Built for a hand to run, and so this tree's own alone.
@@ -1949,6 +1951,7 @@ endif()
 set(FNL_CORE_SOURCES
     src/core/app.c src/core/error.c src/core/frame.c
     src/core/decor.c src/core/text_measure.c src/core/text_atlas.c
+    src/core/text_glyphs.c src/core/glyph_atlas.c
     src/core/draw.c
     src/core/overlay.c src/core/api_overlay.c src/core/api_state.c
     src/core/icon.c

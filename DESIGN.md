@@ -2692,6 +2692,9 @@ src/core/      every platform's. Names no window server and no graphics API,
   overlay.c      every primitive, appended, and the palette
   text_measure.c UTF-8, the glyph table, the width of a string
   text_atlas.c   the glyph atlas decoded ahead of the renderer that wants it
+  text_glyphs.c  the program's own characters: the pictures it gave, and one
+                 made for a window's scale
+  glyph_atlas.c  those characters' place in a window's atlas
   api_overlay.c  the public drawing calls, over the appenders
   api_state.c    the public knobs and the diagnostics
   metrics.c      the metrics panel, and the process's CPU, RAM and GPU
@@ -12130,7 +12133,8 @@ from `TEXT_BODY`.
   never a chain.
 
 `U+FFFD` is in every set deliberately. A code point no bundled face maps at
-all — CJK, an emoji, an arrow — has no glyph index, so `cell_for()` hands back
+all — CJK, an emoji, an arrow — has no glyph index, so unless the program gave
+a picture of it (*Characters of the program's own*) `cell_for()` hands back
 the replacement character's cell and it draws as `���`: visible at a glance
 rather than silently blank. `verifyfont` checks that every absence is exactly
 where a set says it should be, that every code point face 0 maps is drawn at
@@ -12187,6 +12191,92 @@ summing the cells' advances is a different distance and drifts by 8 px over a
 which is the distance the pen is approximating. The proportional case is the
 other way round: there the cells *are* what the pen steps by, so summing them is
 exact.
+
+### Characters of the program's own
+
+No bundled face has the scripts of East Asia, and no face that has them can be
+baked for everybody: some thousand characters at two sizes and seven scales
+are most of today's atlas, and Chinese alone is a dozen times as many. Reading
+a font file would want a rasteriser and a shaper in a library that has
+neither. So a program draws the characters it needs itself, ahead of time or
+with a rasteriser it has anyway, and `fnl_glyphs_add()` takes the pictures
+(API 1.3). What programs did without it was to draw such text as images,
+beside the library's: with a measure, a wrap and an elision of their own, over
+or under the text instead of in it, and never in the titlebar.
+
+**Coverage, a byte a pixel or three.** The bake's own format is three, one an
+emitter, and `FNL_GLYPH_LCD8` is that. `FNL_GLYPH_A8` is what every rasteriser
+puts out and a third of the bytes; it is spread over the three when it goes
+into the atlas, so the shader and its blend know one format.
+
+**The size a picture was drawn for is a text size and a scale**, not a number
+of pixels. The scale is the window's word (`fnl_scale120()`), so the picture a
+frame wants is an exact match and not a rounding, and a program that draws for
+what the call returns gets its own pixels back, unscaled. Where there is no
+match a cell is resampled on the CPU by a box filter from the nearest larger
+picture, over all sizes, or from the largest: once a character and scale, and
+not at every frame by the sampler, which reads four texels and thins a stroke
+drawn at half its size.
+
+**The pictures are the process's.** `fnl_text_width()` and its siblings have
+no window to ask, so a set a window would be a set they cannot see. The store
+(`text_glyphs.c`) is a table of 256-character pages and a list of pictures a
+character behind one lock, taken for one picture at a time, so that five
+thousand added in a call never hold a frame up. A generation counts the
+changes, and the measure's memo, a kept recording and the title's width are
+stale under another one.
+
+**One atlas.** A window's own characters are in the texture its baked glyphs
+are in, 2048 rows after them (`glyph_atlas.c`). So a string of both is one
+draw with one descriptor and one push, a rectangle comes before or after it
+as it does for any text, and no renderer's text pass changed; each has one new
+entry, `glyphs_upload`, which copies rectangles into the rows on the queue
+ahead of the frame and waits for nothing. The rows are shelves of cells of
+like height, and a full atlas empties the shelf longest undrawn. At 100 % they
+hold some 8,700 characters of 14 pixels and at 200 % 2,200 of them, more than
+a window shows; a frame with more than fit draws the rest as U+FFFD, and the
+log says so once.
+
+The rows exist only once a picture does: 6 MiB on the device and the same in
+the process, which nobody pays who gives none. The first one given while a
+window is up makes the atlas again with them. Its bake is decoded on the
+prefetch's thread, and the two or three frames until it is there leave the
+characters' room blank rather than wait. A device with no texture that tall,
+or no room, keeps the atlas it had.
+
+**The advance is the program's in `TEXT_UI` and columns in the other two.** The
+overlay's columns line up because every character has one advance, so a
+character of the program's own takes whole ones: rounded up, with a quarter of
+a column forgiven, which makes two of an ideograph 14 points wide on a grid of
+8. In both, the width is the widest any of its pictures gives, in points of
+1/1024, and so the same at every scale: a layout a program worked out at one
+is right at another, as with the baked faces.
+
+**A line breaks between ideographs**, where the scripts written without spaces
+expect it, and not before a closing bracket, a stop or a small kana, nor after
+an opening bracket: the classes of UAX #14 that those scripts use, cut to a
+table. Only in a program that has given characters: one that has not sees
+U+FFFD there, and wraps as it did.
+
+**A baked character stays the bake's.** A picture of one is counted as taken
+and not kept, so a program hands over a face's whole range without asking which
+characters are missing, and Latin text looks alike in every program.
+
+Turned down: a second texture for these characters, which is a branch in three
+shaders or a draw a run of text, and an order to keep between them; the rows in
+every atlas from the start, simpler by the remaking and 6 MiB dearer for
+everyone; copying the old atlas over on the GPU instead of decoding it again,
+quicker and one more path in each renderer that is seldom taken; and a call
+that asks whether a character is there, which nothing here needs.
+
+Measured on one desk (Radeon RX 9070 XT, RADV, a release tree, a machine under
+load, 2026-12-28): 5000 pictures of 14 pixels are given in 6 to 11 ms and take
+1.3 MiB, 15,000 at the three sizes 5 to 12 ms and 4.9 MiB. With none given, 60
+lines of 57 characters take 3354 cycles a line to append and took 3334 before,
+the frame is the same to the pixel at 100, 125 and 200 %, and the widths of
+every code point to U+2FFFF and 180,000 wrapped and cut lines are the same. A
+frame that shows 540 characters never drawn before costs the CPU 0.8 ms
+instead of 0.1.
 
 ### Licence
 
@@ -16659,6 +16749,9 @@ image as well.
 | KMS with no keymap data | `FNL_FAULT=kms-no-keymap` | one line, `no keymap for layout …`; keys arrive and text entry types nothing |
 | KMS with no cursor plane | `FNL_FAULT=kms-no-cursor` | one line, `… so the pointer is not shown`; the round still aims by the echo |
 | KMS's cursor plane refusing its commits | `FNL_FAULT=kms-cursor-legacy` | three refused with nothing taken, then `KMS: the cursor plane took no atomic commit (…); the legacy cursor ioctl is used`, once, and the pointer drawn by the legacy ioctl for that window's life |
+| no atlas with rows for the program's own characters | `FNL_FAULT=glyph-atlas-room` with `examples/glyphs.c` | `the program's own characters are drawn as U+FFFD: …`, once, the baked text unchanged and the layout as wide as before |
+| those rows full in one frame | `FNL_FAULT=glyph-atlas-full`, the same | `more of the program's own characters in one frame than the glyph atlas has room for; …`, once, those characters U+FFFD, and the window at rest still rests |
+| the device refusing the copy of a new character | `FNL_FAULT=glyph-atlas-upload`, the same | `… drawn as U+FFFD: the device did not take them`, once, until the scale changes or the device is made again |
 | the glyph atlas outside VRAM | `FNL_FAULT=atlas-out-of-vram` | `the glyph atlas is in system memory: …` where the device allows one (NVK); `… is in VRAM, the only memory this device allows it …` where it does not (`anv` on the HD 630); the text unchanged either way |
 | KMS with no device for the display | `FNL_FAULT=kms-no-display` | `KMS: FNL_FAULT: no device takes …; drawing offscreen and copying each frame onto …`, and the copy path on a device that has a display |
 | KMS's copy path with no headless surface | `FNL_FAULT=kms-no-display,kms-no-headless` | `KMS: no headless surface for the GPU that will draw; it draws into images of its own`, and the frames by the copy path from the renderer's own images, as NVIDIA's own driver has them without the fault. Run under the fault on both laptops (gc, nouveau): Intel's, NVK and llvmpipe, each move |

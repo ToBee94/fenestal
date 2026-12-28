@@ -1792,8 +1792,10 @@ static bool swapchain_adopt(App *a, const Latch *l, int m)
 	 * the 17-45 ms of it overlaps the drain the renderer makes before it
 	 * replaces the texture, and not after it. From this thread, which is
 	 * also the one that takes it. */
-	if (scale_index(l->s) != a->font_si)
+	if (scale_index(l->s) != a->font_si) {
+		a->glyph_refused = false; /* another atlas, asked afresh */
 		text_atlas_prefetch(scale_index(l->s));
+	}
 	if (RENDERER(a)->scale_changed(a, l->s) < 0)
 		fnl_log(FNL_LOG_WARN,
 				"no glyph atlas for this scale; text is not drawn "
@@ -2944,6 +2946,8 @@ void *render_loop(void *arg)
 		 * frame the pacing never budgets for. */
 		if (a->resting)
 			app_metrics_sample(a, a->latch_time);
+
+		glyph_atlas_turn(a);
 
 		bool stale       = false;
 		const bool moved = draw_state_update(a, &l, &stale);

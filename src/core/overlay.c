@@ -413,6 +413,7 @@ void text_begin(App *a, uint32_t img)
 	a->text_img   = img;
 	a->text_count = 0;
 	a->text_drawn = 0;
+	glyph_atlas_begin(a);
 }
 
 /* Append one string, UTF-8; text_end() draws it.
@@ -475,14 +476,20 @@ void text_draw(App *a, int x, int y, TextSize sz, const float color[4],
 	 * time takes a box each until App::ink has none left, and from there on
 	 * widens whatever box is nearest over the scene between. */
 	const uint32_t first = a->text_count;
+	const bool own       = glyphs_any();
+	int cols; /* the pen's columns past this glyph, monospaced */
 	float ix0 = 0.0f, iy0 = 0.0f, ix1 = 0.0f, iy1 = 0.0f;
 
-	for (int i = 0; *s; i++) {
+	for (int i = 0; *s; i += cols) {
 		if (i > max_i)
 			break;
 
 		uint32_t cp = (unsigned char)*s;
 		const GlyphCell *cl;
+		GlyphCell mine;
+		float q = qf;
+		float adv_px;
+		cols = 1;
 		if (cp < 0x80) {
 			/* Nearly everything drawn is ASCII, which has its own table: the
 			 * glyph without a decode or a call across files. A cell this
@@ -492,12 +499,30 @@ void text_draw(App *a, int x, int y, TextSize sz, const float color[4],
 			const int gi = FONT_ASCII[cp];
 			cl = gi >= 0 && row[gi].x != FONT_CELL_ABSENT ? &row[gi]
 														  : cell_for(row, cp);
+			if (!cl)
+				continue;
+			adv_px = (float)cl->adv * step;
 		} else {
-			s  = utf8_next(s, &cp);
-			cl = cell_for(row, cp);
+			int32_t adv_pt   = 0;
+			GlyphFound found = GLYPH_NONE;
+			s                = utf8_next(s, &cp);
+			if (own && !text_baked(cp))
+				found = glyph_place(a, cp, sz, &mine, &adv_pt);
+			cl = found == GLYPH_DRAWN ? &mine : cell_for(row, cp);
+			if (!cl)
+				continue;
+			adv_px = (float)cl->adv * step;
+			if (found != GLYPH_NONE) {
+				/* The advance it was measured with, whatever is drawn. */
+				adv_px = (float)adv_pt * (float)s120 /
+						 (120.0f * (float)GLYPH_ADV_ONE);
+				if (mono)
+					cols = text_adv_columns(sz, adv_pt);
+				/* Made for this very scale, past the ladder's ends too. */
+				if (found == GLYPH_DRAWN)
+					q = 1.0f;
+			}
 		}
-		if (!cl)
-			continue;
 		/* Do not hoist the monospaced pen to a start and a step: that is
 		 * algebraically equal and not the same answer, straddling a rounding
 		 * tie about once in ten thousand positions.
@@ -509,7 +534,7 @@ void text_draw(App *a, int x, int y, TextSize sz, const float color[4],
 						  : origin_px + (int)(pen_prop + 0.5f);
 		/* Stepped before the glyph is drawn rather than after: a glyph with no
 		 * ink still moves the pen, and the width measure counts it. */
-		pen_prop += (float)cl->adv * step;
+		pen_prop += adv_px;
 
 		if (!cl->w || !cl->h)
 			continue; /* space, or a blank glyph */
@@ -519,9 +544,9 @@ void text_draw(App *a, int x, int y, TextSize sz, const float color[4],
 		/* The offsets scale with the box: they are the bitmap's placement
 		 * relative to the pen, in the grid it was baked for. The pen itself
 		 * does not -- it was computed at the true scale to begin with. */
-		const float gx = (float)pen_px + (float)cl->left * qf;
-		const float gy = (float)base_px + (float)cl->top * qf;
-		const float gw = (float)cl->w * qf, gh = (float)cl->h * qf;
+		const float gx = (float)pen_px + (float)cl->left * q;
+		const float gy = (float)base_px + (float)cl->top * q;
+		const float gw = (float)cl->w * q, gh = (float)cl->h * q;
 		/* A glyph wholly outside the image takes no slot: a long line
 		 * cut by the window's edge would fill the stream with ink nobody
 		 * sees and refuse the glyphs after it. */

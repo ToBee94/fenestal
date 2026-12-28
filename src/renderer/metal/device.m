@@ -671,6 +671,7 @@ const FnlRendererVtbl fnl_renderer_metal = {
 	.image_free            = mt_image_free,
 	.overlay_scissor       = mt_overlay_scissor,
 	.text_end              = mt_text_end,
+	.glyphs_upload         = mt_glyphs_upload,
 	.overlay_cover         = mt_overlay_cover,
 	.cover_release         = mt_cover_release,
 	.pixels_created        = mt_pixels_created,

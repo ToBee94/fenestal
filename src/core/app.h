@@ -2694,6 +2694,14 @@ struct FnlApp {
 
 	int font_si; /* baked scale index, or -1 */
 	int font_atlas_w, font_atlas_h;
+	/* The program's own characters (glyph_atlas.c): the atlas's last rows,
+	 * which `font_atlas_h` counts, or 0; what is in them, NULL until some
+	 * are; whether the room was refused for this atlas; and the generation
+	 * the last turn saw. */
+	int glyph_rows;
+	struct GlyphAtlas *glyphs;
+	bool     glyph_refused;
+	uint32_t glyph_gen;
 
 	GlyphInstance *text_map[OVERLAY_MAX_IMAGES];
 	uint32_t text_count; /* glyphs appended this recording */
@@ -4076,6 +4084,10 @@ FNL_MUST_USE FnlResult text_load_cells(void);
  * One take settles the slot, and a take with nothing started is free, so a
  * failed init calls it too. text_measure.c. */
 void text_atlas_prefetch(int si);
+/* Whether a take for `si` would find the bytes ready, the decode started by
+ * the first ask: true as well where there is nothing to wait for, the slot
+ * being another scale's or the thread not to be had. */
+bool text_atlas_ready(int si);
 unsigned char *text_atlas_take(int si, size_t bytes);
 /* The width to *reserve* for a string, in logical points: what no baked scale
  * would draw it wider than. It never reads the scale in force, so both
@@ -4144,6 +4156,72 @@ const GlyphCell *cell_for(const GlyphCell *row, uint32_t cp);
 /* Whether the scale in force is off the end of the baked ladder, so the
  * atlas nearest it is being stretched rather than matched. */
 bool text_resampled(const App *a);
+
+/* Whether a baked face carries the code point. */
+bool text_baked(uint32_t cp);
+/* The columns a monospaced size gives a character: 1, but for the program's
+ * own, whose advance text_adv_columns() rounds to whole ones. */
+int text_columns(uint32_t cp, TextSize sz);
+int text_adv_columns(TextSize sz, int32_t adv);
+
+/* ---- text_glyphs.c --------------------------------------------------------
+ * The program's own pictures of characters (fnl_glyphs_add()), the
+ * process's. Any thread, under a lock of the store's own. */
+
+/* An advance's unit: a point is this many, so that a sum of them does not
+ * drift where a rounded pixel would. */
+#define GLYPH_ADV_ONE 1024
+/* Whether there are any, and a figure that changes with every change of
+ * them: one atomic load each, which is all that text without them pays. */
+bool     glyphs_any(void);
+uint32_t glyphs_gen(void);
+/* The advance of `cp` at a size, the same at every scale; false where no
+ * picture was given. */
+bool glyph_advance(uint32_t cp, TextSize sz, int32_t *adv);
+/* The same, and which picture a scale would be drawn from: a number no other
+ * picture has, or 0 for none. */
+uint32_t glyph_look(uint32_t cp, TextSize sz, int s120, int32_t *adv);
+/* That picture, for exactly this scale, in the atlas's own form: three
+ * texels to the pixel, into `out` of GLYPH_CELL_BYTES, its rows packed.
+ * `cl` is given its size and offsets, and no place. False where there is
+ * none, or it would pass FNL_GLYPH_SIDE_MAX. */
+#define GLYPH_CELL_BYTES                                                       \
+	((size_t)3 * FNL_GLYPH_SIDE_MAX * FNL_GLYPH_SIDE_MAX)
+bool glyph_render(uint32_t cp, TextSize sz, int s120, GlyphCell *cl,
+				  unsigned char *out);
+
+/* ---- glyph_atlas.c --------------------------------------------------------
+ * Those a window shows, in the rows its atlas has below the baked ones. All
+ * of it the render thread's. DESIGN *Characters of the program's own*. */
+
+typedef struct GlyphAtlas GlyphAtlas;
+
+/* The rows below the bake: with the tallest, 1759 at 2.0, still inside the
+ * 4096 every Vulkan device takes. */
+#define GLYPH_ROWS 2048
+/* For the renderer's atlas build: the rows to make room for now -- 0 for a
+ * program without characters of its own, and where they were refused -- and
+ * the atlas made, `h` rows of bake and `rows` after them, or let go. A build
+ * that fails with the rows is tried again without (glyph_atlas_refused()). */
+int  glyph_rows_wanted(const App *a);
+void glyph_atlas_made(App *a, int si, int w, int h, int rows);
+void glyph_atlas_gone(App *a);
+void glyph_atlas_refused(App *a, const char *why);
+/* Once a turn, ahead of the draw state: the room made where it is owed, and
+ * everything recorded again where the characters changed. */
+void glyph_atlas_turn(App *a);
+/* Around a recording: what has to be started afresh, and what the recording
+ * was the first to use handed to the renderer. */
+void glyph_atlas_begin(App *a);
+void glyph_atlas_end(App *a);
+void glyph_atlas_free(App *a);
+/* The program's character for the pen: its advance, and its cell in the
+ * atlas -- empty for a space, and for one whose room is still being made.
+ * GLYPH_NONE where the program gave none, and GLYPH_REFUSED, its advance
+ * alone set, where there is no room for it: both draw U+FFFD. */
+typedef enum { GLYPH_NONE, GLYPH_REFUSED, GLYPH_DRAWN } GlyphFound;
+GlyphFound glyph_place(App *a, uint32_t cp, TextSize sz, GlyphCell *cl,
+					   int32_t *adv);
 
 /* ---- drawing the text -----------------------------------------------------
  * Coordinates and sizes are in logical points; strings are UTF-8. BODY and

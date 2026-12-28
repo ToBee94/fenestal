@@ -126,6 +126,9 @@ void mt_overlay_flush_rects(App *a);
 void mt_overlay_flush_shapes(App *a);
 void mt_overlay_scissor(App *a, const FnlRect *r);
 FNL_MUST_USE FnlResult mt_text_end(App *a);
+/* The seam's glyphs_upload: the program's own characters into the atlas. */
+bool mt_glyphs_upload(App *a, const unsigned char *px, int pitch, int y0,
+					  const FnlRect *r, int n);
 /* The seam's overlay_cover: App::snap over the window at `alpha`. */
 bool mt_overlay_cover(App *a, float alpha);
 /* The seam's cover_release: the cover and the snapshot's buffer let go. */

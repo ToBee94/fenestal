@@ -44,6 +44,8 @@ fnl_text_height
 fnl_text_advance
 fnl_text_elide
 fnl_text_wrap
+fnl_glyphs_add
+fnl_glyphs_remove
 fnl_overlay_text_in
 fnl_overlay_text
 fnl_overlay_rect

@@ -2773,6 +2773,7 @@ const FnlRendererVtbl fnl_renderer_vulkan = {
 	.image_free            = vk_image_free,
 	.overlay_scissor       = vk_overlay_scissor,
 	.text_end              = vk_text_end,
+	.glyphs_upload         = vk_glyphs_upload,
 	.overlay_cover         = vk_overlay_cover,
 	.cover_release         = vk_cover_release,
 	.pixels_created        = vk_pixels_created,

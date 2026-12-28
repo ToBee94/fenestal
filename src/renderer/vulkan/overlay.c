@@ -657,8 +657,8 @@ static void upload_free(App *a, struct VkUpload *u)
 
 /* Take over a submitted upload's command buffer and staging pair. A full
  * table waits the queue out first, which is the old cost, once a burst. */
-static void upload_keep(App *a, VkCommandBuffer cb, VkBuffer stage,
-						VkDeviceMemory mem, void *map)
+void vk_upload_keep(App *a, VkCommandBuffer cb, VkBuffer stage,
+					VkDeviceMemory mem, void *map)
 {
 	if (VK(a)->uploads_n == IMAGE_UPLOADS_MAX)
 		vk_uploads_drain(a);
@@ -672,7 +672,7 @@ static void upload_keep(App *a, VkCommandBuffer cb, VkBuffer stage,
  * same countdown, with no staging pair: scene_target.c's layout change. */
 void vk_oneshot_keep(App *a, VkCommandBuffer cb)
 {
-	upload_keep(a, cb, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL);
+	vk_upload_keep(a, cb, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL);
 	VK(a)->oneshot_pending = true;
 }
 
@@ -813,7 +813,7 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		goto fail;
 
 	/* The staging pair through the same helper the arenas use, kept until
-	 * the queue is past the copy (upload_keep()): the upload is once an
+	 * the queue is past the copy (vk_upload_keep()): the upload is once an
 	 * image, not once a frame. */
 	VkBuffer stage      = VK_NULL_HANDLE;
 	VkDeviceMemory smem = VK_NULL_HANDLE;
@@ -901,9 +901,9 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 	 * submitted after this on the same queue, and the barrier above makes
 	 * the copy visible to everything behind it, so nothing here needs the
 	 * GPU to be done. The command buffer and the staging pair are kept
-	 * until the queue is past them (upload_keep()). A wait here was a drain
-	 * of the whole queue, with the frame being recorded behind it, once an
-	 * image. */
+	 * until the queue is past them (vk_upload_keep()). A wait here was a
+	 * drain of the whole queue, with the frame being recorded behind it, once
+	 * an image. */
 	const FnlResult rc = end_oneshot_nowait(a, cb);
 	if (rc < 0) {
 		vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
@@ -913,7 +913,7 @@ static bool image_upload(App *a, FnlImage *img, VkImageObj **out)
 		o->set = VK_NULL_HANDLE;
 		goto fail;
 	}
-	upload_keep(a, cb, stage, smem, smap);
+	vk_upload_keep(a, cb, stage, smem, smap);
 
 	*out = o;
 	return true;

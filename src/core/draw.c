@@ -581,6 +581,10 @@ FnlResult draw_overlay(App *a, const FnlDrawState *ds, uint32_t img)
 	if (ds->veil > 0.0f)
 		draw_veil(a, ds->veil, w, h);
 
+	/* What the frame's text was the first to use of the program's own
+	 * characters, to the device ahead of the frame itself. */
+	glyph_atlas_end(a);
+
 	/* Closes the three arenas. Everything above may append into them and
 	 * nothing below may, which is what the [overlay] tag in fenestal.h means
 	 * and what App::overlay_open enforces. */

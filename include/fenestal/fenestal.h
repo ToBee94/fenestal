@@ -65,9 +65,9 @@
  *   - a struct the library fills into your storage and that has neither
  *     `size` nor `stride` is frozen: FnlEvent, FnlMode, FnlOutputColor,
  *     FnlOverlayCounts, FnlColor, FnlAudioInfo and the interop Fnl*Gpu,
- *     *SceneLayout and *Scene structs. FnlIconImage and FnlBinding are
- *     frozen too, since an array of them is passed in. A new kind of event
- *     does not grow
+ *     *SceneLayout and *Scene structs. FnlIconImage, FnlBinding and FnlGlyph
+ *     are frozen too, since an array of them is passed in. A new kind of
+ *     event does not grow
  *     FnlEvent: its payload fits the union, or is fetched by length and a
  *     getter, as the composition and the clipboard are. FnlFrame is the
  *     library's own, handed to your callbacks by pointer, and may be
@@ -92,7 +92,9 @@
  * always-on-top, opacity and attention requests; a runtime move or a
  * minimum and maximum size of the window; clipboard images, rich text and
  * drag and drop (plain text is in); popups and dialogs; 32-bit targets;
- * fonts other than the baked faces; a log sink or a colour of a window's
+ * fonts other than the baked faces -- no font file is read, and what 1.3
+ * adds is pictures of characters the program drew itself
+ * (fnl_glyphs_add()); a log sink or a colour of a window's
  * own (the sink is the process's, the colour a host's);
  * a per-pixel motion input to FNL_AA_TAAU (the one vector is the contract);
  * and the Vulkan, Direct3D 12 and Metal capabilities beyond what each interop
@@ -2069,7 +2071,9 @@ typedef struct {
  *
  * Every size draws every code point the bundled Ubuntu faces carry, whichever
  * of the three a string is set at. A code point neither face carries -- CJK,
- * emoji, arrows, say -- is drawn as U+FFFD, the replacement character. */
+ * emoji, arrows, say -- is drawn with the picture the program gave for it
+ * (fnl_glyphs_add()), and as U+FFFD, the replacement character, where it gave
+ * none. */
 typedef enum {
 	FNL_TEXT_BODY  = 0, /* monospaced; the workhorse */
 	FNL_TEXT_LARGE = 1, /* monospaced; a readout to read across a room */
@@ -2119,12 +2123,106 @@ FNL_API void fnl_text_elide(char *dst, size_t cap, const char *src, int max_w,
  * source ends a line where it stands -- a run of them is still one break and
  * no empty line. Text that does not fit in `dst` stops
  * there, so a buffer too small is a shorter panel rather than a wrap that
- * never ends.
+ * never ends. With pictures of a program's own in use (fnl_glyphs_add()) a
+ * line also breaks between two Chinese, Japanese or Korean characters, which
+ * are written without spaces, and not ahead of a closing bracket or a full
+ * stop.
  *
  * The sibling of fnl_text_elide(): one line cut to a width, or several lines
  * fitted into it. Both read the same tables and are safe from [any] thread. */
 FNL_API int fnl_text_wrap(char *dst, size_t cap, const char *src, int max_w,
 						  FnlTextSize sz); /* [any] */
+
+/* ---- characters the baked faces lack ---------------------------------------
+ *
+ * Pictures of single characters, drawn by the program ahead of time or by a
+ * rasteriser of its own, which the library then sets in every string as it
+ * sets its own: the overlay's text calls, the titlebar, and every measure
+ * above. No font file is read and nothing is rasterised here.
+ *
+ *     FnlGlyph g = { .codepoint = 0x4f60, .size = FNL_TEXT_BODY,
+ *                    .scale120 = 120, .w = 14, .h = 14, .left = 0, .top = 12,
+ *                    .advance = 14.0f, .coverage = px };
+ *     fnl_glyphs_add(&g, 1);
+ *
+ * They are the process's, as the baked faces are, and not a window's: every
+ * window draws them, on every renderer and after a lost device, and they may
+ * be given before fnl_init() and stay past fnl_shutdown(). */
+
+/* What a byte of FnlGlyph::coverage is: how much of its area the character
+ * covers, 0 none and 255 all of it. Not a colour and not a gamma-encoded
+ * level: what FreeType, DirectWrite, Core Text or stb_truetype puts out as an
+ * 8-bit alpha is this. */
+typedef enum {
+	FNL_GLYPH_A8 = 0,      /* one byte a pixel */
+	FNL_GLYPH_LCD8 = 1,    /* three bytes a pixel, its red, green and blue
+							* emitters from left to right, as the baked faces
+							* are: FreeType's FT_RENDER_MODE_LCD */
+	FNL_GLYPH_FORMAT_COUNT /* a count; grows if a format is added */
+} FnlGlyphFormat;
+
+/* The most pixels a picture has a side, and the memory all of them may take
+ * together: a picture's bytes and some 48 more. 5000 of 28 x 28 pixels are
+ * 4 MiB. */
+#define FNL_GLYPH_SIDE_MAX 256
+#define FNL_GLYPHS_BYTES_MAX (64 * 1024 * 1024)
+
+/* One picture of one character. `size` and `scale120` say what it was drawn
+ * for: a character whose capital beside it is fnl_text_height(size) *
+ * scale120 / 120 pixels high. An em of 1.4 times that sits well beside the
+ * baked faces: 14 pixels for FNL_TEXT_BODY at 120.
+ *
+ * Frozen, as FnlIconImage is and for its reason: fnl_glyphs_add() takes an
+ * array of them. */
+typedef struct {
+	uint32_t       codepoint;
+	FnlTextSize    size;
+	int            scale120; /* fnl_scale120()'s unit: 240 at 200% */
+	FnlGlyphFormat format;
+	int            w, h;     /* pixels; 0 x 0 for a space */
+	int            left;     /* pixels from the pen to the first column */
+	int            top;      /* rows from the baseline up to the top edge of
+							  * the first row: FreeType's bitmap_top */
+	float          advance;  /* pixels the pen moves on */
+	int            stride;   /* bytes from a row to the next; 0 is packed */
+	const uint8_t *coverage; /* h rows, top first */
+} FnlGlyph;
+
+/* Take `count` pictures, copied before this returns, and answer how many were
+ * taken, from the first: `count`, unless one is out of range -- a surrogate,
+ * a control character, a side past FNL_GLYPH_SIDE_MAX, a scale outside 60 to
+ * 960 -- or there is no room for it, which the log says and which ends the
+ * call there.
+ *
+ * A character is drawn with the picture made for its size at the window's
+ * scale, pixel for pixel. Where there is none it is resampled from the
+ * nearest one larger, whichever size that was given for, else from the
+ * largest: one picture a character is enough to be read everywhere, and one
+ * for each size and scale the program is shown at is as sharp as the baked
+ * text. The same character, size and scale again replaces the picture. A
+ * character the baked faces carry keeps theirs, and its picture is not kept.
+ *
+ * In FNL_TEXT_UI the pen moves on by the advance. In the monospaced sizes it
+ * moves whole columns, so that columns still line up: the advance rounded up,
+ * less than a quarter of a column let go -- two for a Chinese character, as a
+ * terminal has it. Where a character's pictures have different advances the
+ * widest counts at every scale, so that a layout does not depend on the
+ * window's.
+ *
+ * Safe from [any] thread, at any time, a frame being drawn included: only the
+ * characters a window shows are uploaded, with the frame that first shows
+ * them. A window at rest shows new ones with its next frame, so follow this
+ * with fnl_invalidate(). The first picture ever given costs each window the
+ * room for them -- 6 MiB on the device and up to as much in the process --
+ * made beside the frames that go on: characters are missing from two or
+ * three of those, and from none where the first was given before fnl_run().
+ * Since 1.3. */
+FNL_API int fnl_glyphs_add(const FnlGlyph *glyphs, int count); /* [any] */
+
+/* Let go of every picture of the characters `first` to `last`, both included,
+ * at every size and scale: they are U+FFFD again. 0 to 0x10ffff is all of
+ * them. As safe, and as quick, as adding them. Since 1.3. */
+FNL_API void fnl_glyphs_remove(uint32_t first, uint32_t last); /* [any] */
 
 /* Which end of the rectangle a line of text is placed against: LEFT keeps
  * `x` as the pen's start, RIGHT makes `x + w` the string's right edge, and

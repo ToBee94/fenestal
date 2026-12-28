@@ -24,6 +24,16 @@ minor's node, since 1.2.0 was released without them.
   overlay. `FnlFrame::scene_w_px` and `fnl_scene_size_px()` report the render
   grid. A grid the device has no room for costs the supersampling alone, at
   that size.
+- **Characters the baked faces lack, as the program's own pictures.**
+  `fnl_glyphs_add()` takes pictures of single characters (`FnlGlyph`: a code
+  point, the size and scale it was drawn for, its advance and place, and its
+  coverage, a byte a pixel or three), and every string draws and measures
+  them from then on, the titlebar's included; `fnl_glyphs_remove()` lets a
+  range go. At any time and from any thread, in thousands, 64 MiB at most.
+  No font file is read. With any given, `fnl_text_wrap()` breaks a line
+  between two ideographs, kana or Hangul syllables with no space there.
+  `examples/glyphs.c` draws a dozen. A program that gives none draws and
+  measures as before.
 - **Audio: a stream's mix kept to a file.** `fnl_audio_capture_start()`
   keeps what a stream plays, after the limiter and its gain, and
   `fnl_audio_capture_stop()` writes it as a 32-bit float WAV;
