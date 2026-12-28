@@ -274,4 +274,7 @@ FENESTAL_1_3 {
 		fnl_audio_capture_start;
 		fnl_audio_capture_stop;
 		fnl_audio_capture_first_frame;
+
+		fnl_screenshot_request;
+		fnl_screenshot_take;
 } FENESTAL_1_2;

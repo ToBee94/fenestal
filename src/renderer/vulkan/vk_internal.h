@@ -551,6 +551,10 @@ bool scene_ensure_aa(App *a, bool want_ms, bool want_mlaa, bool want_taau);
 bool vk_overlay_cover(App *a, float alpha);
 /* The seam's cover_release: the cover and the snapshot's buffer let go. */
 void vk_cover_release(App *a);
+/* The seam's still_ entries: a screenshot's copy (frame.c). */
+void vk_still_prepare(App *a);
+void vk_still_poll(App *a);
+void vk_still_free(App *a);
 
 /* ---- text.c, overlay.c --------------------------------------------------- */
 

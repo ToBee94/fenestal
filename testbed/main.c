@@ -48,6 +48,14 @@
 /* Set by --text-input: text entry on from the first frame, so that a harness
  * can type at this program and read back what the layout made of it. */
 static bool text_input;
+/* --screenshot=FILE: the first window's frame, once it has drawn a few, as
+ * a binary PPM. Written where the event is drained, which is the render
+ * thread: a frame late once is nothing here, and a program that minds takes
+ * it on a thread of its own. */
+#define SCREENSHOT_AT 30u
+static const char *g_screenshot;
+static bool g_screenshot_asked;
+
 /* --cursor-image: the pointer as a picture the program draws, set once at
  * startup through fnl_set_cursor_image(). */
 static bool cursor_image;
@@ -656,6 +664,10 @@ static void usage(FILE *f, const char *prog)
 		"  --key-labels       what each key prints under the keyboard layout,\n"
 		"                     by the key's name, as a line on stderr: at the\n"
 		"                     first frame and at every change of layout.\n"
+		"  --screenshot=FILE  the window's 30th frame written as a PPM, the\n"
+		"                     program's area of it (fnl_screenshot_take());\n"
+		"                     stderr says \"screenshot: WxH in FILE\" or\n"
+		"                     \"screenshot: none\".\n"
 		"  --text-input       switch text entry on at startup. With\n"
 		"                     --echo-events each character a key types is a\n"
 		"                     line of its own, under the layout in force, and\n"
@@ -773,7 +785,7 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 		 * reader of pads, a finger that is no pointer. */
 		"--app-id=",       "--app-name=",       "--bare-titlebar",
 		"--cursor-image",  "--echo-events",     "--pads",
-		"--no-touch-pointer", "--key-labels",
+		"--no-touch-pointer", "--key-labels",    "--screenshot=",
 	};
 
 	for (int i = 1; i < argc; i++) {
@@ -916,6 +928,10 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 		}
 		if (!strcmp(arg, "--cursor-image")) {
 			cursor_image = true;
+			continue;
+		}
+		if (!strncmp(arg, "--screenshot=", 13)) {
+			g_screenshot = arg + 13;
 			continue;
 		}
 		if (!strcmp(arg, "--frame-times")) {
@@ -1258,6 +1274,32 @@ static void pad_report(FnlApp *app, const FnlEvent *ev)
 		fprintf(stderr, "pad %d: no rumble\n", ev->pad.pad);
 }
 
+/* --screenshot's picture, as FNL_EVENT_SCREENSHOT says it is there. */
+static void screenshot_write(FnlApp *app)
+{
+	int w, h;
+	const size_t size   = fnl_screenshot_take(app, NULL, 0, &w, &h);
+	unsigned char *rgba = size ? malloc(size) : NULL;
+	bool ok             = false;
+	if (rgba && fnl_screenshot_take(app, rgba, size, &w, &h) == size) {
+		FILE *f = fopen(g_screenshot, "wb");
+		if (f) {
+			unsigned char *rgb = rgba; /* packed over itself, A left out */
+			const size_t n     = size / 4u;
+			for (size_t i = 0; i < n; i++, rgb += 3)
+				memmove(rgb, rgba + i * 4u, 3);
+			ok = fprintf(f, "P6\n%d %d\n255\n", w, h) > 0 &&
+				 fwrite(rgba, 3, n, f) == n;
+			ok = fclose(f) == 0 && ok;
+		}
+	}
+	free(rgba);
+	if (ok)
+		fprintf(stderr, "screenshot: %dx%d in %s\n", w, h, g_screenshot);
+	else
+		fprintf(stderr, "screenshot: none\n");
+}
+
 /* Everything this program does with an event, whichever callback took it. */
 static void testbed_drain(FnlApp *app)
 {
@@ -1304,6 +1346,8 @@ static void testbed_drain(FnlApp *app)
 		}
 		if (ev.type == FNL_EVENT_PAD_ADDED || ev.type == FNL_EVENT_PAD_BUTTON)
 			pad_report(app, &ev);
+		if (ev.type == FNL_EVENT_SCREENSHOT)
+			screenshot_write(app);
 		testbed_overlay_event(app, &ev);
 		testbed_titlebar_custom_event(app, &ev);
 	}
@@ -1344,6 +1388,13 @@ static void testbed_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 	testbed_titlebar_custom_draw(app, f);
 	if (key_labels)
 		key_labels_note(app);
+	if (g_screenshot && !g_screenshot_asked && window_slot(app) == 0) {
+		g_screenshot_asked = f->index >= SCREENSHOT_AT;
+		if (g_screenshot_asked)
+			fnl_screenshot_request(app);
+		else
+			fnl_invalidate(app); /* a scene that stands still counts too */
+	}
 
 	/* --fps: hold the present rate by sleeping out the rest of the frame's
 	 * budget. The deadline advances by one interval each frame, and is

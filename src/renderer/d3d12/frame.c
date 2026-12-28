@@ -882,6 +882,129 @@ static void snapshot_take(App *a, uint32_t slot)
 	ID3D12Resource_Unmap(g->snap_read, 0, &none);
 }
 
+/* ---- a screenshot -------------------------------------------------------- */
+
+void d3d_still_free(App *a)
+{
+	struct RendererState *g = D3D(a);
+	D3D_RELEASE(g->still_read); /* which unmaps it */
+	g->still_map   = NULL;
+	g->still_bytes = 0;
+}
+
+/* A row of `w` of the back buffer's pixels on the pitch alignment. */
+static size_t still_pitch(const App *a, int w)
+{
+	const size_t row = (size_t)w * (D3D(a)->hdr ? 8u : 4u);
+	return (row + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
+		   ~(size_t)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+}
+
+/* The buffer a frame asked for copies itself into, at this extent. No drain:
+ * a frame is asked for only once the copy before it is done (App::still). */
+static bool still_ensure(App *a)
+{
+	struct RendererState *g = D3D(a);
+	const size_t need = still_pitch(a, a->extent.w) * (size_t)a->extent.h;
+	if (need <= g->still_bytes)
+		return true;
+	d3d_still_free(a);
+	const D3D12_HEAP_PROPERTIES rb = { .Type = D3D12_HEAP_TYPE_READBACK };
+	const D3D12_RESOURCE_DESC bd = {
+		.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
+		.Width = (UINT64)need,
+		.Height = 1,
+		.DepthOrArraySize = 1,
+		.MipLevels = 1,
+		.Format = DXGI_FORMAT_UNKNOWN,
+		.SampleDesc = { 1, 0 },
+		.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+	};
+	if (FAILED(ID3D12Device_CreateCommittedResource(
+			g->device, &rb, D3D12_HEAP_FLAG_NONE, &bd,
+			D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource,
+			(void **)&g->still_read))) {
+		g->still_read = NULL;
+		return false;
+	}
+	g->still_bytes = need;
+	return true;
+}
+
+void d3d_still_prepare(App *a)
+{
+	(void)still_ensure(a);
+}
+
+/* The program's area of the back buffer copied into that buffer at the end
+ * of the list, in the back buffer's format, whichever that is. False where no
+ * buffer is to be had. */
+static bool still_record(App *a, const FnlDrawState *ds, ID3D12Resource *back)
+{
+	struct RendererState *g = D3D(a);
+	const FnlRect r = app_still_rect(a, ds);
+	if (r.w == 0 || r.h == 0 || FNL_FAULT("no-screenshot") || !still_ensure(a))
+		return false;
+	/* A picture nobody took is still mapped, and mapped again it is read
+	 * afresh. */
+	if (g->still_map) {
+		const D3D12_RANGE none = { 0, 0 };
+		ID3D12Resource_Unmap(g->still_read, 0, &none);
+		g->still_map = NULL;
+	}
+	g->still_pitch = still_pitch(a, r.w);
+	g->still_rect  = r;
+	d3d_barrier(a, back, D3D12_RESOURCE_STATE_RENDER_TARGET,
+				D3D12_RESOURCE_STATE_COPY_SOURCE);
+	const D3D12_TEXTURE_COPY_LOCATION dst = {
+		.pResource = g->still_read,
+		.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+		.PlacedFootprint = {
+			.Offset = 0,
+			.Footprint = {
+				.Format = g->back_format,
+				.Width = (UINT)r.w,
+				.Height = (UINT)r.h,
+				.Depth = 1,
+				.RowPitch = (UINT)g->still_pitch,
+			},
+		},
+	};
+	const D3D12_TEXTURE_COPY_LOCATION src = {
+		.pResource = back,
+		.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+		.SubresourceIndex = 0,
+	};
+	const D3D12_BOX box = { (UINT)r.x, (UINT)r.y, 0, (UINT)(r.x + r.w),
+							(UINT)(r.y + r.h), 1 };
+	ID3D12GraphicsCommandList_CopyTextureRegion(g->list, &dst, 0, 0, 0, &src,
+												&box);
+	d3d_barrier(a, back, D3D12_RESOURCE_STATE_COPY_SOURCE,
+				D3D12_RESOURCE_STATE_RENDER_TARGET);
+	return true;
+}
+
+/* The seam's still_poll. Mapped once the copy is done, for the thread that
+ * takes the picture to read. */
+void d3d_still_poll(App *a)
+{
+	struct RendererState *g = D3D(a);
+	/* A removed device's fence reads as past every value. */
+	if (ID3D12Fence_GetCompletedValue(g->fence) < g->still_value ||
+		d3d_device_lost(a))
+		return;
+	const D3D12_RANGE all = {
+		0, g->still_pitch * (size_t)g->still_rect.h
+	};
+	if (FAILED(ID3D12Resource_Map(g->still_read, 0, &all, &g->still_map))) {
+		g->still_map = NULL;
+		app_still_decline(a);
+		return;
+	}
+	app_still_ready(a, g->still_map, g->still_pitch,
+					g->hdr ? PIXELS_RGBA16F : PIXELS_RGBA8);
+}
+
 /* FNL_FAULT=d3d12-removed: the device gone for good, where device-lost says
  * it of one that is alive and that D3D12CreateDevice() would hand back. */
 static void device_remove(struct RendererState *g)
@@ -1039,6 +1162,12 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	 * where the back buffer is still this list's, and handed over once
 	 * the list has run (snapshot_take()). */
 	const bool snap = drawn && a->snap_owed && snapshot_record(a, back);
+	/* And for a screenshot, which a later turn finds done. */
+	bool still = drawn && app_still_owed(a);
+	if (still && !still_record(a, ds, back)) {
+		app_still_decline(a);
+		still = false;
+	}
 	d3d_barrier(a, back, D3D12_RESOURCE_STATE_RENDER_TARGET,
 				D3D12_RESOURCE_STATE_PRESENT);
 	if (g->ts_heap) {
@@ -1055,6 +1184,10 @@ bool d3d_draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	if (!submit(a, slot) || !drawn) {
 		d3d_drain_messages(a);
 		return false;
+	}
+	if (still) {
+		g->still_value = g->slot_value[slot];
+		app_still_drawn(a, &g->still_rect);
 	}
 	g->ts_unread[slot] = g->ts_heap != NULL;
 	if (g->ts_unread[slot])

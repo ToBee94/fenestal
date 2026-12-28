@@ -284,6 +284,9 @@ int main(int argc, char **argv)
 	F(FnlPadEvent, control);
 	F(FnlPadEvent, value);
 	F(FnlPadEvent, flags);
+	S(FnlScreenshotEvent);
+	F(FnlScreenshotEvent, w_px);
+	F(FnlScreenshotEvent, h_px);
 	S(FnlPadState);
 	F(FnlPadState, size);
 	F(FnlPadState, connected);
@@ -360,6 +363,8 @@ int main(int argc, char **argv)
 	F(FnlEvent, pad.control);
 	F(FnlEvent, pad.value);
 	F(FnlEvent, pad.flags);
+	F(FnlEvent, screenshot.w_px);
+	F(FnlEvent, screenshot.h_px);
 #ifdef FNL_ABI_VULKAN
 	S(FnlVulkanGpu);
 	F(FnlVulkanGpu, instance);
@@ -633,6 +638,7 @@ int main(int argc, char **argv)
 	E(FNL_EVENT_PAD_ADDED);
 	E(FNL_EVENT_PAD_REMOVED);
 	E(FNL_EVENT_PAD_BUTTON);
+	E(FNL_EVENT_SCREENSHOT);
 	E(FNL_PEN_IN_RANGE);
 	E(FNL_PEN_TIP);
 	E(FNL_PEN_BARREL_1);

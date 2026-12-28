@@ -437,6 +437,8 @@ void mt_destroy_overlay(App *a)
 	g->cover_tex = nil;
 	g->cover_gen = 0;
 	g->snap_buf = nil;
+	app_still_detach(a);
+	mt_still_free(a);
 	g->ds_off = nil;
 	g->smp_nearest = g->smp_linear = nil;
 }

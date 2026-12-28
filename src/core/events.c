@@ -83,6 +83,10 @@ static void queue_drop(App *a, const FnlEvent *ev) FNL_REQUIRES(a->ev_lock)
 	a->ev_lost++;
 	a->ev_clip_owed |= ev->type == FNL_EVENT_CLIPBOARD;
 	a->ev_image_owed |= ev->type == FNL_EVENT_IMAGE_LOST;
+	if (ev->type == FNL_EVENT_SCREENSHOT) {
+		a->ev_still_owed = true;
+		a->ev_still      = ev->screenshot;
+	}
 	/* A pad that came and went in the gap is not told of; one that went and
 	 * another that took its slot are both. */
 	if (ev->type == FNL_EVENT_PAD_ADDED) {
@@ -644,6 +648,7 @@ bool events_pending(App *a)
 	fnl_mutex_lock(&a->ev_lock);
 	const bool any = !queue_empty(a) || a->ev_lost > 0 ||
 					 a->ev_clip_owed || a->ev_image_owed ||
+					 a->ev_still_owed ||
 					 (a->ev_pads_come | a->ev_pads_gone) != 0;
 	fnl_mutex_unlock(&a->ev_lock);
 	return any;
@@ -691,6 +696,18 @@ bool fnl_poll_event(App *a, FnlEvent *out)
 							  .time = now_seconds() - a->started_at };
 			gone.image_lost.lost = true;
 			*out = gone;
+			fnl_mutex_unlock(&a->ev_lock);
+			if (a->echo_events || a->mcp)
+				echo_event(a, out);
+			return true;
+		}
+		/* And a screenshot's answer, as the clipboard's is. */
+		if (a->ev_still_owed) {
+			a->ev_still_owed = false;
+			FnlEvent still   = { .type = FNL_EVENT_SCREENSHOT,
+								 .time = now_seconds() - a->started_at };
+			still.screenshot = a->ev_still;
+			*out = still;
 			fnl_mutex_unlock(&a->ev_lock);
 			if (a->echo_events || a->mcp)
 				echo_event(a, out);

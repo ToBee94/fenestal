@@ -283,6 +283,20 @@ typedef struct FnlRendererVtbl {
 	 * whatever in flight still reads it. Render thread, outside a
 	 * recording. */
 	void (*cover_release)(App *a);
+
+	/* ---- a screenshot (fnl_screenshot_request()) -------------------------
+	 *
+	 * `still_prepare` makes the buffer for a frame of the window's size,
+	 * ahead of the turn's wait. draw_frame() copies the frame into it where
+	 * app_still_owed() asks, in the submit that draws it, and makes it there
+	 * where the window has grown since; a buffer that cannot be had is
+	 * declined there and not before. `still_poll`, once a turn while that
+	 * is on its way, calls app_still_ready() if the device has got there,
+	 * and never waits for it. `still_free` lets the buffer go, which
+	 * nothing reads by then. Render thread, outside a recording. */
+	void (*still_prepare)(App *a);
+	void (*still_poll)(App *a);
+	void (*still_free)(App *a);
 	/* ---- the pixel scene (FnlInitDesc::pixel_scene) ----------------------
 	 *
 	 * The scene drawn from the program's picture (core/pixels.h), after the

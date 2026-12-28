@@ -130,6 +130,10 @@ FNL_MUST_USE FnlResult mt_text_end(App *a);
 bool mt_overlay_cover(App *a, float alpha);
 /* The seam's cover_release: the cover and the snapshot's buffer let go. */
 void mt_cover_release(App *a);
+/* The seam's still_ entries: a screenshot's copy (frame.m). */
+void mt_still_prepare(App *a);
+void mt_still_poll(App *a);
+void mt_still_free(App *a);
 
 /* ---- pixels.m: the pixel scene's three entries ------------------------- */
 void mt_pixels_created(App *a);

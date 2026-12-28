@@ -327,6 +327,13 @@ struct RendererState {
 	ID3D12Resource *snap_read;
 	size_t snap_read_bytes;
 	size_t snap_pitch;
+	/* A screenshot's readback buffer (App::still), mapped while it exists,
+	 * and the fence value its copy is done at. */
+	ID3D12Resource *still_read;
+	void *still_map;
+	size_t still_bytes, still_pitch;
+	uint64_t still_value;
+	FnlRect still_rect;
 
 	/* Per frame slot: the overlay's arenas, upload-heap buffers mapped for
 	 * good (App::text_map and App::ovl_map point into them). */

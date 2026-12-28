@@ -188,6 +188,10 @@ FNL_MUST_USE FnlResult d3d_text_end(App *a);
 bool d3d_overlay_cover(App *a, float alpha);
 /* The seam's cover_release: the cover and the snapshot's readback let go. */
 void d3d_cover_release(App *a);
+/* The seam's still_ entries: a screenshot's copy (frame.c). */
+void d3d_still_prepare(App *a);
+void d3d_still_poll(App *a);
+void d3d_still_free(App *a);
 
 /* ---- pixels.c: the pixel scene's three entries ------------------------- */
 void d3d_pixels_created(App *a);

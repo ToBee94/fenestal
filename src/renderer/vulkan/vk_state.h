@@ -641,6 +641,17 @@ struct RendererState {
 	VkDeviceMemory        snap_mem;
 	void                 *snap_map[1];
 	VkDeviceSize          snap_bytes;
+	/* A screenshot's buffer (App::still), sized for a whole frame; the
+	 * submit that copies into it, with the slot whose fence is its; and what
+	 * of the frame it copies, in rows of that frame's width. */
+	VkBuffer              still_buf[1];
+	VkDeviceMemory        still_mem;
+	void                 *still_map[1];
+	VkDeviceSize          still_bytes;
+	uint64_t              still_serial;
+	uint32_t              still_slot;
+	FnlRect               still_rect;
+	size_t                still_pitch;
 	TargetImage           cover;
 	VkDescriptorSet       blit_set_cover;
 	VkPipeline            cover_pipeline;
