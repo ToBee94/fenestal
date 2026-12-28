@@ -129,6 +129,10 @@ sees):
 - **The pixel scene on an X server 16 or 30 bits deep** (`vk_copy_order()`):
   `examples/pixels.c` and the testbed's copied scene under lavapipe on Xvnc or
   Xephyr at each depth, drawn and not black.
+- **A screenshot** (DESIGN *A screenshot*): the testbed's `--screenshot=FILE`
+  on Direct3D 12, on Metal and on KMS's copy path, each against the port's
+  `capture` of the same frozen scene; on an HDR output of each renderer; and
+  a move to another GPU between the request and its event.
 - **Text entry on all five backends**: a key held down across
   `fnl_set_text_input()`, and the field opened by the key that is pressed (the
   testbed's), neither typing nor repeating into it, on Windows by `WM_CHAR`

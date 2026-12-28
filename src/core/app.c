@@ -354,6 +354,8 @@ static void app_teardown(App *a)
 		fnl_mutex_destroy(&a->text_lock);
 		a->sync_ready = false;
 	}
+	free(a->still_kept); /* a screenshot nobody took */
+	a->still_kept = NULL;
 	free(a->clip_in);
 	free(a->clip_pending);
 	free(a->clip_out);

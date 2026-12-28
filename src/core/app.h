@@ -2417,6 +2417,23 @@ struct FnlApp {
 	 * during the lift answers by lifting again from it (device_recover()).
 	 * [App::lock] */
 	bool snap_shown;
+	/* The screenshot (readback.c). `still` is its StillPhase, changed under
+	 * App::lock and read without it by the render thread, whose changes all
+	 * but one are; `still_want` a request no turn has taken up yet.
+	 * still_px is the frame's first pixel, still_w by still_h of them in
+	 * rows of still_pitch bytes, in the renderer's own mapped buffer -- which
+	 * still_held says there is, the render thread's -- or, once the device
+	 * that filled it has gone, in still_kept. still_scale is SDR white in
+	 * the frame's unit (FnlOutputColor::sdr_scale). [App::lock] */
+	FnlAtomicU32 still;
+	FnlAtomicBool still_want;
+	bool still_held;
+	const unsigned char *still_px;
+	unsigned char *still_kept;
+	size_t still_pitch;
+	FnlPixelFormat still_fmt;
+	int still_w, still_h;
+	float still_scale;
 	double fps_last_t;
 	/* When the last --frame-times line was written, or its sums started
 	 * again (FRAME_TIMES_WINDOW in frame.c). Render thread. */
@@ -3244,6 +3261,9 @@ struct FnlApp {
 	bool ev_clip_owed;
 	/* FNL_EVENT_IMAGE_LOST likewise: one, however many were dropped. */
 	bool ev_image_owed;
+	/* FNL_EVENT_SCREENSHOT likewise, as it was posted. */
+	bool ev_still_owed;
+	FnlScreenshotEvent ev_still;
 	/* And the pads that came or went in a gap, a bit a slot: nothing else
 	 * says so again (pads_owed_next()). */
 	uint32_t ev_pads_come, ev_pads_gone;
@@ -4289,6 +4309,35 @@ void app_veil_lift(App *a);
 void app_snapshot_set(App *a, const void *px, int w, int h, size_t pitch,
 					  bool bgra);
 void app_snapshot_decline(App *a);
+
+/* readback.c -- a screenshot (fnl_screenshot_request()). A frame is asked
+ * for, copied by the device in the submit that draws it, seen to be there by
+ * a later turn, and copied out by the thread that takes it. */
+typedef enum {
+	STILL_NONE  = 0,
+	STILL_OWED  = 1, /* the next frame drawn copies itself */
+	STILL_DRAWN = 2, /* submitted, and the device not known to be done */
+	STILL_READY = 3, /* App::still_px is it */
+	STILL_TAKEN = 4, /* a caller's thread is reading App::still_px */
+} StillPhase;
+/* [render] Once a turn, ahead of its wait: the buffer a frame will copy
+ * itself into is made there, where the time is spare, and not between the
+ * latch and the present. */
+void app_still_turn(App *a);
+/* [render] The renderer's side, in draw_frame(): whether this frame is to
+ * copy itself, what of the window's image, and either that it was submitted
+ * with the copy in it or that no copy can be had. */
+bool app_still_owed(const App *a);
+FnlRect app_still_rect(const App *a, const FnlDrawState *ds);
+void app_still_drawn(App *a, const FnlRect *r);
+void app_still_decline(App *a);
+/* [render] FnlRendererVtbl::still_poll's answer, the device done: `px` is
+ * the rectangle's first pixel, the renderer's until still_free() or
+ * app_still_detach(). */
+void app_still_ready(App *a, const void *px, size_t pitch, FnlPixelFormat fmt);
+/* The renderer's buffer is about to go with its device: a frame in it is
+ * kept, one on its way asked for again. On the thread tearing down. */
+void app_still_detach(App *a);
 /* [render] What the window server is told about the buffer about to be
  * committed: its geometry, its scale and, when `cfg_pending`, the ack of the
  * configure it answers. Called by the renderer immediately before the

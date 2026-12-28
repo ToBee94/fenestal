@@ -454,6 +454,9 @@ FUNC(fnl_set_text_rect_pt, void, (FnlApp *app, int x, int y, int w, int h));
 FUNC(fnl_clipboard_set, bool, (FnlApp *app, const char *utf8));
 FUNC(fnl_clipboard_request, void, (FnlApp *app));
 FUNC(fnl_clipboard_text, size_t, (const FnlApp *app, char *buf, size_t size));
+FUNC(fnl_screenshot_request, void, (FnlApp *app));
+FUNC(fnl_screenshot_take, size_t,
+	 (FnlApp *app, void *rgba, size_t size, int *w_px, int *h_px));
 FUNC(fnl_mcp_add_tool, bool,
 	 (FnlApp *app, const char *name, const char *description,
 	  const char *input_schema, FnlMcpToolFn fn, void *user));

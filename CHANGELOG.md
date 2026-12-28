@@ -33,6 +33,12 @@ minor's node, since 1.2.0 was released without them.
   the MCP port's `capture` takes a `time`, and its new `record` steps the
   clock a frame at a time and writes raw RGB24 to a file or a FIFO.
   `FNL_HIDE_DECOR=1` draws no titlebar and no outline.
+- **A screenshot.** `fnl_screenshot_request()` asks for a finished frame, the
+  overlay's text and shapes in it, `FNL_EVENT_SCREENSHOT` says it has been
+  read back, and `fnl_screenshot_take()` copies it out as 8-bit sRGB RGBA, an
+  HDR window's too. No frame waits for it. It is the program's area without
+  the titlebar and never holds the pointer; the testbed's
+  `--screenshot=FILE` writes one.
 - **Changed: X and Y on a gamepad.** On Linux a pad read by the kernel's Xbox
   driver, or its Steam one, had `FNL_PAD_WEST` and `FNL_PAD_NORTH` the wrong
   way round: those report the two by their letters and not by their places.

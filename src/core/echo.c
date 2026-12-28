@@ -418,6 +418,10 @@ void echo_event(const App *app, const FnlEvent *ev)
 		echo(app, "clipboard %u %s", ev->clipboard.length, buf);
 		break;
 	}
+	case FNL_EVENT_SCREENSHOT:
+		echo(app, "screenshot %d %d", ev->screenshot.w_px,
+			 ev->screenshot.h_px);
+		break;
 	case FNL_EVENT_OUTPUT: {
 		char name[OUTPUT_NAME_MAX];
 		snprintf(name, sizeof name, "%s", fnl_output_name(app));

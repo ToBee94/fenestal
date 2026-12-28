@@ -1123,6 +1123,10 @@ typedef enum {
 	 * set. Every edge, never coalesced; the axes are read, not queued
 	 * (fnl_pad_state()). Since 1.2. */
 	FNL_EVENT_PAD_BUTTON = 32, /* ev.pad */
+
+	/* What fnl_screenshot_request() asked for is there, or is not to be
+	 * had. Read it with fnl_screenshot_take(). Since 1.3. */
+	FNL_EVENT_SCREENSHOT = 33, /* ev.screenshot */
 } FnlEventType;
 
 /* Each event's own fields, one struct a kind, named so that FnlEvent's union
@@ -1277,6 +1281,12 @@ typedef struct {
 	unsigned length;
 } FnlLengthEvent;
 
+/* A screenshot's size in pixels, or 0 by 0 where no frame can be read back
+ * here. */
+typedef struct {
+	int w_px, h_px;
+} FnlScreenshotEvent;
+
 /* The output's size in logical points, as fnl_output_size_pt() reports
  * it. */
 typedef struct {
@@ -1393,6 +1403,7 @@ typedef struct {
 		FnlTouchEvent touch;
 		FnlPenEvent pen;
 		FnlPadEvent pad;
+		FnlScreenshotEvent screenshot;
 	};
 } FnlEvent;
 
@@ -3681,6 +3692,58 @@ FNL_API bool fnl_clipboard_set(FnlApp *app, const char *utf8); /* [any] */
 FNL_API void fnl_clipboard_request(FnlApp *app);               /* [any] */
 FNL_API size_t fnl_clipboard_text(const FnlApp *app, char *buf,
 								  size_t size); /* [any] */
+
+/* ---- a screenshot ---------------------------------------------------------
+ *
+ * A finished frame as pixels: the scene, scaled and antialiased as the
+ * window shows it, with what on_overlay drew over it.
+ *
+ * It is a request and an answer, as the clipboard is, because the GPU is
+ * still drawing the frame when the call that asks returns.
+ * fnl_screenshot_request() asks for a frame drawn after the call,
+ * FNL_EVENT_SCREENSHOT says two or three frames later that it is there, with
+ * its size, and fnl_screenshot_take() hands it over. No frame waits for it:
+ * the one that is copied is presented like any other, with the copy at its
+ * end for the GPU to make, and the conversion is the taking thread's.
+ *
+ * The pixels are four bytes each, R, G, B and A in that order, A always 255;
+ * rows run from the top down with nothing between them. They are sRGB --
+ * its primaries and its transfer -- whatever the window presents in
+ * (fnl_output_color()): an SDR window's are the bytes it shows, and of an
+ * HDR one 1.0, SDR white, is 255 and what is brighter or outside sRGB's
+ * primaries is clipped.
+ *
+ * What is in it is the program's area, the one FnlFrame::area_w_px and
+ * area_h_px measure: no titlebar in a window. What the library draws *over*
+ * that area is in it as it is on the screen: the window outline, a point
+ * wide along the left, right and bottom edge; the metrics panel; an open
+ * drop-down. A fullscreen window has no outline. The pointer never is, not
+ * as a shape and not as fnl_set_cursor_image()'s: the window server draws it
+ * and not the frame. A pointer the program draws itself is.
+ *
+ * A window at rest draws a frame for the request, and one for the event as
+ * for any. One that is minimised,
+ * covered or otherwise not shown draws none, and is answered when it is
+ * shown again (fnl_is_shown()); so is one between two GPUs, by the first
+ * frame that is all the new one's. A window destroyed first is not answered.
+ *
+ * The answer always comes otherwise, with a size of 0 by 0 where the frame
+ * cannot be read back: a surface that lets nothing copy from its images, or
+ * no memory for it. Requests made before one is answered share the answer
+ * and its one event, which is delivered after FNL_EVENT_LOST where the
+ * queue overflowed, as the clipboard's is.
+ *
+ * fnl_screenshot_take() returns the bytes the picture needs, `*w_px * 4 *
+ * *h_px`, and its size through the pointers, either of which may be NULL.
+ * With `size` bytes at `rgba` enough for it, it copies the picture and the
+ * library lets its own go: a second call returns 0, as one with no picture
+ * there does. With too few, or a NULL buffer, nothing is copied and the
+ * picture stays, until it is taken or the next request's frame replaces it.
+ * It is some milliseconds' work at 4K, and best done off the render thread;
+ * two threads asking at once get it once. Since 1.3. */
+FNL_API void fnl_screenshot_request(FnlApp *app); /* [any] */
+FNL_API size_t fnl_screenshot_take(FnlApp *app, void *rgba, size_t size,
+								   int *w_px, int *h_px); /* [any] */
 
 /* ---- the MCP port ---------------------------------------------------------
  *

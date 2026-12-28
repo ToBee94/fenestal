@@ -2606,6 +2606,7 @@ void *render_loop(void *arg)
 		/* Before the frame's own state is taken, so what a post changed is
 		 * drawn by this turn. */
 		app_post_drain(a);
+		app_still_turn(a);
 
 		/* Here rather than where it was noticed: the frame that hit it has
 		 * unwound, and the quit check above means a GPU stuck in a reset loop

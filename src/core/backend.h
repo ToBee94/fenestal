@@ -71,6 +71,7 @@ typedef enum {
 	PIXELS_BGRA8 = 0,
 	PIXELS_RGBA8 = 1,
 	PIXELS_RGB10 = 2,
+	PIXELS_RGBA16F = 3, /* a screenshot's alone (core/readback.c) */
 } FnlPixelFormat;
 
 typedef struct FnlBackendVtbl {
