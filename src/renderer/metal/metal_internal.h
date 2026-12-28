@@ -110,8 +110,8 @@ void mt_fetch2(App *a, id<MTLRenderCommandEncoder> enc,
 /* Whether this device draws a caller's image at all: false refuses
  * fnl_image_create() rather than drawing nothing. */
 bool mt_image_supported(const App *a);
-/* Draw `img` into this rectangle, uploading the library's copy of its
- * pixels first where this device has no texture of it yet. */
+/* Draw `img`, or the part of it `d` names, uploading the library's copy of
+ * its pixels first where this device has no texture of it yet. */
 void mt_overlay_image(App *a, FnlImage *img, const ImageDraw *d);
 void mt_image_free(App *a, FnlImage *img);
 

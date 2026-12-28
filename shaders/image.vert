@@ -7,9 +7,9 @@
 #version 450
 /*
  * One picture, or a part of one, placed: a quad at the caller's rectangle.
- * Its corners come
- * from gl_VertexIndex and the rectangle is a push constant, so an image
- * needs neither a vertex buffer nor an instance buffer -- one draw a call.
+ * Its corners come from gl_VertexIndex and the rectangle is a push constant,
+ * so an image needs neither a vertex buffer nor an instance buffer -- one
+ * draw a call.
  *
  * The corner is the place in the part, and the part's in the image, so the
  * part's row 0 is the rectangle's first row (rect.y), which is how the cover

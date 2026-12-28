@@ -36,7 +36,7 @@ asserts of their own. The pinned structs and their shaders are:
 | `CubePush` (in each `demos/<name>/<name>.h` with a cube) | that demo's `shaders/cube.vert`, and `cube.frag` where it reads the block | `sizeof == 84`, `light` at 64, `srgb` at 80; 96 in MSL, whose struct is padded to 16, and in `texture2` and `motion2`, whose C struct pads it for Direct3D 12's root constants |
 | `OverlayPush` (`D3dOverlayPush`, `MtOverlayPush`) | `shaders/rect.vert`, `shape.vert` | `sizeof == 8` |
 | `TextPush` (`D3dTextPush`, `MtTextPush`) | `shaders/text.vert`, `text.frag` | `sizeof == 16`, `srgb` at 8, `texel_u` at 12 |
-| `ImagePush` (`D3dImagePush`, `MtImagePush`) | `shaders/image.vert` | `sizeof == 32`, `screen` at 16, `scale` at 24; Direct3D 12's is `PUSH_WORDS` words |
+| `ImagePush` (`D3dImagePush`, `MtImagePush`) | `shaders/image.vert` | `sizeof == 64`, `screen` at 16, `edge` at 24, `src` at 32, `tint` at 48; Direct3D 12's is `PUSH_WORDS` words |
 | `TaauPush` | `shaders/taau.frag` | `sizeof == 32`, `texel` at 16 |
 | `SsaaPush` | `shaders/ssaa.frag` | `sizeof == 16` |
 | `PixPush` | `shaders/pixels.frag` | `sizeof == 48`, `sdr_scale` at 32 |

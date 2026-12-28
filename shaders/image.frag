@@ -30,6 +30,9 @@ layout(location = 0) out vec4 out_color;
 
 void main()
 {
-	out_color =
-		texture(u_image, clamp(v_uv, v_bounds.xy, v_bounds.zw)) * v_tint;
+	/* Not clamp(), which is undefined where its bounds cross: those of a part
+	 * one texel wide are one place worked out twice, and the rounding may
+	 * leave them the wrong way round. */
+	const vec2 uv = min(max(v_uv, v_bounds.xy), v_bounds.zw);
+	out_color = texture(u_image, uv) * v_tint;
 }
