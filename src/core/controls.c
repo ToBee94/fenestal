@@ -905,16 +905,18 @@ static void ctl_draw_check(App *a, int i, int x, int y, int h, bool ticked,
 			  CTL_LABEL[i].text);
 }
 
-/* `label` cut to `cols` characters, whole ones: the body face is one advance a
- * character, so a column is a character and not a byte. */
+/* `label` cut to `cols` columns, at a whole character: the body face is one
+ * advance a character, so a column is a character and not a byte -- or two of
+ * them, for one of the program's own (text_columns()). */
 static void ctl_cut(char *out, size_t size, const char *label, int cols)
 {
 	size_t n = 0;
-	while (*label && cols-- > 0) {
+	while (*label && cols > 0) {
 		uint32_t cp;
 		const char *next = utf8_next(label, &cp);
 		const size_t k   = (size_t)(next - label);
-		if (n + k >= size)
+		cols -= text_columns(cp, TEXT_BODY);
+		if (n + k >= size || cols < 0)
 			break;
 		memcpy(out + n, label, k);
 		n += k;

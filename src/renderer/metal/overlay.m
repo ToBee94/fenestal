@@ -192,16 +192,15 @@ static id<MTLRenderPipelineState> make_pso(App *a, const PsoDesc *s)
 static void destroy_atlas(App *a)
 {
 	MT(a)->font_tex = nil;
-	/* And the index text_draw() tests before appending a glyph, so a scale
-	 * change whose upload fails appends nothing. */
-	a->font_si = -1;
+	glyph_atlas_gone(a);
 }
 
 /* Decoded and written into a managed texture, which replaceRegion keeps in
  * step with the GPU's copy: one byte of coverage a texel, row 0 the first
- * row of the bake, as on Vulkan. Managed and not shared, which an Intel
- * Mac's GPU will not sample. */
-static FnlResult build_atlas(App *a, int si)
+ * row of the bake, as on Vulkan, and `rows` rows after the last for the
+ * program's own characters (mt_glyphs_upload()). Managed and not shared,
+ * which an Intel Mac's GPU will not sample. */
+static FnlResult make_atlas(App *a, int si, int rows)
 {
 	const int aw = (int)FONT_ATLAS_W[si];
 	const int ah = (int)FONT_ATLAS_H[si];
@@ -229,7 +228,7 @@ static FnlResult build_atlas(App *a, int si)
 	MTLTextureDescriptor *d = [MTLTextureDescriptor
 		texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
 									 width:(NSUInteger)aw
-									height:(NSUInteger)ah
+									height:(NSUInteger)(ah + rows)
 								 mipmapped:NO];
 	d.storageMode = MTLStorageModeManaged;
 	d.usage = MTLTextureUsageShaderRead;
@@ -237,7 +236,7 @@ static FnlResult build_atlas(App *a, int si)
 	if (!t) {
 		free(scratch);
 		return fnl_fail(FNL_ERR_OUT_OF_MEMORY,
-						"no room for the %dx%d glyph atlas", aw, ah);
+						"no room for the %dx%d glyph atlas", aw, ah + rows);
 	}
 	[t replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)aw, (NSUInteger)ah)
 		 mipmapLevel:0
@@ -246,21 +245,81 @@ static FnlResult build_atlas(App *a, int si)
 	free(scratch);
 
 	MT(a)->font_tex = t;
-	a->font_si      = si;
-	a->font_atlas_w = aw;
-	a->font_atlas_h = ah;
+	glyph_atlas_made(a, si, aw, ah, rows);
 	return FNL_OK;
+}
+
+/* The atlas with the rows the program's own characters want, or without them
+ * where there is no room, as on Vulkan. */
+static FnlResult build_atlas(App *a, int si)
+{
+	const int rows = glyph_rows_wanted(a);
+	if (rows) {
+		if (!FNL_FAULT("glyph-atlas-room") && make_atlas(a, si, rows) >= 0)
+			return FNL_OK;
+		glyph_atlas_refused(a, "no device memory for them");
+	}
+	return make_atlas(a, si, 0);
+}
+
+/* The program's own characters into the atlas's rows after the bake: a blit
+ * in a command buffer of its own, committed ahead of the frame's, and not
+ * replaceRegion, which would write under a frame that is still reading what
+ * was there. The queue runs its buffers in order and tracks the texture's
+ * uses, so the blit waits for those frames and this one for the blit. */
+bool mt_glyphs_upload(App *a, const unsigned char *px, int pitch, int y0,
+					  const FnlRect *r, int n)
+{
+	struct RendererState *g = MT(a);
+	if (!g->font_tex)
+		return false;
+	/* Rows on four bytes, which no Mac's blit refuses. */
+	NSUInteger bytes = 0;
+	for (int i = 0; i < n; i++)
+		bytes += (((NSUInteger)r[i].w + 3) & ~(NSUInteger)3) *
+				 (NSUInteger)r[i].h;
+	id<MTLBuffer> up =
+		[g->device newBufferWithLength:bytes
+							   options:MTLResourceStorageModeShared];
+	id<MTLCommandBuffer> cb = [g->queue commandBuffer];
+	id<MTLBlitCommandEncoder> blit = up ? [cb blitCommandEncoder] : nil;
+	if (!blit)
+		return false;
+	unsigned char *map = up.contents;
+	NSUInteger at      = 0;
+	for (int i = 0; i < n; i++) {
+		const NSUInteger w = (NSUInteger)r[i].w, h = (NSUInteger)r[i].h;
+		const NSUInteger row = (w + 3) & ~(NSUInteger)3;
+		for (NSUInteger y = 0; y < h; y++)
+			memcpy(map + at + y * row,
+				   px + ((size_t)r[i].y + y) * (size_t)pitch + r[i].x, w);
+		[blit copyFromBuffer:up
+				   sourceOffset:at
+			  sourceBytesPerRow:row
+			sourceBytesPerImage:row * h
+					 sourceSize:MTLSizeMake(w, h, 1)
+					  toTexture:g->font_tex
+			   destinationSlice:0
+			   destinationLevel:0
+			  destinationOrigin:MTLOriginMake((NSUInteger)r[i].x,
+											  (NSUInteger)(y0 + r[i].y), 0)];
+		at += row * h;
+	}
+	[blit endEncoding];
+	[cb commit];
+	return true;
 }
 
 /* Render thread, when it latches a new scale. The old texture may be read
  * by a frame in flight, whose command buffer keeps it alive; it is simply
- * let go. Compared by atlas index, as on Vulkan. */
+ * let go. Compared by atlas index, as on Vulkan, and by whether the
+ * program's own characters have come to want rows. */
 FnlResult mt_text_set_scale(App *a, int s120)
 {
 	if (!MT(a)->pso_text)
 		return FNL_OK;
 	const int si = scale_index(s120);
-	if (si == a->font_si)
+	if (si == a->font_si && a->glyph_rows >= glyph_rows_wanted(a))
 		return FNL_OK;
 	destroy_atlas(a);
 	/* The texture's descriptor is autoreleased, outside the frame's pool. */
@@ -414,7 +473,8 @@ FnlResult mt_create_overlay(App *a)
 
 	/* The scale is 120 until the render thread latches another, as on
 	 * Vulkan. */
-	a->font_si = -1;
+	a->font_si       = -1;
+	a->glyph_refused = false;
 	return build_atlas(a, scale_index(scale120(a)));
 }
 

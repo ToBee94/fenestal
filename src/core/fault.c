@@ -82,6 +82,9 @@ static const char *const SITES[] = {
 	"kms-fit-refused",      /* scan_show: a squeezed plane shown unscaled */
 	"kms-pc-timing-refused", /* scan_show: the TV timing set instead */
 	"atlas-out-of-vram",    /* build_atlas: the atlas in system memory */
+	"glyph-atlas-room",     /* build_atlas: no rows for own characters */
+	"glyph-atlas-full",     /* shelf_find: no row left for a new shelf */
+	"glyph-atlas-upload",   /* glyph_atlas_end: the device takes none */
 	"stale-swapchain",      /* swap_stale_note: the window's size nudged */
 	"shown-wait-timeout",   /* vk_shown_wait: the display hold switched off */
 	"swapchain-scale-refused", /* a larger swapchain the driver refused */

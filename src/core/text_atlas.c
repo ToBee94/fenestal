@@ -32,6 +32,7 @@ static struct {
 	int            si;
 	size_t         bytes;
 	unsigned char *buf; /* the thread's result; null once it failed */
+	FnlAtomicBool  done; /* the thread is past its last write */
 } atlas_pre;
 static FnlMutex atlas_pre_lock = FNL_MUTEX_STATIC;
 
@@ -50,7 +51,21 @@ static void *atlas_pre_main(void *arg)
 	}
 	atlas_pre.bytes = bytes;
 	atlas_pre.buf   = buf;
+	fnl_atomic_store_bool(&atlas_pre.done, true);
 	return NULL;
+}
+
+static void prefetch_locked(int si) FNL_REQUIRES(atlas_pre_lock)
+{
+	if (!atlas_pre.started) {
+		atlas_pre.si  = si;
+		atlas_pre.buf = NULL;
+		fnl_atomic_store_bool(&atlas_pre.done, false);
+		/* A thread that does not start leaves the build to decode, as it
+		 * always did. */
+		atlas_pre.started = fnl_thread_start(&atlas_pre.thread, atlas_pre_main,
+											 NULL);
+	}
 }
 
 void text_atlas_prefetch(int si)
@@ -58,15 +73,18 @@ void text_atlas_prefetch(int si)
 	if (si < 0 || si >= FONT_SCALE_COUNT)
 		return;
 	fnl_mutex_lock(&atlas_pre_lock);
-	if (!atlas_pre.started) {
-		atlas_pre.si  = si;
-		atlas_pre.buf = NULL;
-		/* A thread that does not start leaves the build to decode, as it
-		 * always did. */
-		atlas_pre.started = fnl_thread_start(&atlas_pre.thread, atlas_pre_main,
-											 NULL);
-	}
+	prefetch_locked(si);
 	fnl_mutex_unlock(&atlas_pre_lock);
+}
+
+bool text_atlas_ready(int si)
+{
+	fnl_mutex_lock(&atlas_pre_lock);
+	prefetch_locked(si);
+	const bool ready =
+		!atlas_pre.started || fnl_atomic_load_bool(&atlas_pre.done);
+	fnl_mutex_unlock(&atlas_pre_lock);
+	return ready;
 }
 
 unsigned char *text_atlas_take(int si, size_t bytes)

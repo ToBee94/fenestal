@@ -8,7 +8,8 @@
  *
  * Every function here is safe from any thread: the cell table is written
  * once, by text_load_cells(), before any thread is started, and everything
- * after that reads it and the const tables in font_data.h. The titlebar's
+ * after that reads it and the const tables in font_data.h; a program's own
+ * characters (text_glyphs.c) are behind a lock of theirs. The titlebar's
  * layout depends on it -- it measures the title from the input thread while
  * the render thread is drawing.
  *
@@ -116,6 +117,11 @@ static int glyph_index(uint32_t cp)
 	return -1;
 }
 
+bool text_baked(uint32_t cp)
+{
+	return glyph_index(cp) >= 0;
+}
+
 /* As above, but never fails: a code point the face does not carry draws the
  * replacement character, and a face without even that draws nothing. */
 static int glyph_index_or_notdef(uint32_t cp)
@@ -132,6 +138,91 @@ static int text_chars(const char *s)
 	for (uint32_t cp; *s; n++)
 		s = utf8_next(s, &cp);
 	return n;
+}
+
+/* ---- the program's own characters -----------------------------------------
+ *
+ * fnl_glyphs_add()'s, of code points no baked face carries, so a lookup ends
+ * here only where the baked tables have nothing: baked text never asks. */
+
+int text_adv_columns(TextSize sz, int32_t adv)
+{
+	/* Whole columns, or nothing after the character lines up. Rounded up, so
+	 * that it does not run into the next one, bar a quarter of a column: an
+	 * em of 14.6 points is two columns of 8, and one of 8.2 is one. */
+	const int step = text_advance(sz) * GLYPH_ADV_ONE;
+	return step > 0 ? (int)((adv + step - step / 4 - 1) / step) : 0;
+}
+
+int text_columns(uint32_t cp, TextSize sz)
+{
+	int32_t adv;
+	if (glyphs_any() && !text_baked(cp) && glyph_advance(cp, sz, &adv))
+		return text_adv_columns(sz, adv);
+	return 1;
+}
+
+/* Whether a line may be broken between two characters with no space there:
+ * beside an ideograph, a kana or a Hangul syllable, which are written without
+ * any, and not where the break would begin a line with what closes or
+ * lengthens the one before, or end it with what opens the next. The classes
+ * are Unicode's (UAX #14: ID, H2 and H3 against CL, EX, NS and OP), cut to
+ * what those three scripts use. */
+static bool cp_ideo(uint32_t cp)
+{
+	return (cp >= 0x2e80 && cp <= 0x9fff) || (cp >= 0xa000 && cp <= 0xa4cf) ||
+		   (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) ||
+		   (cp >= 0xff00 && cp <= 0xffef) || (cp >= 0x20000 && cp <= 0x3ffff);
+}
+
+static bool cp_in(uint32_t cp, const uint16_t *set, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		if (set[i] == cp)
+			return true;
+	return false;
+}
+
+static bool break_between(uint32_t prev, uint32_t next)
+{
+	static const uint16_t OPENS[] = {
+		'(', '[', '{', 0x2018, 0x201c, 0x3008, 0x300a, 0x300c, 0x300e, 0x3010,
+		0x3014, 0x3016, 0x3018, 0x301a, 0x301d, 0xff08, 0xff3b, 0xff5b, 0xff5f,
+		0xff62,
+	};
+	static const uint16_t FOLLOWS[] = {
+		'!', '%', ')', ',', '.', ':', ';', '?', ']', '}', 0x2019, 0x201d,
+		0x2025, 0x2026, 0x3000, 0x3001, 0x3002, 0x3005, 0x3009, 0x300b, 0x300d,
+		0x300f, 0x3011, 0x3015, 0x3017, 0x3019, 0x301b, 0x301c, 0x301e, 0x301f,
+		0x303b,
+		/* The small kana and the marks that lengthen or repeat one. */
+		0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087,
+		0x308e, 0x3095, 0x3096, 0x3099, 0x309a, 0x309b, 0x309c, 0x309d, 0x309e,
+		0x30a1, 0x30a3, 0x30a5, 0x30a7, 0x30a9, 0x30c3, 0x30e3, 0x30e5, 0x30e7,
+		0x30ee, 0x30f5, 0x30f6, 0x30fb, 0x30fc, 0x30fd, 0x30fe,
+		0xff01, 0xff05, 0xff09, 0xff0c, 0xff0e, 0xff1a, 0xff1b, 0xff1f, 0xff3d,
+		0xff5d, 0xff5e, 0xff60, 0xff61, 0xff63, 0xff64, 0xff65,
+	};
+	/* Not after a space: the break is ahead of it, and swallows it. */
+	return prev > ' ' && (cp_ideo(prev) || cp_ideo(next)) &&
+		   !cp_in(prev, OPENS, sizeof OPENS / sizeof OPENS[0]) &&
+		   !cp_in(next, FOLLOWS, sizeof FOLLOWS / sizeof FOLLOWS[0]);
+}
+
+/* The last such place in s[0 .. fit], `fit` itself among them, or 0. */
+static size_t ideo_break(const char *s, size_t fit)
+{
+	size_t at = 0;
+	uint32_t prev, next;
+	const char *p = utf8_next(s, &prev);
+	while ((size_t)(p - s) <= fit && *p) {
+		const char *q = utf8_next(p, &next);
+		if (break_between(prev, next))
+			at = (size_t)(p - s);
+		prev = next;
+		p    = q;
+	}
+	return at;
 }
 
 /* ---- the cell table ------------------------------------------------------
@@ -254,7 +345,9 @@ const GlyphCell *cell_for(const GlyphCell *row, uint32_t cp)
  * too long for the key is never held and always measured, which costs that
  * call what it cost before and bounds the memory. Safe while the cells are
  * loaded once, before any thread exists: a reload would want the table
- * cleared with it. */
+ * cleared with it. A program's own characters come and go, so an entry keeps
+ * the generation of theirs it was measured under and is stale under another:
+ * 0 for good in a program that has none. */
 /* Sized for a UI's whole set of labels, with room for a line that runs
  * long: 32 slots of 32 bytes collided at about twenty live strings. */
 #define WIDTH_MEMO 128
@@ -265,6 +358,7 @@ typedef struct {
 	unsigned char len; /* the key's bytes; the key is empty at 0 */
 	char key[WIDTH_MEMO_KEY];
 	int w;
+	uint32_t gen; /* glyphs_gen() */
 } WidthMemo;
 
 static FNL_THREAD_LOCAL WidthMemo width_memo[WIDTH_MEMO];
@@ -281,11 +375,24 @@ static unsigned width_hash(const char *s, size_t n)
 
 static int text_width_uncached(const char *s, TextSize sz)
 {
+	/* Asked once a string: a program with no characters of its own measures
+	 * by the loops it always did. */
+	const bool own = glyphs_any();
+
 	/* Summed wide and held inside OVERLAY_COORD_MAX: a caller's string
 	 * (fnl_text_width()) has no bound on its length, and past the clamp
 	 * it is clipped away anyway. */
 	if (text_is_mono(sz)) {
-		const long long w = (long long)text_chars(s) * text_advance(sz);
+		long long n = 0;
+		if (!own)
+			n = text_chars(s);
+		else
+			for (const char *p = s; *p;) {
+				uint32_t cp;
+				p = utf8_next(p, &cp);
+				n += cp < 0x80 ? 1 : text_columns(cp, sz);
+			}
+		const long long w = n * text_advance(sz);
 		return w > OVERLAY_COORD_MAX ? OVERLAY_COORD_MAX : (int)w;
 	}
 
@@ -293,6 +400,7 @@ static int text_width_uncached(const char *s, TextSize sz)
 	 * a scale. */
 	const GlyphCell *rows[FONT_SCALE_COUNT];
 	long long px[FONT_SCALE_COUNT] = { 0 };
+	long long pts = 0; /* the program's own, the same at every scale */
 	for (int si = 0; si < FONT_SCALE_COUNT; si++) {
 		rows[si] = cell_row(si, sz);
 		if (!rows[si])
@@ -301,6 +409,11 @@ static int text_width_uncached(const char *s, TextSize sz)
 	for (const char *p = s; *p;) {
 		uint32_t cp;
 		p = utf8_next(p, &cp);
+		int32_t adv;
+		if (own && !text_baked(cp) && glyph_advance(cp, sz, &adv)) {
+			pts += adv;
+			continue;
+		}
 		const int gi = glyph_index_or_notdef(cp);
 		if (gi < 0)
 			continue;
@@ -315,7 +428,11 @@ static int text_width_uncached(const char *s, TextSize sz)
 	for (int si = 0; si < FONT_SCALE_COUNT; si++) {
 		/* Back to points, rounded up: a point that only half covers what will
 		 * be drawn is a point the next thing along may not have. */
-		const long long pt = (px[si] * 120 + FONT_SCALE[si] - 1) / FONT_SCALE[si];
+		const long long pt =
+			pts ? (px[si] * 120 * GLYPH_ADV_ONE + pts * FONT_SCALE[si] +
+				   (long long)FONT_SCALE[si] * GLYPH_ADV_ONE - 1) /
+					  ((long long)FONT_SCALE[si] * GLYPH_ADV_ONE)
+				: (px[si] * 120 + FONT_SCALE[si] - 1) / FONT_SCALE[si];
 		if (pt > worst)
 			worst = pt;
 	}
@@ -356,7 +473,11 @@ int text_width(const char *s, TextSize sz)
 	 * strings a caller measures. */
 	m = &width_memo[(width_hash(s, n) ^ ((unsigned)sz * 0x9e3779b1u)) %
 					WIDTH_MEMO];
-	if (m->len == n && m->sz == sz && memcmp(m->key, s, n) == 0)
+	/* Taken before the measure: characters added during it leave an entry
+	 * that is stale at once, and never one that is wrong. */
+	const uint32_t gen = glyphs_gen();
+	if (m->len == n && m->sz == sz && m->gen == gen &&
+		memcmp(m->key, s, n) == 0)
 		return m->w;
 
 	m->w = text_width_uncached(s, sz);
@@ -364,6 +485,7 @@ int text_width(const char *s, TextSize sz)
 	m->key[n] = '\0';
 	m->len    = (unsigned char)n;
 	m->sz     = sz;
+	m->gen    = gen;
 	return m->w;
 }
 
@@ -501,6 +623,7 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 {
 	if (max_w <= 0)
 		return 0;
+	const bool own = glyphs_any();
 	if (text_is_mono(sz)) {
 		const int adv = text_advance(sz);
 		if (adv <= 0)
@@ -516,8 +639,12 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 			const char *q = utf8_next(s + i, &cp);
 			if ((size_t)(q - s) > n)
 				break;
+			const size_t c =
+				own && cp >= 0x80 ? (size_t)text_columns(cp, sz) : 1;
+			if (c > most - cells)
+				break;
 			i = (size_t)(q - s);
-			cells++;
+			cells += c;
 		}
 		return i;
 	}
@@ -531,6 +658,7 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 	 * and not a 64-bit division a scale. */
 	const GlyphCell *rows[FONT_SCALE_COUNT];
 	long long lim[FONT_SCALE_COUNT];
+	long long pts = 0; /* the program's own, the same at every scale */
 	for (int si = 0; si < FONT_SCALE_COUNT; si++) {
 		rows[si] = cell_row(si, sz);
 		lim[si]  = (long long)max_w * FONT_SCALE[si];
@@ -542,8 +670,13 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 		const size_t len = (size_t)(q - s) - i;
 		if (i + len > n)
 			break;
-		const int gi = glyph_index_or_notdef(cp);
-		bool over    = false;
+		int32_t adv;
+		int gi    = -1;
+		bool over = false;
+		if (own && !text_baked(cp) && glyph_advance(cp, sz, &adv))
+			pts += adv;
+		else
+			gi = glyph_index_or_notdef(cp);
 		for (int si = 0; si < FONT_SCALE_COUNT; si++) {
 			const GlyphCell *cl =
 				rows[si] && gi >= 0 ? cell_at(rows[si], gi) : NULL;
@@ -551,6 +684,11 @@ static size_t prefix_fit(const char *s, size_t n, int max_w, TextSize sz,
 				px[si] += cl->adv;
 			over |= px[si] * 120 > lim[si];
 		}
+		/* The same compare brought to the finer unit, once there is anything
+		 * in it, and apart, so that the loop above is what it was. */
+		for (int si = 0; pts && si < FONT_SCALE_COUNT; si++)
+			over |= px[si] * 120 * GLYPH_ADV_ONE + pts * FONT_SCALE[si] >
+					lim[si] * GLYPH_ADV_ONE;
 		if (over)
 			break;
 		i += len;
@@ -565,10 +703,11 @@ size_t text_prefix_fit(const char *s, size_t n, int max_w, TextSize sz)
 }
 
 /* See fnl_text_wrap(). Greedy: the longest prefix that fits, backed up to the
- * last space or break inside it, and a word longer than the line broken where
- * it must be. A run of spaces, '\n's or '\r's separates two lines and is not
- * itself a line, so a trailing one adds none and what comes out has exactly
- * as many lines as this answers.
+ * last space or break inside it -- or to the last place between two
+ * characters written without spaces, where the program draws such -- and a
+ * word longer than the line broken where it must be. A run of spaces, '\n's
+ * or '\r's separates two lines and is not itself a line, so a trailing one
+ * adds none and what comes out has exactly as many lines as this answers.
  *
  * strlen() once a line is the one cost worth naming: what is wrapped is a
  * panel's text, not a file's. */
@@ -612,6 +751,13 @@ int text_wrap(char *dst, size_t cap, const char *src, int max_w, TextSize sz)
 					at    = i;
 					found = true;
 				}
+			if (glyphs_any()) {
+				const size_t wide = ideo_break(p, fit);
+				if (wide > at) {
+					at    = wide;
+					found = true;
+				}
+			}
 			if (found)
 				take = at;
 		}

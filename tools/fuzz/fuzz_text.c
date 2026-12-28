@@ -8,24 +8,49 @@
  * as U+FFFD, not read past the terminator. The input is terminated here
  * because every caller in the library is handed a C string; the copy is
  * exactly one byte longer for it.
+ *
+ * All of it twice: with the baked characters alone, and with characters of
+ * the program's own beside them, which are wider than a column and which a
+ * line may break between without a space.
  */
 
 #include "core/app.h"
 
 #include "fuzz.h"
 
-int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+/* The characters corpus/text/own.txt is written in: ideographs, kana, the
+ * stops and brackets a line may not begin or end with, and one too wide for
+ * the narrow widths below. */
+static void own_glyphs(void)
 {
-	static bool loaded;
-	if (!loaded) {
-		if (text_load_cells() < 0)
-			abort();
-		loaded = true;
-	}
+	static const uint8_t ink[4] = { 0, 90, 200, 255 };
+	static const struct { uint32_t first, last; float adv; } RUN[] = {
+		{ 0x3001, 0x30fe, 14.0f },
+		{ 0x4e00, 0x4eff, 14.0f },
+		{ 0xac00, 0xac3f, 13.4f },
+		{ 0x1f600, 0x1f603, 41.0f },
+	};
+	for (size_t i = 0; i < sizeof RUN / sizeof RUN[0]; i++)
+		for (uint32_t cp = RUN[i].first; cp <= RUN[i].last; cp++) {
+			const FnlGlyph g = {
+				.codepoint = cp,
+				.scale120  = 120,
+				.w         = 2,
+				.h         = 2,
+				.top       = 2,
+				.advance   = RUN[i].adv,
+				.coverage  = ink,
+			};
+			if (fnl_glyphs_add(&g, 1) != 1)
+				abort();
+		}
+}
 
+static void check(const uint8_t *data, size_t size)
+{
 	char *s = malloc(size + 1);
 	if (!s)
-		return 0;
+		return;
 	memcpy(s, data, size);
 	s[size] = '\0';
 
@@ -163,5 +188,19 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	}
 
 	free(s);
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	static bool loaded;
+	if (!loaded) {
+		if (text_load_cells() < 0)
+			abort();
+		loaded = true;
+	}
+	fnl_glyphs_remove(0, 0x10ffff);
+	check(data, size);
+	own_glyphs();
+	check(data, size);
 	return 0;
 }

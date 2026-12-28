@@ -336,17 +336,16 @@ static void destroy_atlas(App *a)
 {
 	D3D_RELEASE(D3D(a)->font_tex);
 	d3d_srv_null(a, SRV_ATLAS);
-	/* And the index text_draw() tests before appending a glyph, so a scale
-	 * change whose upload fails appends nothing. */
-	a->font_si = -1;
+	glyph_atlas_gone(a);
 }
 
 /* Decoded into an upload buffer laid out as the copy wants it -- rows on
  * D3D12_TEXTURE_DATA_PITCH_ALIGNMENT -- and copied into the texture by a
  * list of its own, waited for: the frame's allocators may be in flight.
  * One byte of coverage a texel, row 0 the first row of the bake, as on
- * Vulkan. */
-static FnlResult build_atlas(App *a, int si)
+ * Vulkan, and `rows` rows after the last for the program's own characters
+ * (d3d_glyphs_upload()), which a committed resource has zeroed. */
+static FnlResult make_atlas(App *a, int si, int rows)
 {
 	struct RendererState *g = D3D(a);
 	const int aw            = (int)FONT_ATLAS_W[si];
@@ -385,7 +384,7 @@ static FnlResult build_atlas(App *a, int si)
 	const D3D12_RESOURCE_DESC td     = {
 			.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D,
 			.Width            = (UINT64)aw,
-			.Height           = (UINT)ah,
+			.Height           = (UINT)(ah + rows),
 			.DepthOrArraySize = 1,
 			.MipLevels        = 1,
 			.Format           = DXGI_FORMAT_R8_UNORM,
@@ -411,7 +410,7 @@ static FnlResult build_atlas(App *a, int si)
 			D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
 			(void **)&up))) {
 		rc = fnl_fail(FNL_ERR_OUT_OF_MEMORY,
-					  "no room for the %dx%d glyph atlas", aw, ah);
+					  "no room for the %dx%d glyph atlas", aw, ah + rows);
 		goto out;
 	}
 	unsigned char *map     = NULL;
@@ -478,9 +477,7 @@ static FnlResult build_atlas(App *a, int si)
 	};
 	ID3D12Device_CreateShaderResourceView(g->device, g->font_tex, &v,
 										  d3d_srv_cpu(a, SRV_ATLAS));
-	a->font_si      = si;
-	a->font_atlas_w = aw;
-	a->font_atlas_h = ah;
+	glyph_atlas_made(a, si, aw, ah, rows);
 out:
 	free(scratch);
 	D3D_RELEASE(l);
@@ -491,15 +488,30 @@ out:
 	return rc;
 }
 
+/* The atlas with the rows the program's own characters want, or without them
+ * where there is no room, as on Vulkan. Feature level 11 has every texture
+ * this tall. */
+static FnlResult build_atlas(App *a, int si)
+{
+	const int rows = glyph_rows_wanted(a);
+	if (rows) {
+		if (!FNL_FAULT("glyph-atlas-room") && make_atlas(a, si, rows) >= 0)
+			return FNL_OK;
+		glyph_atlas_refused(a, "no device memory for them");
+	}
+	return make_atlas(a, si, 0);
+}
+
 /* Render thread, when it latches a new scale. The old texture may be read
  * by a frame in flight, and Direct3D 12 keeps nothing alive for it, so the
- * queue is drained first. Compared by atlas index, as on Vulkan. */
+ * queue is drained first. Compared by atlas index, as on Vulkan, and by
+ * whether the program's own characters have come to want rows. */
 FnlResult d3d_text_set_scale(App *a, int s120)
 {
 	if (!D3D(a)->pso_text)
 		return FNL_OK;
 	const int si = scale_index(s120);
-	if (si == a->font_si)
+	if (si == a->font_si && a->glyph_rows >= glyph_rows_wanted(a))
 		return FNL_OK;
 	/* A loss here is flagged (App::device_lost) and the atlas left alone,
 	 * as on Vulkan: the rebuild that follows answers it and uploads the
@@ -645,7 +657,8 @@ FnlResult d3d_create_overlay(App *a)
 
 	/* The scale is 120 until the render thread latches another, as on
 	 * Vulkan. */
-	a->font_si = -1;
+	a->font_si       = -1;
+	a->glyph_refused = false;
 	return build_atlas(a, scale_index(scale120(a)));
 }
 
@@ -1120,6 +1133,121 @@ static int upload_submit(App *a, ID3D12GraphicsCommandList *l,
 	u->next     = g->upl_keep;
 	g->upl_keep = u;
 	return 1;
+}
+
+/* The program's own characters into the atlas's rows after the bake, by a
+ * list of its own ahead of the frame's and not waited for, as an image is.
+ * The queue runs its lists in order, so the transition out of the shaders'
+ * reach waits for every frame that read what was there. */
+bool d3d_glyphs_upload(App *a, const unsigned char *px, int pitch, int y0,
+					   const FnlRect *r, int n)
+{
+	struct RendererState *g = D3D(a);
+	if (!g->font_tex)
+		return false;
+	/* Each rectangle's rows and its start on the alignments a placed
+	 * footprint has. */
+	const UINT64 row_al = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+	const UINT64 at_al  = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+	UINT64 bytes        = 0;
+	for (int i = 0; i < n; i++) {
+		const UINT64 row = ((UINT64)r[i].w + row_al - 1) & ~(row_al - 1);
+		bytes += (row * (UINT64)r[i].h + at_al - 1) & ~(at_al - 1);
+	}
+
+	bool ok                       = false;
+	ID3D12Resource *up            = NULL;
+	ID3D12CommandAllocator *alloc = NULL;
+	ID3D12GraphicsCommandList *l  = NULL;
+
+	const D3D12_HEAP_PROPERTIES upl = { .Type = D3D12_HEAP_TYPE_UPLOAD };
+	const D3D12_RESOURCE_DESC bd    = {
+		   .Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER,
+		   .Width            = bytes,
+		   .Height           = 1,
+		   .DepthOrArraySize = 1,
+		   .MipLevels        = 1,
+		   .Format           = DXGI_FORMAT_UNKNOWN,
+		   .SampleDesc       = { 1, 0 },
+		   .Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+	};
+	if (FAILED(ID3D12Device_CreateCommittedResource(
+			g->device, &upl, D3D12_HEAP_FLAG_NONE, &bd,
+			D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
+			(void **)&up)))
+		goto out;
+	unsigned char *map     = NULL;
+	const D3D12_RANGE none = { 0, 0 };
+	if (FAILED(ID3D12Resource_Map(up, 0, &none, (void **)&map)))
+		goto out;
+
+	HRESULT hr = ID3D12Device_CreateCommandAllocator(
+		g->device, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator,
+		(void **)&alloc);
+	if (SUCCEEDED(hr))
+		hr = ID3D12Device_CreateCommandList(
+			g->device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, NULL,
+			&IID_ID3D12GraphicsCommandList, (void **)&l);
+	if (FAILED(hr))
+		goto out;
+
+	D3D12_RESOURCE_BARRIER turn = {
+		.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+		.Transition = {
+			.pResource   = g->font_tex,
+			.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+			.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+			.StateAfter  = D3D12_RESOURCE_STATE_COPY_DEST,
+		},
+	};
+	ID3D12GraphicsCommandList_ResourceBarrier(l, 1, &turn);
+	const D3D12_TEXTURE_COPY_LOCATION dst = {
+		.pResource        = g->font_tex,
+		.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+		.SubresourceIndex = 0,
+	};
+	UINT64 at = 0;
+	for (int i = 0; i < n; i++) {
+		const UINT64 row = ((UINT64)r[i].w + row_al - 1) & ~(row_al - 1);
+		for (int y = 0; y < r[i].h; y++)
+			memcpy(map + at + (UINT64)y * row,
+				   px + (size_t)(r[i].y + y) * (size_t)pitch + r[i].x,
+				   (size_t)r[i].w);
+		const D3D12_TEXTURE_COPY_LOCATION src = {
+			.pResource = up,
+			.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+			.PlacedFootprint = {
+				.Offset = at,
+				.Footprint = {
+					.Format = DXGI_FORMAT_R8_UNORM,
+					.Width = (UINT)r[i].w,
+					.Height = (UINT)r[i].h,
+					.Depth = 1,
+					.RowPitch = (UINT)row,
+				},
+			},
+		};
+		ID3D12GraphicsCommandList_CopyTextureRegion(
+			l, &dst, (UINT)r[i].x, (UINT)(y0 + r[i].y), 0, &src, NULL);
+		at += (row * (UINT64)r[i].h + at_al - 1) & ~(at_al - 1);
+	}
+	ID3D12Resource_Unmap(up, 0, NULL);
+	turn.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+	turn.Transition.StateAfter  = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	ID3D12GraphicsCommandList_ResourceBarrier(l, 1, &turn);
+
+	const int took = upload_submit(a, l, alloc, up);
+	ok = took >= 0;
+	if (took > 0) {
+		l     = NULL;
+		alloc = NULL;
+		up    = NULL;
+	}
+out:
+	D3D_RELEASE(l);
+	D3D_RELEASE(alloc);
+	D3D_RELEASE(up);
+	return ok;
 }
 
 /* One image's texture, from the copy the library kept, and the view of it in

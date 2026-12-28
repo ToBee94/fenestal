@@ -311,6 +311,7 @@ static void app_teardown(App *a)
 	free(a->snap_px);
 	a->snap_px    = NULL;
 	a->snap_valid = false;
+	glyph_atlas_free(a);
 
 	/* The caller's images first: their GPU objects are the device's, and the
 	 * call below is what destroys it (FnlRendererVtbl::image_free). The

@@ -489,6 +489,9 @@ FNL_MUST_USE FnlResult end_oneshot(App *a, VkCommandBuffer cb);
  * `cb` and frees it once the queue is past it (overlay.c's image uploads). */
 FNL_MUST_USE FnlResult end_oneshot_nowait(App *a, VkCommandBuffer cb);
 void vk_oneshot_keep(App *a, VkCommandBuffer cb);
+/* The same with a staging pair, let go beside it. */
+void vk_upload_keep(App *a, VkCommandBuffer cb, VkBuffer stage,
+					VkDeviceMemory mem, void *map);
 
 /* ---- swapchain.c --------------------------------------------------------- */
 
@@ -594,6 +597,8 @@ void vk_overlay_flush_rects(App *a);
 void vk_overlay_flush_shapes(App *a);
 void vk_overlay_scissor(App *a, const FnlRect *r);
 FNL_MUST_USE FnlResult vk_text_end(App *a);
+bool vk_glyphs_upload(App *a, const unsigned char *px, int pitch, int y0,
+					  const FnlRect *r, int n);
 void vk_text_record(App *a, const TextPush *push, uint32_t first,
 					uint32_t count);
 void vk_cover_record(App *a, float alpha);
