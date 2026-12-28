@@ -414,13 +414,13 @@ bool glyph_render(uint32_t cp, TextSize sz, int s120, GlyphCell *cl,
 			cl->top  = (int16_t)y0;
 		}
 		const int sw = p->w * per;
-		float line[3 * FNL_GLYPH_SIDE_MAX];
 		for (int y = 0; ok && y < h; y++) {
 			const Span v = span_of((float)(y0 + y) / f - (float)p->top,
 								   (float)(y0 + y + 1) / f - (float)p->top,
 								   p->h);
-			for (int j = 0; j < sw; j++)
-				line[j] = 0.0f;
+			/* Cleared whole, past the `sw` a span can reach: the Clang
+			 * Static Analyzer does not follow span_of()'s bound. */
+			float line[3 * FNL_GLYPH_SIDE_MAX] = { 0 };
 			for (int r = v.lo; r < v.hi; r++) {
 				const float k = span_weight(&v, r);
 				const unsigned char *src = p->cov + (size_t)r * (size_t)sw;
