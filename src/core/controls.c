@@ -36,7 +36,8 @@
  * asked for text entry.
  *
  * The size list is derived, not shipped: standard sizes filtered against the
- * size floor and the room the output has. Where the window is the output it
+ * size floor and the room the output has, and last the output's own size,
+ * a pick of which is fullscreen. Where the window is the output it
  * is the output's own modes instead, refresh and all (fnl_mode_get()), and
  * a pick sets the mode (fnl_request_mode()). The output list is the
  * outputs the window can be on (fnl_request_output()): the card's on KMS,
@@ -80,10 +81,13 @@ _Static_assert(CTL_FPS_MAX < 1000, "CTL_FPS_DIGITS has no room for it");
 _Static_assert(CTL_MAX_ITEMS <= OUTPUT_MODES_MAX,
 			   "the titlebar's list is read through a buffer of that size");
 
-/* A size, and where it is a mode its refresh; 0 for a standard size. */
+/* A size, and where it is a mode its refresh; 0 for a standard size.
+ * `full` marks the row that is the output's own size, which a pick spends
+ * on fullscreen rather than on a window of that size. */
 typedef struct {
 	int w, h;
 	unsigned int mhz;
+	bool full;
 } CtlRes;
 
 /* Which drop-down is open: none, the size box, the output box, the GPU box
@@ -119,13 +123,19 @@ static const struct {
 	{ 640, 480 },   { 800, 600 },   { 1024, 768 },  { 1280, 720 },
 	{ 1280, 800 },  { 1366, 768 },  { 1280, 960 },  { 1440, 900 },
 	{ 1600, 900 },  { 1400, 1050 }, { 1680, 1050 }, { 1600, 1200 },
-	{ 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 },
-	{ 3840, 2160 },
+	{ 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 }, { 2560, 1440 },
+	{ 2560, 1600 }, { 3840, 1080 }, { 3440, 1440 }, { 3840, 1600 },
+	{ 5120, 1440 }, { 3840, 2160 }, { 5120, 2160 },
 };
 #define CTL_RES_COUNT ((int)(sizeof CTL_RES / sizeof CTL_RES[0]))
+/* Ordered by area, smallest first, as the list shows them; the fullscreen
+ * row follows the table, the largest of all. */
+FNL_STATIC_ASSERT(CTL_RES_COUNT + 1 <= CTL_MAX_ITEMS,
+				  "every standard size and the fullscreen row are listed");
 
-/* The nearest of three named ratios, not a reduction of w:h: 1366x768
- * reduces to 683:384, which everyone calls 16:9. */
+/* The nearest of five named ratios, not a reduction of w:h: 1366x768
+ * reduces to 683:384, which everyone calls 16:9, and 3440x1440 to 43:18,
+ * which is sold as 21:9. */
 static const char *ctl_aspect(int w, int h)
 {
 	static const struct {
@@ -135,6 +145,8 @@ static const char *ctl_aspect(int w, int h)
 		{ 4, 3, "4:3" },
 		{ 16, 10, "16:10" },
 		{ 16, 9, "16:9" },
+		{ 21, 9, "21:9" },
+		{ 32, 9, "32:9" },
 	};
 	const char *best = A[0].name;
 	double err       = 1e9;
@@ -152,12 +164,22 @@ static const char *ctl_aspect(int w, int h)
 
 /* A size as the list names it. The widest is CTL_SIZE_WIDEST, which is what
  * the box is sized for, or CTL_MODE_WIDEST where the rows are modes;
- * CTL_SIZE_MAX holds any. An output's name is cut to CTL_OUTPUT_WIDEST's
+ * CTL_SIZE_MAX holds any. The fullscreen row is wider than either, up to
+ * CTL_FULL_WIDEST, and is never the box's label -- the box is not shown in
+ * fullscreen -- so the list grows for it (ctl_list()) and the box, and the
+ * floor with it, do not. An output's name is cut to CTL_OUTPUT_WIDEST's
  * width, which the kernel's names ("HDMI-A-1", "eDP-1") are inside. */
 #define CTL_SIZE_WIDEST "2560x1600 (16:10)"
 #define CTL_MODE_WIDEST "7680x4320 @ 119.88 Hz"
+#define CTL_FULL_WIDEST "524288x524288 (16:10) fullscreen"
 #define CTL_OUTPUT_WIDEST "Virtual-10"
 #define CTL_SIZE_MAX 40
+FNL_STATIC_ASSERT(OVERLAY_COORD_MAX < 1000000,
+				  "CTL_FULL_WIDEST spells a mode's side in six digits");
+FNL_STATIC_ASSERT(sizeof CTL_FULL_WIDEST <= CTL_SIZE_MAX &&
+					  sizeof CTL_MODE_WIDEST <= CTL_SIZE_MAX &&
+					  sizeof CTL_SIZE_WIDEST <= CTL_SIZE_MAX,
+				  "CTL_SIZE_MAX holds every row");
 
 /* The GPU box names the GPU in use by its number, as the startup log and
  * FNL_GPU count them -- a box wide enough for a name would put 112 points
@@ -187,9 +209,25 @@ static void ctl_hz(char *buf, size_t n, unsigned int mhz)
 		snprintf(buf, n, "%u.%02u", c / 100, c % 100);
 }
 
+static bool ctl_res_standard(int w, int h)
+{
+	for (int i = 0; i < CTL_RES_COUNT; i++)
+		if (CTL_RES[i].w == w && CTL_RES[i].h == h)
+			return true;
+	return false;
+}
+
+/* The fullscreen row takes the ratio only where its size is a standard one,
+ * for ctl_combo_label()'s reason: a 2256x1504 panel is not "16:10". */
 static void ctl_size_name(char *buf, size_t n, const CtlRes *r)
 {
-	if (r->mhz) {
+	if (r->full) {
+		if (ctl_res_standard(r->w, r->h))
+			snprintf(buf, n, "%dx%d (%s) fullscreen", r->w, r->h,
+					 ctl_aspect(r->w, r->h));
+		else
+			snprintf(buf, n, "%dx%d fullscreen", r->w, r->h);
+	} else if (r->mhz) {
 		char hz[16];
 		ctl_hz(hz, sizeof hz, r->mhz);
 		snprintf(buf, n, "%dx%d @ %s Hz", r->w, r->h, hz);
@@ -234,6 +272,8 @@ static void ctl_set_open(App *a, int which)
 typedef struct {
 	int s120, out_w, out_h, win_h, bar, min_w, min_h;
 	int gpu_cur;
+	int mode_w, mode_h; /* the output's own, in pixels; 0 where unknown */
+	bool full;          /* the window is fullscreen */
 } CtlEnv;
 
 /* The measurements, and where `names` is given and the backend lists the
@@ -251,6 +291,9 @@ static CtlEnv ctl_env_with(const App *a, char (*names)[OUTPUT_NAME_MAX],
 	e.win_h   = a->pub_win_h;
 	e.bar     = a->pub_bar_h;
 	e.gpu_cur = a->gpu_list_cur;
+	e.mode_w  = a->pub_out_mode_w;
+	e.mode_h  = a->pub_out_mode_h;
+	e.full    = a->want_fullscreen;
 	deco_min_window(a, false, &e.min_w, &e.min_h);
 	if (names) {
 		*got = -1;
@@ -315,7 +358,8 @@ static int ctl_modes(const App *a, const CtlEnv *e, CtlRes *out, int max,
 			*now = n;
 		out[n].w   = modes[i].w_px;
 		out[n].h   = modes[i].h_px;
-		out[n].mhz = modes[i].refresh_mhz;
+		out[n].mhz  = modes[i].refresh_mhz;
+		out[n].full = false;
 		n++;
 	}
 	return n;
@@ -429,7 +473,15 @@ static void ctl_gpu_label(int cur, char *buf, size_t n)
 
 /* Bounded by the room the output has and by the published floor. The floor
  * is stated on the *area* and the output on the *window*, so the bar's height
- * is added for one comparison and not the other. */
+ * is added for one comparison and not the other.
+ *
+ * So no window of the output's own size is ever offered: with the bar it
+ * does not fit. That size is a row of its own, last, where the backend
+ * publishes the output's mode -- in pixels, as the other rows are, and not
+ * the room made pixels, which is the compositor's bounds less its panels
+ * -- and a pick of it is fullscreen; `*now` is that row while the window
+ * is fullscreen. None where the output is not known: the row would name a
+ * size the window may not get. */
 static int ctl_options_in(const App *a, const CtlEnv *env, CtlRes *out,
 						  int max, int *now)
 {
@@ -448,9 +500,19 @@ static int ctl_options_in(const App *a, const CtlEnv *env, CtlRes *out,
 			continue;
 		if (e.out_w > 0 && (aw > e.out_w || ah + e.bar > e.out_h))
 			continue;
-		out[n].w   = CTL_RES[i].w;
-		out[n].h   = CTL_RES[i].h;
-		out[n].mhz = 0;
+		out[n].w    = CTL_RES[i].w;
+		out[n].h    = CTL_RES[i].h;
+		out[n].mhz  = 0;
+		out[n].full = false;
+		n++;
+	}
+	if (e.out_w > 0 && e.mode_w > 0 && e.mode_h > 0 && n < max) {
+		if (e.full)
+			*now = n;
+		out[n].w    = e.mode_w;
+		out[n].h    = e.mode_h;
+		out[n].mhz  = 0;
+		out[n].full = true;
 		n++;
 	}
 	return n;
@@ -828,7 +890,7 @@ static void ctl_combo_label(const App *a, const FnlDrawState *ds, int area_w,
 	if (BACKEND(a)->is_output) {
 		FnlMode m;
 		if (fnl_mode_current(a, &m)) {
-			const CtlRes r = { m.w_px, m.h_px, m.refresh_mhz };
+			const CtlRes r = { m.w_px, m.h_px, m.refresh_mhz, false };
 			ctl_size_name(buf, n, &r);
 			return;
 		}
@@ -841,14 +903,13 @@ static void ctl_combo_label(const App *a, const FnlDrawState *ds, int area_w,
 		h = area_h;
 	}
 	/* The ratio only for a size the list itself offers: ctl_aspect() names the
-	 * nearest of three for any size at all, and calling a dragged 1000x700
+	 * nearest of five for any size at all, and calling a dragged 1000x700
 	 * "4:3" would be the box stating something the window is not. */
-	for (int i = 0; i < CTL_RES_COUNT; i++)
-		if (CTL_RES[i].w == w && CTL_RES[i].h == h) {
-			const CtlRes r = { w, h, 0 };
-			ctl_size_name(buf, n, &r);
-			return;
-		}
+	if (ctl_res_standard(w, h)) {
+		const CtlRes r = { w, h, 0, false };
+		ctl_size_name(buf, n, &r);
+		return;
+	}
 	snprintf(buf, n, "%dx%d", w, h);
 }
 
@@ -1149,8 +1210,6 @@ static bool ctl_list(const App *a, int win_w, CtlList *l)
 		 * (ctl_modal()) where nothing is seen. */
 		if (ctl_combo_w(a) <= 0)
 			return false;
-		l->x = ctl_size_x(a, win_w, rx);
-		l->w = ctl_combo_w(a);
 		const CtlEnv e = ctl_env(a);
 		l->n = ctl_options_in(a, &e, l->size, CTL_MAX_ITEMS, &l->now);
 		/* A window too short for every size: the largest that fit are
@@ -1169,10 +1228,21 @@ static bool ctl_list(const App *a, int win_w, CtlList *l)
 		if (!BACKEND(a)->is_output) {
 			l->now = -1;
 			for (int i = 0; i < l->n; i++)
-				if (CTL_PIN_W(a) == l->size[i].w &&
+				if (l->size[i].full ? e.full :
+					CTL_PIN_W(a) == l->size[i].w &&
 					CTL_PIN_H(a) == l->size[i].h)
 					l->now = i;
 		}
+		/* As wide as the box, and wider where the fullscreen row is. */
+		int widest = 0;
+		for (int i = 0; i < l->n; i++) {
+			char row[CTL_SIZE_MAX];
+			ctl_size_name(row, sizeof row, &l->size[i]);
+			const int c = (int)strlen(row);
+			widest      = c > widest ? c : widest;
+		}
+		ctl_list_hang(l, win_w, ctl_size_x(a, win_w, rx), ctl_combo_w(a),
+					  widest);
 	}
 	return l->n > 0;
 }
@@ -1663,13 +1733,21 @@ static void ctl_select(App *a, int win_w, int item)
 		const FnlMode m = { opts[item].w, opts[item].h, opts[item].mhz };
 		fnl_request_mode(a, &m);
 	} else {
+		/* The fullscreen row's size is held as any pick is, so a ticked
+		 * *Fs Upsample* draws the scene at the size the row names and not
+		 * at one picked before it. */
 		fnl_atomic_store_u32(&a->ctl_pin_w, (uint32_t)opts[item].w);
 		fnl_atomic_store_u32(&a->ctl_pin_h, (uint32_t)opts[item].h);
 
-		/* Maximized or fullscreen, the size is remembered and nothing else;
-		 * the checkbox is what spends it there. The request names the
-		 * presentable area, which is what the list picks. */
-		if (!a->is_maximized && !a->is_fullscreen) {
+		/* Maximized or fullscreen, a window size is remembered and nothing
+		 * else; the checkbox is what spends it there. The request names
+		 * the presentable area, which is what the list picks. No list is
+		 * open in fullscreen (ctl_modal()), so the way back to a window is
+		 * the program's, by fnl_set_fullscreen(), or the window server's,
+		 * and a size is picked from the list once the bar is back. */
+		if (opts[item].full)
+			fnl_set_fullscreen(a, true);
+		else if (!a->is_maximized && !a->is_fullscreen) {
 			const int s120 = ctl_env(a).s120;
 			fnl_request_size_pt(a, res_window_w_pt(opts[item].w, s120),
 								res_window_h_pt(opts[item].h, s120, 0));

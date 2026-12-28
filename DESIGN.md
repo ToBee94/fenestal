@@ -3854,6 +3854,21 @@ largest that fit (`ctl_list()`), each row where a press reaches it. Run on
 the list was seven of the sixteen sizes, 1400x1050 to 2560x1600, the last
 row's foot at 153 points of the window's 174.
 
+The filter means the output's own size is never a window on offer: a window
+that size and the bar above it do not fit. So the list ends with a row of
+its own for that size, `3840x2160 (16:9) fullscreen`, and a pick of it is
+`fnl_set_fullscreen()`. The size is the followed output's mode in pixels as
+the backend publishes it (`app_publish_output_mode()`), not the room made
+pixels: on Wayland the room is the compositor's bounds for the window, less
+its panels, and at a fractional scale a size in points made pixels can be
+a pixel off. A backend that publishes no mode -- X11, Win32 and Cocoa, whose
+room is the work area -- has no such row, and nor does any window before an
+output is known; where the window is the output the rows are modes already.
+The row is wider than the box (`CTL_FULL_WIDEST`), and the list grows to
+the left for it as the GPU list does, so the box and the size floor stay
+as measured. It reads as picked while the window is fullscreen, which only
+the MCP port's rows can show: the bar is not drawn then, nor its list.
+
 **The open list is modal, and that is the one thing owning it bought.** Every
 drop-down convention consumes the click that dismisses it. A caller could not:
 events are delivered alongside the library's own hit test rather than instead of

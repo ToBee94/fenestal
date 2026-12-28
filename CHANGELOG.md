@@ -42,6 +42,13 @@ minor's node, since 1.2.0 was released without them.
   between two ideographs, kana or Hangul syllables with no space there.
   `examples/glyphs.c` draws a dozen. A program that gives none draws and
   measures as before.
+- **The titlebar's size list offers the output's own size, as fullscreen.**
+  No window that size fits with the bar, so the monitor's native size was
+  never listed; the last row now names it in pixels
+  (`3840x2160 (16:9) fullscreen`), and a pick of it goes fullscreen. Where
+  the backend publishes the output's mode, which is Wayland. The list also
+  has the ultrawide sizes, 2560x1080, 3840x1080, 3440x1440, 3840x1600,
+  5120x1440 and 5120x2160, named `21:9` and `32:9`.
 - **Audio: a stream's mix kept to a file.** `fnl_audio_capture_start()`
   keeps what a stream plays, after the limiter and its gain, and
   `fnl_audio_capture_stop()` writes it as a 32-bit float WAV;
