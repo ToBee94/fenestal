@@ -169,7 +169,7 @@ typedef struct {
 	uint32_t        first, count;
 	VkRect2D        rect;
 	VkDescriptorSet set;
-	float           push[8];
+	float           push[16];
 } OvlOp;
 
 /* An image the renderer allocates for itself. All three are null together

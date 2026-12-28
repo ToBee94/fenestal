@@ -6,7 +6,7 @@
 
 #version 450
 /*
- * A caller's picture, one texel fetch a pixel, blended as it stands.
+ * A caller's picture or a part of it, one texel fetch a pixel, times a tint.
  *
  * The format is RGBA8, not premultiplied (FNL_IMAGE_RGBA8), so the straight
  * alpha is what the pipeline blends "over" with (make_overlay_pipeline()).
@@ -14,19 +14,22 @@
  * _SRGB too, so the hardware decodes each texel to linear before the blend
  * and the framebuffer re-encodes on write, as shaders/blit.frag does.
  *
- * The vertex stage is shaders/image.vert, and its uv is the quad's own
- * corner, so this is the image's row and column directly. Its scale puts
- * the picture's white at the desktop's SDR white, as the chrome's is.
+ * The vertex stage is shaders/image.vert. The fetch is held half a texel
+ * inside the part, where the filter still weighs that part's texels alone:
+ * what lies beside it in an atlas is another picture. For a whole image that
+ * is where the sampler's own clamp holds it. The tint's white puts the
+ * picture's at the desktop's SDR white, as the chrome's is.
  */
 
 layout(set = 0, binding = 0) uniform sampler2D u_image;
 
 layout(location = 0) in  vec2 v_uv;
-layout(location = 1) flat in float v_scale;
+layout(location = 1) flat in vec4 v_tint;
+layout(location = 2) flat in vec4 v_bounds;
 layout(location = 0) out vec4 out_color;
 
 void main()
 {
-	const vec4 c = texture(u_image, v_uv);
-	out_color = vec4(c.rgb * v_scale, c.a);
+	out_color =
+		texture(u_image, clamp(v_uv, v_bounds.xy, v_bounds.zw)) * v_tint;
 }

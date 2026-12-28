@@ -112,7 +112,7 @@ void mt_fetch2(App *a, id<MTLRenderCommandEncoder> enc,
 bool mt_image_supported(const App *a);
 /* Draw `img` into this rectangle, uploading the library's copy of its
  * pixels first where this device has no texture of it yet. */
-void mt_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h);
+void mt_overlay_image(App *a, FnlImage *img, const ImageDraw *d);
 void mt_image_free(App *a, FnlImage *img);
 
 /* ---- frame.m ------------------------------------------------------------- */

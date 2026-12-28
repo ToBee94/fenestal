@@ -39,11 +39,11 @@
  * renderer's OverlayPush, TextPush and ImagePush, in 32-bit words.
  *
  * PUSH_WORDS is the largest of them, the image's, which carries its
- * destination rectangle as well as the extent: it is what the root
- * signature's constant range spans. A draw sets only the words its own
- * block has -- SetGraphicsRoot32BitConstants() leaves the rest of the range
- * as it was -- so one range serves all three. */
-#define PUSH_WORDS 8
+ * destination rectangle, its part and its tint as well as the extent: it is
+ * what the root signature's constant range spans. A draw sets only the words
+ * its own block has -- SetGraphicsRoot32BitConstants() leaves the rest of the
+ * range as it was -- so one range serves all three. */
+#define PUSH_WORDS 16
 
 typedef struct {
 	float screen[2];
@@ -70,15 +70,20 @@ _Static_assert(offsetof(D3dTextPush, texel_u) == 12,
 typedef struct {
 	float rect[4];
 	float screen[2];
-	float scale; /* SDR white in the target's units: sdr_scale on scRGB */
-	float pad;   /* the block's size rounds to the vec4's alignment */
+	float edge[2]; /* half a texel, in uv */
+	float src[4];  /* the part of the image: x, y, w, h -- uv */
+	float tint[4]; /* in the target's units, alpha straight */
 } D3dImagePush;
 
 _Static_assert(sizeof(D3dImagePush) == (size_t)PUSH_WORDS * 4,
 			   "D3dImagePush must match shaders/image.* and PUSH_WORDS");
 _Static_assert(offsetof(D3dImagePush, screen) == 16,
 			   "D3dImagePush layout drifted");
-_Static_assert(offsetof(D3dImagePush, scale) == 24,
+_Static_assert(offsetof(D3dImagePush, edge) == 24,
+			   "D3dImagePush layout drifted");
+_Static_assert(offsetof(D3dImagePush, src) == 32,
+			   "D3dImagePush layout drifted");
+_Static_assert(offsetof(D3dImagePush, tint) == 48,
 			   "D3dImagePush layout drifted");
 
 /* The device object behind FnlImage::gpu: the texture, and which of the srv
@@ -981,10 +986,12 @@ bool d3d_overlay_cover(App *a, float alpha)
 		l, ROOT_SAMPLER, d3d_smp_gpu(a, SMP_LINEAR));
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(
 		l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	const float white = a->draw_color.sdr_scale;
 	const D3dImagePush push = {
 		.rect   = { 0.0f, 0.0f, (float)a->extent.w, (float)a->extent.h },
 		.screen = { (float)a->extent.w, (float)a->extent.h },
-		.scale  = a->draw_color.sdr_scale,
+		.src    = { 0.0f, 0.0f, 1.0f, 1.0f },
+		.tint   = { white, white, white, 1.0f },
 	};
 	ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(
 		l, ROOT_PUSH, sizeof push / 4, &push, 0);
@@ -1412,7 +1419,7 @@ out:
 	return true;
 }
 
-void d3d_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
+void d3d_overlay_image(App *a, FnlImage *img, const ImageDraw *d)
 {
 	struct RendererState *g      = D3D(a);
 	ID3D12GraphicsCommandList *l = g->list;
@@ -1435,11 +1442,13 @@ void d3d_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
 		l, ROOT_SAMPLER, d3d_smp_gpu(a, SMP_LINEAR));
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(
 		l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-	const D3dImagePush push = {
-		.rect   = { (float)x, (float)y, (float)w, (float)h },
+	D3dImagePush push = {
 		.screen = { (float)a->extent.w, (float)a->extent.h },
-		.scale  = a->draw_color.sdr_scale,
 	};
+	memcpy(push.rect, d->rect, sizeof push.rect);
+	memcpy(push.edge, d->edge, sizeof push.edge);
+	memcpy(push.src, d->src, sizeof push.src);
+	memcpy(push.tint, d->tint, sizeof push.tint);
 	ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(
 		l, ROOT_PUSH, sizeof push / 4, &push, 0);
 	ID3D12GraphicsCommandList_DrawInstanced(l, 6, 1, 0, 0);

@@ -59,6 +59,7 @@ fnl_image_valid
 fnl_image_create
 fnl_image_destroy
 fnl_overlay_image
+fnl_overlay_image_part
 fnl_overlay_stroke
 fnl_overlay_elbow
 fnl_overlay_box
