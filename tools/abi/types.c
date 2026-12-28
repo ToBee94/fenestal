@@ -350,6 +350,7 @@ FUNC(fnl_image_valid, bool, (const FnlApp *app, const FnlImage *img));
 FUNC(fnl_image_create, FnlImage *, (FnlApp *app, int w, int h, FnlImageFormat fmt, const void *pixels));
 FUNC(fnl_image_destroy, void, (FnlImage *img));
 FUNC(fnl_overlay_image, void, (FnlApp *app, int x, int y, int w, int h, const FnlImage *img));
+FUNC(fnl_overlay_image_part, void, (FnlApp *app, int x, int y, int w, int h, const FnlImage *img, int src_x, int src_y, int src_w, int src_h, FnlColor tint));
 FUNC(fnl_overlay_stroke, void, (FnlApp *app, float x0, float y0, float x1, float y1, float width, FnlColor c));
 FUNC(fnl_overlay_elbow, void, (FnlApp *app, float x0, float y0, float x1, float y1, float x2, float y2, float width, FnlColor c));
 FUNC(fnl_overlay_box, void, (FnlApp *app, float x0, float y0, float x1, float y1, float width, FnlColor c));

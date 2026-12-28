@@ -2412,6 +2412,30 @@ FNL_API void fnl_image_destroy(FnlImage *img);          /* [overlay] */
 FNL_API void fnl_overlay_image(FnlApp *app, int x, int y, int w, int h,
 							   const FnlImage *img); /* [overlay] */
 
+/* Draw a part of it, `src_w` by `src_h` of the image's own pixels from
+ * (`src_x`, `src_y`), into this rectangle, times `tint`: many pictures out of
+ * one image, an atlas, each in the colour and at the opacity its call names.
+ * A white tint with an alpha of 1 is the picture as it is, and a white
+ * picture is a mask the tint colours; the tint's alpha multiplies the
+ * picture's.
+ *
+ * It is drawn in call order, as fnl_overlay_image() is: over the pictures,
+ * rectangles and strokes appended before it and under those after it, with
+ * the frame's text over them all. The part is filtered by itself, so
+ * pictures that touch in the atlas do not run into each other and need no
+ * border. Each call is a draw of its own, about half a microsecond of the
+ * CPU, and there is no ceiling on them.
+ *
+ * Nothing is drawn for a part that is empty or not wholly inside the image.
+ * An image does not change once it is made, so what does change often -- a
+ * minimap -- is best an image of its own, small to make again. Since 1.3.
+ *
+ * [overlay]. */
+FNL_API void fnl_overlay_image_part(FnlApp *app, int x, int y, int w, int h,
+									const FnlImage *img, int src_x, int src_y,
+									int src_w, int src_h,
+									FnlColor tint); /* [overlay] */
+
 /* A stroke of `width` points, with round caps and analytic antialiasing.
  * Coordinates are floats because a stroke is geometry rather than a cell. */
 FNL_API void fnl_overlay_stroke(FnlApp *app, float x0, float y0, float x1,

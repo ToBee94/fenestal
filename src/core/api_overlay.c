@@ -401,13 +401,12 @@ void app_images_free(App *a)
 	a->bar_icon_img = NULL; /* the bar's, on the same list */
 }
 
-void fnl_overlay_image(FnlApp *app, int x, int y, int w, int h,
-					   const FnlImage *img)
+/* Both picture calls: `src` is the part, in the image's own pixels and inside
+ * it. */
+static void overlay_picture(App *a, int x, int y, int w, int h,
+							const FnlImage *img, FnlRect src, FnlColor tint)
 {
-	App *a = (App *)app;
-	/* Another window's image names another device's objects. */
-	if (!overlay_here(a) || !img || img->app != a ||
-		!RENDERER(a)->overlay_image)
+	if (!RENDERER(a)->overlay_image)
 		return;
 	/* The rectangle in the framebuffer's pixels, as a rectangle's own is
 	 * (overlay_rect), so a picture and a rectangle at the same coordinates
@@ -437,7 +436,47 @@ void fnl_overlay_image(FnlApp *app, int x, int y, int w, int h,
 	overlay_flush_shapes(a);
 	overlay_ink(a, (float)r.x, (float)r.y, (float)(r.x + r.w),
 				(float)(r.y + r.h));
-	RENDERER(a)->overlay_image(a, (FnlImage *)img, r.x, r.y, r.w, r.h);
+	const float iw = (float)img->w, ih = (float)img->h;
+	ImageDraw d = {
+		.rect = { (float)r.x, (float)r.y, (float)r.w, (float)r.h },
+		.src  = { (float)src.x / iw, (float)src.y / ih, (float)src.w / iw,
+				  (float)src.h / ih },
+		.edge = { 0.5f / iw, 0.5f / ih },
+	};
+	to_surface(a, tint, d.tint);
+	RENDERER(a)->overlay_image(a, (FnlImage *)img, &d);
+}
+
+void fnl_overlay_image(FnlApp *app, int x, int y, int w, int h,
+					   const FnlImage *img)
+{
+	App *a = (App *)app;
+	/* Another window's image names another device's objects. */
+	if (!overlay_here(a) || !img || img->app != a)
+		return;
+	overlay_picture(a, x, y, w, h, img, (FnlRect){ 0, 0, img->w, img->h },
+					(FnlColor){ 1.0f, 1.0f, 1.0f, 1.0f });
+}
+
+void fnl_overlay_image_part(FnlApp *app, int x, int y, int w, int h,
+							const FnlImage *img, int src_x, int src_y,
+							int src_w, int src_h, FnlColor tint)
+{
+	App *a = (App *)app;
+	if (!overlay_here(a) || !img || img->app != a)
+		return;
+	/* Refused and not cut: a cut part spread over the whole rectangle is
+	 * another picture at another scale. Subtracted, so that no sum of the
+	 * caller's figures can wrap. */
+	if (src_x < 0 || src_y < 0 || src_w <= 0 || src_h <= 0 ||
+		src_w > img->w || src_h > img->h || src_x > img->w - src_w ||
+		src_y > img->h - src_h)
+		return;
+	/* Nothing to see, and no draw of its own for it. */
+	if (!(tint.a > 0.0f))
+		return;
+	overlay_picture(a, x, y, w, h, img,
+					(FnlRect){ src_x, src_y, src_w, src_h }, tint);
 }
 
 void fnl_overlay_rect(FnlApp *app, int x, int y, int w, int h, FnlColor c)

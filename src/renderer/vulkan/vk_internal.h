@@ -337,19 +337,25 @@ _Static_assert(offsetof(TextPush, texel_u) == 12, "TextPush layout drifted");
 /* The image pipeline's push constants: the destination rectangle in pixels
  * and the extent its shader divides by. Not OverlayPush's: an image is placed
  * rather than instanced, so the rectangle travels with the draw. std430 puts
- * the vec4 first at 0 and the vec2 at 16, and rounds the block to 16, which
- * is what the trailing pad holds -- the same offsets Direct3D 12's cbuffer
- * and Metal's constant block get, which is what lets one shader serve all. */
+ * the vec4 first at 0 and the two vec2s at 16 and 24, which leaves the vec4s
+ * behind them on 32 and 48 with nothing to pad -- the same offsets Direct3D
+ * 12's cbuffer and Metal's constant block get, which is what lets one shader
+ * serve all. */
 typedef struct {
 	float rect[4];      /* x, y, w, h -- pixels */
 	float screen[2];    /* framebuffer size, pixels */
-	float scale;        /* SDR white in the target's units */
-	float pad;          /* the block's size rounds to the vec4's alignment */
+	float edge[2];      /* half a texel, in uv */
+	float src[4];       /* the part of the image: x, y, w, h -- uv */
+	float tint[4];      /* in the target's units, alpha straight */
 } ImagePush;
 
-_Static_assert(sizeof(ImagePush) == 32, "ImagePush must match shaders/image.*");
+_Static_assert(sizeof(ImagePush) == 64, "ImagePush must match shaders/image.*");
 _Static_assert(offsetof(ImagePush, screen) == 16, "ImagePush layout drifted");
-_Static_assert(offsetof(ImagePush, scale) == 24, "ImagePush layout drifted");
+_Static_assert(offsetof(ImagePush, edge) == 24, "ImagePush layout drifted");
+_Static_assert(offsetof(ImagePush, src) == 32, "ImagePush layout drifted");
+_Static_assert(offsetof(ImagePush, tint) == 48, "ImagePush layout drifted");
+_Static_assert(sizeof(ImagePush) <= sizeof(((OvlOp *)0)->push),
+			   "an image's push constants must fit the overlay's log");
 
 /* App::msaa_samples, typed. */
 static inline VkSampleCountFlagBits scene_samples(const App *a)
@@ -571,7 +577,7 @@ void destroy_overlay_pipelines(App *a);
 /* The seam's image calls (overlay.c), and the device-gone hook device.c runs
  * before the device it names is destroyed. */
 bool vk_image_supported(const App *a);
-void vk_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h);
+void vk_overlay_image(App *a, FnlImage *img, const ImageDraw *d);
 void vk_image_free(App *a, FnlImage *img);
 /* The images vk_image_free() deferred, and the uploads that are still
  * in flight, are let go as the swapchains are: once MAX_FRAMES_IN_FLIGHT

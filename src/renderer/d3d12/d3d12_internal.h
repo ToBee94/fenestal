@@ -160,7 +160,7 @@ void d3d_fetch_push(App *a, ID3D12PipelineState *pso, int srv,
 bool d3d_image_supported(const App *a);
 /* Draw `img` into this rectangle, uploading the library's copy of its
  * pixels first where this device has no texture of it yet. */
-void d3d_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h);
+void d3d_overlay_image(App *a, FnlImage *img, const ImageDraw *d);
 void d3d_image_free(App *a, FnlImage *img);
 /* The images d3d_image_free() deferred, and the uploads' lists, let go once
  * the fence has passed what may name them: from every draw_frame(), and with

@@ -46,6 +46,11 @@ minor's node, since 1.2.0 was released without them.
   keeps what a stream plays, after the limiter and its gain, and
   `fnl_audio_capture_stop()` writes it as a 32-bit float WAV;
   `fnl_audio_capture_first_frame()` is the stream frame it begins at.
+- **A part of a picture, tinted.** `fnl_overlay_image_part()` draws a
+  rectangle of an image's own pixels times a colour and an opacity, in call
+  order with the pictures, rectangles and strokes around it: the pictures of
+  an interface out of one atlas, at the window's own resolution whatever the
+  scene's is. A part is filtered by itself, so an atlas needs no borders.
 - **The frame clock held, for a render that does not follow the wall.**
   `FNL_FRAME_TIME=<seconds>` holds `FnlFrame::time` and the scene's clock,
   the MCP port's `capture` takes a `time`, and its new `record` steps the

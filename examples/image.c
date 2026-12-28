@@ -4,11 +4,13 @@
  * Written in 2026 by Janos Sonntag and dedicated to the public domain.
  *
  * A picture in the overlay: pixels the library copies, keeps and draws again
- * after a device rebuild, so the caller's own buffer may go on return.
+ * after a device rebuild, so the caller's own buffer may go on return. And
+ * its parts, each drawn by itself in a colour of its own, as out of an atlas.
  *
  * Shows: fnl_image_supported fnl_image_create fnl_overlay_image
- *        fnl_image_destroy fnl_overlay_rect fnl_overlay_box fnl_overlay_text
- *        fnl_poll_event fnl_quit fnl_invalidate fnl_window_size_pt
+ *        fnl_overlay_image_part fnl_image_destroy fnl_overlay_rect
+ *        fnl_overlay_box fnl_overlay_text fnl_poll_event fnl_quit
+ *        fnl_invalidate fnl_window_size_pt
  */
 
 #include <fenestal/fenestal.h>
@@ -117,6 +119,18 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 		/* Scaled to fit the rectangle: 64 pixels of picture in 128 points,
 		 * two of the window's pixels to each of the picture's at scale 1. */
 		fnl_overlay_image(app, x, y, side, side, s->img);
+		/* Its four quarters beside it, 32 pixels of the picture each: as
+		 * they are, in two tints, and at a third of the opacity. */
+		const FnlColor tint[4] = {
+			{ 1.0f, 1.0f, 1.0f, 1.00f },
+			{ 1.0f, 0.6f, 0.3f, 1.00f },
+			{ 0.4f, 0.8f, 1.0f, 1.00f },
+			{ 1.0f, 1.0f, 1.0f, 0.33f },
+		};
+		for (int i = 0; i < 4; i++)
+			fnl_overlay_image_part(app, x + side + 16, y + i * 32, 28, 28,
+								   s->img, i % 2 * 32, i / 2 * 32, 32, 32,
+								   tint[i]);
 	} else {
 		fnl_overlay_box(app, (float)x, (float)y, (float)(x + side),
 						(float)(y + side), 1.0f, ink);

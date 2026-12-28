@@ -929,7 +929,7 @@ fail:
 	return false;
 }
 
-void vk_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
+void vk_overlay_image(App *a, FnlImage *img, const ImageDraw *d)
 {
 	VkCommandBuffer cb = VK(a)->overlay_cb;
 	if (cb == VK_NULL_HANDLE || VK(a)->image_pipeline == VK_NULL_HANDLE)
@@ -948,11 +948,13 @@ void vk_overlay_image(App *a, FnlImage *img, int x, int y, int w, int h)
 	/* What was appended before it is behind it: the core flushed the
 	 * rectangles and strokes before this call, so the image lands between
 	 * them in the command buffer as it did in call order. */
-	const ImagePush push = {
-		.rect   = { (float)x, (float)y, (float)w, (float)h },
+	ImagePush push = {
 		.screen = { (float)a->extent.w, (float)a->extent.h },
-		.scale  = a->draw_color.sdr_scale,
 	};
+	memcpy(push.rect, d->rect, sizeof push.rect);
+	memcpy(push.edge, d->edge, sizeof push.edge);
+	memcpy(push.src, d->src, sizeof push.src);
+	memcpy(push.tint, d->tint, sizeof push.tint);
 	const VkDescriptorSet set = ((VkImageObj *)img->gpu)->set;
 	OvlOp *o = vk_overlay_note(a, OVL_OP_IMAGE);
 	if (o) {
