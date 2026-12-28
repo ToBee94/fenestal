@@ -268,6 +268,14 @@ typedef struct FnlRendererVtbl {
 	void (*image_free)(App *a, FnlImage *img);
 	void (*overlay_scissor)(App *a, const FnlRect *r);
 	FNL_MUST_USE FnlResult (*text_end)(App *a);
+	/* Bring `n` rectangles of the glyph atlas's own rows (glyph_atlas.c) to
+	 * the device, ahead of the frame being recorded and behind every one
+	 * submitted, which may still read what was there: `px` is the rows,
+	 * `pitch` bytes each, and the first of them is the texture's row `y0`.
+	 * At most once a recording, at its end. False where it could not be
+	 * done, and nothing is waited for. */
+	bool (*glyphs_upload)(App *a, const unsigned char *px, int pitch, int y0,
+						  const FnlRect *r, int n);
 	/* The cover over the first frames after a move (draw_veil() in
 	 * draw.c): App::snap, the last frame read back on the device before,
 	 * drawn over the whole window at `alpha` through the fetch's shaders

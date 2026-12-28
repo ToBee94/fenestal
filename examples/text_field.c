@@ -9,7 +9,7 @@
  * Shows: fnl_set_text_input fnl_is_text_input fnl_compose_text
  *        fnl_invalidate_in fnl_set_scene_motion
  *        fnl_set_text_rect_pt fnl_clipboard_set fnl_clipboard_request
- *        fnl_clipboard_text fnl_text_advance fnl_set_cursor
+ *        fnl_clipboard_text fnl_text_width fnl_set_cursor
  *        fnl_content_rect_pt
  */
 
@@ -34,15 +34,6 @@ static void append(Field *f, const char *utf8, size_t n)
 	memcpy(f->text + f->len, utf8, n);
 	f->len += n;
 	f->text[f->len] = '\0';
-}
-
-/* Characters, not bytes: the body face is monospaced, one cell each. */
-static int chars(const char *s)
-{
-	int n = 0;
-	for (; *s; s++)
-		n += ((unsigned char)*s & 0xc0) != 0x80;
-	return n;
 }
 
 static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
@@ -113,7 +104,7 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 
 	/* The composition, provisional, at the caret -- and the caret's place
 	 * told to the input method, so its candidates open beside it. */
-	const int caret = fx + fnl_text_advance(FNL_TEXT_BODY) * chars(f->text);
+	const int caret = fx + fnl_text_width(f->text, FNL_TEXT_BODY);
 	char comp[64];
 	if (fnl_compose_text(app, comp, sizeof comp) > 0)
 		fnl_overlay_text(app, caret, fy, FNL_TEXT_BODY, pend, comp);

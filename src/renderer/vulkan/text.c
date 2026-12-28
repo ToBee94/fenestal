@@ -44,9 +44,7 @@ static void destroy_atlas_image(App *a)
 	VK(a)->font_view  = VK_NULL_HANDLE;
 	VK(a)->font_image = VK_NULL_HANDLE;
 	VK(a)->font_mem   = VK_NULL_HANDLE;
-	/* And the index text_draw() tests before appending a glyph, so a scale
-	 * change whose upload fails appends nothing against a destroyed view. */
-	a->font_si = -1;
+	glyph_atlas_gone(a);
 }
 
 /* The memory type the atlas goes in: device-local, except on a device whose
@@ -78,13 +76,15 @@ static FnlResult atlas_memory_type(App *a, uint32_t bits, uint32_t *out)
 	return find_memory_type(a, bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, out);
 }
 
-/* Upload the atlas baked for scale index `si`. The images differ in height
- * from one scale to the next, so a scale change replaces this one. */
-static FnlResult build_atlas(App *a, int si)
+/* Upload the atlas baked for scale index `si`, with `rows` rows after it for
+ * the program's own characters (vk_glyphs_upload()). The images differ in
+ * height from one scale to the next, so a scale change replaces this one. */
+static FnlResult make_atlas(App *a, int si, int rows)
 {
 	VK(a)->ovl_gen++; /* new glyphs behind the coordinates an overlay names */
 	const uint32_t aw = FONT_ATLAS_W[si];
 	const uint32_t ah = FONT_ATLAS_H[si];
+	const uint32_t th = ah + (uint32_t)rows;
 	const VkDeviceSize bytes = (VkDeviceSize)aw * (VkDeviceSize)ah;
 	const unsigned char *src = font_atlas_blob + FONT_ATLAS_OFF[si];
 
@@ -98,7 +98,7 @@ static FnlResult build_atlas(App *a, int si)
 		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
 		.imageType = VK_IMAGE_TYPE_2D,
 		.format = VK_FORMAT_R8_UNORM,
-		.extent = { aw, ah, 1 },
+		.extent = { aw, th, 1 },
 		.mipLevels = 1,
 		.arrayLayers = 1,
 		.samples = VK_SAMPLE_COUNT_1_BIT,
@@ -111,7 +111,7 @@ static FnlResult build_atlas(App *a, int si)
 			VK_SUCCESS) {
 		VK(a)->font_image = VK_NULL_HANDLE;
 		return fnl_fail(FNL_ERR_SYSTEM,
-						"could not create the %ux%u glyph atlas", aw, ah);
+						"could not create the %ux%u glyph atlas", aw, th);
 	}
 
 	VkMemoryRequirements req;
@@ -233,6 +233,22 @@ static FnlResult build_atlas(App *a, int si)
 						 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
 						 1, &to_dst);
 
+	if (rows) {
+		/* The program's rows are written a character at a time, and a texel
+		 * nothing wrote is undefined. Cleared whole and ahead of the bake's
+		 * copy, a clear having no rectangle. */
+		const VkClearColorValue none = { .float32 = { 0.0f } };
+		vkCmdClearColorImage(cb, VK(a)->font_image,
+							 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1,
+							 &to_dst.subresourceRange);
+		VkImageMemoryBarrier cleared = to_dst;
+		cleared.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		cleared.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+							 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
+							 NULL, 1, &cleared);
+	}
+
 	VkBufferImageCopy copy = {
 		.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
 		.imageExtent = { aw, ah, 1 },
@@ -258,15 +274,112 @@ static FnlResult build_atlas(App *a, int si)
 	VK_TRY(make_image_view(a, VK(a)->font_image, VK_FORMAT_R8_UNORM,
 						   VK_IMAGE_ASPECT_COLOR_BIT, &VK(a)->font_view));
 
-	a->font_si      = si;
-	a->font_atlas_w = (int)aw;
-	a->font_atlas_h = (int)ah;
+	glyph_atlas_made(a, si, (int)aw, (int)ah, rows);
 	return FNL_OK;
 
 fail:
 	vkDestroyBuffer(VK(a)->device, stage, NULL);
 	vkFreeMemory(VK(a)->device, smem, NULL);
 	return rc;
+}
+
+/* The atlas with the rows the program's own characters want, or without them
+ * where the device has no texture that tall or no room for it: they cost
+ * nobody the text that is baked. */
+static FnlResult build_atlas(App *a, int si)
+{
+	const int rows = glyph_rows_wanted(a);
+	if (rows) {
+		if (FONT_ATLAS_H[si] + (uint32_t)rows > VK(a)->max_image_side ||
+			FNL_FAULT("glyph-atlas-room"))
+			glyph_atlas_refused(a, "the device has no texture tall enough");
+		else if (make_atlas(a, si, rows) >= 0)
+			return FNL_OK;
+		else {
+			destroy_atlas_image(a);
+			glyph_atlas_refused(a, "no device memory for them");
+		}
+	}
+	return make_atlas(a, si, 0);
+}
+
+/* The rows' new cells, copied on the queue ahead of the frame that draws
+ * them and not waited for, as a caller's image is (image_upload()). The
+ * first barrier holds the copy until every frame submitted has read what is
+ * there: a place may be another character's again. */
+bool vk_glyphs_upload(App *a, const unsigned char *px, int pitch, int y0,
+					  const FnlRect *r, int n)
+{
+	VK(a)->ovl_gen++; /* other glyphs behind coordinates used before */
+	VkDeviceSize bytes = 0;
+	for (int i = 0; i < n; i++)
+		bytes += (VkDeviceSize)r[i].w * (VkDeviceSize)r[i].h;
+	VkBufferImageCopy *copy = calloc((size_t)n, sizeof *copy);
+	if (!copy)
+		return false;
+	VkBuffer stage      = VK_NULL_HANDLE;
+	VkDeviceMemory smem = VK_NULL_HANDLE;
+	void *smap          = NULL;
+	if (create_instance_buffers(a, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0,
+								1, &stage, &smem, &smap) < 0) {
+		free(copy);
+		return false;
+	}
+	size_t at = 0;
+	for (int i = 0; i < n; i++) {
+		copy[i] = (VkBufferImageCopy){
+			.bufferOffset     = at,
+			.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+			.imageOffset      = { r[i].x, y0 + r[i].y, 0 },
+			.imageExtent      = { (uint32_t)r[i].w, (uint32_t)r[i].h, 1 },
+		};
+		for (int y = 0; y < r[i].h; y++) {
+			memcpy((unsigned char *)smap + at,
+				   px + (size_t)(r[i].y + y) * (size_t)pitch + r[i].x,
+				   (size_t)r[i].w);
+			at += (size_t)r[i].w;
+		}
+	}
+
+	VkCommandBuffer cb = begin_oneshot(a);
+	if (cb == VK_NULL_HANDLE) {
+		destroy_instance_buffers(a, 1, &stage, &smem, &smap);
+		free(copy);
+		return false;
+	}
+	VkImageMemoryBarrier to_dst = {
+		.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+		.oldLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		.image               = VK(a)->font_image,
+		.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+		.srcAccessMask       = VK_ACCESS_SHADER_READ_BIT,
+		.dstAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT,
+	};
+	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+						 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
+						 1, &to_dst);
+	vkCmdCopyBufferToImage(cb, stage, VK(a)->font_image,
+						   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)n,
+						   copy);
+	VkImageMemoryBarrier to_read = to_dst;
+	to_read.oldLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	to_read.newLayout            = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	to_read.srcAccessMask        = VK_ACCESS_TRANSFER_WRITE_BIT;
+	to_read.dstAccessMask        = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+						 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0,
+						 NULL, 1, &to_read);
+	free(copy);
+	if (end_oneshot_nowait(a, cb) < 0) {
+		vkFreeCommandBuffers(VK(a)->device, VK(a)->cmd_pool, 1, &cb);
+		destroy_instance_buffers(a, 1, &stage, &smem, &smap);
+		return false;
+	}
+	vk_upload_keep(a, cb, stage, smem, smap);
+	return true;
 }
 
 /* Point the descriptor at whatever image build_atlas() just made. */
@@ -291,13 +404,14 @@ static void write_descriptor(App *a)
  * hence the drain.
  *
  * Compared by atlas index rather than by scale: two fractional scales that
- * round to the same baked atlas have nothing to rebuild. */
+ * round to the same baked atlas have nothing to rebuild. The first of the
+ * program's own characters do, where this atlas has no rows for them. */
 FnlResult text_set_scale(App *a, int s120)
 {
 	if (!VK(a)->text_set)
 		return FNL_OK;
 	int si = scale_index(s120);
-	if (si == a->font_si)
+	if (si == a->font_si && a->glyph_rows >= glyph_rows_wanted(a))
 		return FNL_OK;
 
 	/* This wait is the first thing to touch the device after the previous
@@ -386,7 +500,8 @@ FnlResult create_text_pipeline(App *a)
 	FNL_TRY(create_descriptor(a));
 	/* The scale is 120 until the render thread latches another;
 	 * text_set_scale() then swaps the atlas. */
-	a->font_si = -1;
+	a->font_si       = -1;
+	a->glyph_refused = false;
 	FNL_TRY(build_atlas(a, scale_index(scale120(a))));
 	write_descriptor(a);
 
@@ -453,7 +568,6 @@ void destroy_text_pipeline(App *a)
 	VK(a)->text_set_layout = VK_NULL_HANDLE;
 	VK(a)->text_set        = VK_NULL_HANDLE;   /* freed with the pool */
 	VK(a)->font_sampler    = VK_NULL_HANDLE;
-	a->font_si         = -1;
 }
 
 /* ---- recording --------------------------------------------------------- */

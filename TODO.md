@@ -437,6 +437,9 @@ Tools optional feature), so the checks that name it wait on that.
   port) after the present; the overlay's descriptor heaps set once a
   recording unless a caller's `on_record` set its own (PIX); TAAU's depth
   history's fourth descriptor and sampler in the root signature's tables.
+- **The program's own characters on Direct3D 12** (`d3d_glyphs_upload()`),
+  run under Wine alone, with stand-ins for the translated shaders:
+  `examples/glyphs.c`, R pressed twice, on Windows, under the debug layer.
 - **Win32 with a CJK input method**: nothing composed with text entry off; a
   commit longer than 255 UTF-16 units arriving whole; the candidate list
   beside the caret on a window not at the screen's origin.
@@ -469,6 +472,10 @@ Tools optional feature), so the checks that name it wait on that.
   Ukrainian, switched from the menu; an ISO board's key left of 1; a Japanese
   input method, whose labels should be the layout's under it.
 - **TAAU's depth history** in Metal's second colour attachment.
+- **The program's own characters** (`mt_glyphs_upload()`), written without a
+  Mac at hand, compiled against stand-ins for its frameworks and never run:
+  `examples/glyphs.c`, R pressed twice, on an Apple and an Intel GPU, under
+  Metal's validation.
 
 ### The harness
 

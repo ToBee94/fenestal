@@ -879,6 +879,7 @@ const FnlRendererVtbl fnl_renderer_d3d12 = {
 	.image_free           = d3d_image_free,
 	.overlay_scissor      = d3d_overlay_scissor,
 	.text_end             = d3d_text_end,
+	.glyphs_upload        = d3d_glyphs_upload,
 	.overlay_cover        = d3d_overlay_cover,
 	.cover_release        = d3d_cover_release,
 	.still_prepare        = d3d_still_prepare,
