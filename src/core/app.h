@@ -1499,6 +1499,14 @@ struct Host {
 	 * it clears -- which the move's FNL_EVENT_GPU says where it landed, and
 	 * nothing does where it was gone back from. */
 	FnlAtomicU32 renderer_moving;
+	/* The colour asked for last, an FnlColorSpace: FnlInitDesc::want_color,
+	 * then fnl_request_color()'s, by any thread. Every window's, one device
+	 * presenting them all; App::want_color is what a window was built for.
+	 * `color_asked` is the last the pump woke every window for, the main
+	 * thread's; and whether a request refused for FNL_COLOR was said. */
+	FnlAtomicU32 want_color;
+	uint32_t color_asked;
+	FnlAtomicBool color_refused_said;
 
 	/* ---- the one renderer -------------------------------------------
 	 * A program has one graphics API, so the first window chooses the
@@ -1597,7 +1605,9 @@ struct FnlApp {
 	int scale_override120;
 	/* FnlInitDesc::want_color, the space asked for, and whether FNL_COLOR
 	 * named it: a named space is taken or the window fails, an unnamed one
-	 * is a preference the renderer may step past (fnl_init()). */
+	 * is a preference the renderer may step past (fnl_init()). The render
+	 * thread's once it runs, which takes Host::want_color into it
+	 * (colour_owed()); `color_named` is never written again. */
 	FnlColorSpace want_color;
 	bool color_named;
 	/* --gpu=, one-based into the list of devices that can present, or 0 for
@@ -2357,6 +2367,7 @@ struct FnlApp {
 	 * space, and frames carry it either way. */
 	int ev_last_color_space;
 	float ev_last_sdr_scale;
+	uint32_t ev_last_hdr_gen;
 	int ev_last_scene_w, ev_last_scene_h;
 	FnlAntialias ev_last_aa;
 	bool ev_last_fullscreen, ev_last_maximized;
@@ -2767,6 +2778,14 @@ struct FnlApp {
 	 * by a backend that learns the display's headroom (app_publish_peak,
 	 * Cocoa's screen). The render thread latches it once a frame. */
 	FnlOutputColor pub_color;
+	/* What the output says of itself (fnl_output_hdr()), under the lock
+	 * likewise and whole each time: the backend's to publish, or a
+	 * renderer's where the system is asked through its API. `offered`
+	 * alone is the renderer's everywhere (app_publish_hdr_offered()).
+	 * Zeroed is all unknown but the figures, which app_output_hdr_unknown()
+	 * sets at the window's birth. */
+	FnlOutputHdr pub_hdr;
+	uint32_t hdr_gen; /* counts the changes, for the event's diff */
 	/* The display's own headroom above SDR white, 1.0 where none is known:
 	 * the capability, published by whoever can ask the system. pub_color's
 	 * peak is this while an HDR space is in force and 1.0 while SDR is. */
@@ -3800,6 +3819,14 @@ void app_publish_peak(App *a, float peak);
 /* The same, only where nobody who knows the display has said: a surface's
  * colour space describes no panel, and KMS's EDID does. */
 void app_publish_peak_default(App *a, float peak);
+/* What the output says of itself (fnl_output_hdr()): every field but
+ * `offered`, which stays as the renderer has it, from whoever asks the
+ * system. app_output_hdr_unknown() is where a report starts, so that what is
+ * not said stays unknown. */
+void app_output_hdr_unknown(FnlOutputHdr *h);
+void app_publish_output_hdr(App *a, const FnlOutputHdr *h);
+/* Whether an HDR space asked for now would be granted: the renderer's. */
+void app_publish_hdr_offered(App *a, bool offered);
 /* FNL_COLOR's spelling of a space -- "srgb", "linear", "pq" -- and whether it
  * asks for more than SDR. */
 const char *app_color_key(FnlColorSpace space);

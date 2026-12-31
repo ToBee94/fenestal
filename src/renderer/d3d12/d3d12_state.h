@@ -23,6 +23,7 @@
  * header stands on its own where it is read -- the guards make the second
  * inclusion of each a no-op. */
 #include "core/app.h"
+#include "core/renderer.h"
 
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -156,8 +157,9 @@ struct RendererState {
 	 * FnlOutputColor::peak takes, not nits (a caller scaling it by 80
 	 * alone is right only where sdr_scale is 1). */
 	float sdr_scale, peak;
-	/* The monitor the three above were read from. */
-	HMONITOR colour_of;
+	/* The monitor the three above were read from, and the factory they were
+	 * read by (output.c). */
+	OutputLook output;
 
 	/* ---- the device ---------------------------------------------------- */
 	ID3D12Device *device;

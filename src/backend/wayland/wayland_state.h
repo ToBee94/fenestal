@@ -29,6 +29,7 @@
 #include "relative-pointer-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "xdg-toplevel-icon-v1-client-protocol.h"
+#include "color-management-v1-client-protocol.h"
 
 #include "backend/clip_linux.h"
 #include "backend/keymap.h"
@@ -272,6 +273,11 @@ struct BackendHostState {
 	struct xdg_toplevel_icon_manager_v1 *icon_manager;
 	int icon_sizes[WL_ICON_SIZES], icon_size_n;
 	int icon_sizes_next[WL_ICON_SIZES], icon_size_next_n;
+	/* Where the compositor has it: what each window's output shows
+	 * (wl_output_hdr.c), and whether it answers in figures rather than an
+	 * ICC profile's file. */
+	struct wp_color_manager_v1 *color_manager;
+	bool color_parametric;
 	/* Presentation time: bound, and its clock CLOCK_MONOTONIC, the frame
 	 * clock's, which is the one a stamp is taken from as it comes. A
 	 * struct wp_presentation *, atomic because the render thread asks it for
@@ -382,6 +388,23 @@ struct BackendHostState {
 	uint32_t input_serial;
 };
 
+/* An image description's figures as the events give them: cd/m², and the
+ * primaries as CIE x and y. Negative where none came. */
+typedef struct {
+	float max, white;               /* of the encoding, and its SDR white */
+	float target_min, target_max;   /* of the output */
+	float target_frame;
+	float xy[4][2];                 /* the output's: red, green, blue, white */
+} WlLight;
+
+/* wl_output_hdr.c: what a window's output says of HDR. The manager's
+ * listener, a window's feedback made with its surface and waited for as it
+ * opens, and let go before it. Pump thread. */
+void wl_color_manager_listen(struct BackendHostState *hs);
+void wl_output_hdr_open(App *a);
+void wl_output_hdr_settle(App *a);
+void wl_output_hdr_close(struct BackendState *p);
+
 /* [main], the pump's thread, unless tagged otherwise. */
 struct BackendState {
 	/* The host's display, seat and event loop, on which this window's
@@ -393,6 +416,16 @@ struct BackendState {
 	struct wp_viewport *viewport;
 	struct wp_fractional_scale_v1 *fractional;
 	struct wl_surface *surface;
+	/* What the compositor would have this surface drawn for, which is its
+	 * output's light (wl_output_hdr.c): the feedback for the window's life,
+	 * and the description and its figures while they are being asked for.
+	 * `color_said` gathers them until they are complete; `color_answered`
+	 * is whether one round has ended, with an answer or without. */
+	struct wp_color_management_surface_feedback_v1 *color_feedback;
+	struct wp_image_description_v1 *color_desc;
+	struct wp_image_description_info_v1 *color_info;
+	WlLight color_said;
+	bool color_answered;
 	/* The outputs this surface has entered and not left, a set: it straddles
 	 * outputs, and each window is on its own. Held by handle, not by the
 	 * host's slot, which a departed output's removal renumbers. */

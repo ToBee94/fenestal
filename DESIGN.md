@@ -2757,6 +2757,7 @@ src/backend/evdev_input.h  the kernel's input ABI: Linux's UAPI headers or
 src/backend/clip_linux.h   a paste arriving from another program: what the
                            Wayland and X11 backends share of it
 src/backend/wayland/   registry, xdg-shell, keyboard and pointer
+  wl_output_hdr.c  what the output says of HDR (color-management-v1)
   wl_dyn.*       libwayland-client, opened at run time
 src/backend/x11/       ICCCM/EWMH, the pointer and the event loop
   x11_ext.c      the hand-encoded RandR, XKB, SYNC and Present requests, the
@@ -2800,7 +2801,9 @@ src/renderer/vulkan/
 src/renderer/d3d12/    Direct3D 12: device.c (the factory, adapter, device and
                        the seam), target.c (the swapchain's buffers and the
                        scene's targets), overlay.c, frame.c, pixels.c
-                       (the pixel scene) and surface_win32.c, the bridge
+                       (the pixel scene), surface_win32.c, the bridge,
+                       and output.c, what Windows says of the monitor,
+                       which the Vulkan bridge asks as well
 
 src/renderer/metal/    Metal, in Objective-C: device.m (the device and the
                        seam), target.m (the drawables' size and the scene's
@@ -11067,6 +11070,22 @@ window server*). Wayland has it only where the compositor's colour management
 reaches Vulkan's WSI (Mesa's). The veil's snapshot is 8-bit and is
 declined under HDR, so a move fades through black.
 
+**The ask can change while the program runs.** `fnl_request_color()` writes
+one atomic of the host's (`Host::want_color`), and each render thread takes it
+into its window's own at the top of a turn, ahead of its look at `lost()`
+(`colour_owed()`): a window whose device goes because another took the ask
+first then rebuilds for the new colour at once, and not for the old one and
+again. The renderer is asked whether its output answers with another colour
+than the device was built for (`FnlRendererVtbl::recolour`), and only that is
+a rebuild, by the loss path, since the caller's pipelines are of the window's
+format as the library's are. Keeping the device for it was weighed and left:
+nothing but the instance outlives a change of every colour target's format.
+On Vulkan the gap is 50 to 100 ms on an RX 9070 XT, the first of them the
+longer for the PQ pipelines it compiles. A surface may list the PQ pair and
+refuse the swapchain: the build then starts again in SDR
+(`RendererState::pq_refused`), where the window would otherwise try the same
+one until it closed.
+
 **A window that asked for HDR is asked again where it goes.** The formats,
 the pipelines and the palette are the output's it was built on, so another
 output that answers otherwise is a rebuild by the loss path, said as none
@@ -11078,12 +11097,63 @@ settings alike (`d3d_bridge_colour_moved()`). On Metal it is the first screen
 with headroom that a window built in SDR comes to (`mt_colour_moved()`); one
 built in extended range stays in it, since such a layer shows an SDR screen
 what that can show. Vulkan's PQ swapchain is the window server's to map, on
-whatever it stands. A space the program *named* is refused or kept, never
+whatever it stands; on Windows, where a driver may list the pair by the
+monitor, the frame looks as Direct3D 12's does. A space the program *named* is refused or kept, never
 moved, and what is not followed is the slider Windows has for SDR white,
 which changes no display. No monitor here has HDR, so none of it has been
 run (*Never run on the hardware*).
 
 The testbed's continuous ramp shows it (*The test pattern*).
+
+#### What an output says of HDR
+
+`fnl_output_hdr()` answers what the output under the window can show, whatever
+the window is drawn in, so a settings page has something to say before HDR is
+asked for. It is one struct under `App::lock` (`App::pub_hdr`), published
+whole by whoever can ask the system, and `FNL_EVENT_OUTPUT_HDR` is posted
+where it is another. **No figure is made up**: what the system does not say
+is negative, or `FNL_ANSWER_UNKNOWN`.
+
+| | Wayland | Windows | macOS | X11 | KMS |
+|---|---|---|---|---|---|
+| `capable` | yes while HDR is on, else unknown | yes, no; unknown for some monitors with HDR off, before Windows 11 24H2 | yes while there is headroom, else unknown | unknown | yes, no |
+| `enabled` | yes, no | yes, no | yes, no | unknown | as `capable` |
+| `offered` | the surface lists PQ | scRGB on Direct3D 12; the surface lists PQ on Vulkan | headroom | the surface lists PQ | as `capable` |
+| `headroom` | yes | yes | yes | unknown | from the peak |
+| `peak_nits` | yes | yes | unknown | unknown | where the EDID has it |
+| `frame_nits` | where the compositor has it | yes | unknown | unknown | where the EDID has it |
+| `black_nits` | yes | yes | unknown | unknown | where the EDID has it |
+| `white_nits` | the user's setting | the user's setting | unknown | unknown | 203, the library's own |
+| primaries | yes | yes | unknown | unknown | the EDID's |
+
+The figures are there while HDR is on. With it off, Wayland describes the
+encoding of SDR and not the panel, and Windows fills its description in for a
+monitor it is not driving in HDR, so neither is handed on.
+
+- **Wayland**: color-management-v1's surface feedback
+  (`backend/wayland/wl_output_hdr.c`), whose preferred description is the
+  output's: its target luminances and primaries, and the reference luminance,
+  which is where the compositor has SDR white. It is read and nothing is set:
+  the surface's own colour object is the Vulkan driver's, of which there may
+  be one, and any number of feedbacks. HDR is on where the target's maximum is
+  above the reference, since the protocol has no word for it; and a
+  description that says 10000 cd/m² is PQ's ceiling and no panel's, so the
+  peak is then unknown. The first answer is waited for as the window opens,
+  three roundtrips at most, and `preferred_changed` asks again.
+- **Windows**: `DXGI_OUTPUT_DESC1` and DisplayConfig
+  (`renderer/d3d12/output.c`), asked by the renderer in force once a frame
+  whether they are still current. Whether a monitor in SDR *could* show HDR is
+  the newer of two questions (`..._ADVANCED_COLOR_INFO_2`); the older one says
+  yes to a wide gamut as well, so only its no is taken. A Vulkan surface may
+  list PQ by the monitor and the setting, and is asked again with it
+  (`vk_output_follow()`).
+- **macOS**: the screen's potential extended range, a multiple of SDR white.
+- **KMS**: the EDID's HDR static metadata and its base block's
+  chromaticities. Nobody switches HDR there: an output that can show it does
+  when a window asks.
+
+Seen on one HDR monitor, under KWin 6.8. The Windows, macOS and KMS answers
+have not been seen on one.
 
 ### The test pattern
 
@@ -12433,7 +12503,8 @@ font first.
 Protocol stubs are generated from the vendored XML in `protocols/`: xdg-shell,
 xdg-activation, xdg-decoration, xdg-toplevel-icon, cursor-shape, viewporter,
 fractional-scale, pointer-constraints, pointer-warp, relative-pointer,
-presentation-time, tablet-v2 and text-input. No `wayland-protocols` package is
+presentation-time, tablet-v2, text-input and color-management. No
+`wayland-protocols` package is
 needed.
 
 The native Wayland window **cannot be captured** by an ordinary client: GNOME
@@ -16890,6 +16961,7 @@ image as well.
 | no `FNL_STAMP` to take the clipboard's server time from (X11) | `FNL_FAULT=x11-clip-unstamped`, a Debug tree, `FNL_BACKEND=x11`, a copy and a paste | `the clipboard has no server time to stamp with; copy and paste at CurrentTime`, once; the selection taken and asked for at once, and every paste answered as before, none left to the deadline. Run 2026-11-03: `x11-vulkan`, `gc`, the line once and the round's clipboard checks and 107 others clean |
 | a swapchain stuck out of date | `FNL_FAULT=stale-swapchain%300` | `every swapchain at the window's own size is out of date at once (0 in a row); the window's size is nudged` each time; on X11 the window a pixel wider and back, ending at its own size, frames continuing; elsewhere nothing more |
 | the display hold's wait never answered (KMS's display path, Vulkan) | `FNL_FAULT=shown-wait-timeout`, a Debug tree on KMS with a device that takes the display | `Vulkan: present N not shown within 100 ms; no display hold on this swapchain`, once a swapchain; frames go on at the refresh, latched a frame earlier, until the next swapchain holds again |
+| a PQ swapchain refused | `FNL_FAULT=vk-pq-refused`, a Debug tree, `--colour=pq` on a surface that lists the pair | `the surface refused a PQ swapchain (…); SDR instead`, once, then `colour: srgb`, and frames in SDR |
 | a swapchain larger than the window refused (X11, Vulkan) | `FNL_FAULT=swapchain-scale-refused`, a Debug tree, `FNL_BACKEND=x11`, the border dragged | `a swapchain larger than the window was refused (FNL_FAULT); sizes recreate it`, once; sizes recreate the swapchain from then on |
 | text past the baked ladder | `--scale=3` | glyphs the size the layout wants, resampled and soft |
 | device-loss recovery | `FNL_FAULT=device-lost%300` | `device lost -- rebuilding`, then `rebuilt on …`, frames resume |

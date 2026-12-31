@@ -834,6 +834,63 @@ void app_publish_peak(App *a, float peak)
 		fnl_invalidate(a);
 }
 
+void app_output_hdr_unknown(FnlOutputHdr *h)
+{
+	memset(h, 0, sizeof *h);
+	h->size     = sizeof *h;
+	h->headroom = h->peak_nits = h->frame_nits = -1.0f;
+	h->black_nits = h->white_nits = -1.0f;
+	for (int i = 0; i < 2; i++)
+		h->red[i] = h->green[i] = h->blue[i] = h->white[i] = -1.0f;
+}
+
+/* [App::lock] Taken whole, and counted where it is another. */
+static bool output_hdr_take(App *a, const FnlOutputHdr *h)
+{
+	if (!memcmp(&a->pub_hdr, h, sizeof *h))
+		return false;
+	a->pub_hdr = *h;
+	a->hdr_gen++;
+	return true;
+}
+
+void app_publish_output_hdr(App *a, const FnlOutputHdr *h)
+{
+	/* A copy cleared first: the bytes are compared, padding and all. */
+	FnlOutputHdr now;
+	memset(&now, 0, sizeof now);
+	now.size       = sizeof now;
+	now.capable    = h->capable;
+	now.enabled    = h->enabled;
+	now.headroom   = h->headroom;
+	now.peak_nits  = h->peak_nits;
+	now.frame_nits = h->frame_nits;
+	now.black_nits = h->black_nits;
+	now.white_nits = h->white_nits;
+	memcpy(now.red, h->red, sizeof now.red);
+	memcpy(now.green, h->green, sizeof now.green);
+	memcpy(now.blue, h->blue, sizeof now.blue);
+	memcpy(now.white, h->white, sizeof now.white);
+	fnl_mutex_lock(&a->lock);
+	now.offered      = a->pub_hdr.offered;
+	const bool moved = output_hdr_take(a, &now);
+	fnl_mutex_unlock(&a->lock);
+	/* The event is posted from a frame, which a window at rest owes. */
+	if (moved)
+		fnl_invalidate(a);
+}
+
+void app_publish_hdr_offered(App *a, bool offered)
+{
+	fnl_mutex_lock(&a->lock);
+	FnlOutputHdr now = a->pub_hdr;
+	now.offered      = offered;
+	const bool moved = output_hdr_take(a, &now);
+	fnl_mutex_unlock(&a->lock);
+	if (moved)
+		fnl_invalidate(a);
+}
+
 /* A figure for when nobody who knows the display has given one: a Vulkan
  * surface's PQ swapchain says nothing of the panel, so 1000 nits against
  * BT.2408's 203 is assumed unless the backend -- KMS -- has already said
@@ -3782,6 +3839,8 @@ static FnlResult color_request(App *a, const FnlInitDesc *d)
 		return fnl_fail(FNL_ERR_INVALID_ARGUMENT,
 						"want_color is %d; FNL_COLOR_* names one of %d",
 						(int)a->want_color, (int)FNL_COLOR_COUNT);
+	fnl_atomic_store_u32(&a->host->want_color, (uint32_t)a->want_color);
+	a->host->color_asked = (uint32_t)a->want_color;
 	const char *v = getenv("FNL_COLOR");
 	if (!v || !v[0])
 		return FNL_OK;
@@ -3797,6 +3856,8 @@ static FnlResult color_request(App *a, const FnlInitDesc *d)
 						"FNL_COLOR=%s is not srgb, linear or pq", v);
 	a->want_color  = s;
 	a->color_named = true;
+	fnl_atomic_store_u32(&a->host->want_color, (uint32_t)s);
+	a->host->color_asked = (uint32_t)s;
 	return FNL_OK;
 }
 
@@ -3943,6 +4004,7 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 	a->pub_color.sdr_scale = 1.0f;
 	a->pub_color.peak      = 1.0f;
 	a->display_peak        = 1.0f;
+	app_output_hdr_unknown(&a->pub_hdr);
 	/* The library's own bar until a caller replaces it. Zero would be a
 	 * window with no titlebar band at all, a state this library does not
 	 * have and every geometry site would then compute from. */
@@ -4396,7 +4458,7 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 	a->no_touch_pointer = d.no_touch_pointer;
 	/* The colour is the host's first window's: one device presents them all,
 	 * and FnlWindowDesc has no field for it. */
-	a->want_color  = h->windows ? h->windows->want_color : FNL_COLOR_SRGB;
+	a->want_color  = (FnlColorSpace)fnl_atomic_load_u32(&h->want_color);
 	a->color_named = h->windows ? h->windows->color_named : false;
 	/* The first window's, as the colour is: FnlWindowDesc has no field for
 	 * either, and the program-level ask (FnlInitDesc's no_late_latch,
@@ -4880,6 +4942,14 @@ FnlResult fnl_pump(App *a, int timeout_ms)
 				return rc;
 		}
 	BACKEND(a)->pump(a, timeout_ms);
+	/* Another colour asked for (fnl_request_color()) is every window's: one
+	 * at rest is given the frame that takes it up. */
+	const uint32_t color = fnl_atomic_load_u32(&h->want_color);
+	if (color != h->color_asked) {
+		h->color_asked = color;
+		for (App *w = h->windows; w; w = w->next)
+			fnl_invalidate(w);
+	}
 	/* The caller's own, on this thread, now the turn's own work is done:
 	 * the descriptors the turn found ready, then the calls other threads
 	 * queued for it (src/core/watch.c). Before the requests below, so a

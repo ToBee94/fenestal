@@ -2259,6 +2259,9 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 	a->present_block = -1.0;
 	a->present_untimed = VK(a)->phys_software;
 
+	if (!vk_output_follow(a))
+		return false;
+
 	/* The half of the offscreen target this frame's antialiasing wants, built
 	 * the first time a frame wants it. Here because this is the first point
 	 * that has the mode and the target together, on the thread that owns

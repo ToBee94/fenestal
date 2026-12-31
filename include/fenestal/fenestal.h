@@ -335,6 +335,42 @@ typedef struct {
 	float         peak;
 } FnlOutputColor;
 
+/* A question about the system the system may not answer. Since 1.3. */
+typedef enum {
+	FNL_ANSWER_UNKNOWN = 0,
+	FNL_ANSWER_NO      = 1,
+	FNL_ANSWER_YES     = 2,
+} FnlAnswer;
+
+/* What the output the window is on can show, and what the system has it
+ * doing -- read by fnl_output_hdr(), whether or not the window is drawn in
+ * HDR. Every figure is the system's own: one it does not give is negative,
+ * and never a guess in its place. Which system gives which is in DESIGN
+ * (*What an output says of HDR*).
+ *
+ * Append-only and read by prefix: set `size` before the call. Since 1.3. */
+typedef struct {
+	size_t    size;    /* sizeof(FnlOutputHdr), set by the caller */
+	FnlAnswer capable; /* the output can show HDR, on or off */
+	FnlAnswer enabled; /* and does so now: HDR is on in the system */
+	/* An HDR space asked for now would be granted
+	 * (fnl_request_color()). Not the same as `enabled`: a Wayland
+	 * compositor takes HDR frames for an SDR output and maps them down. */
+	bool  offered;
+	/* How many times SDR white the output's brightest is, as
+	 * FnlOutputColor::peak counts it; 1.0 where HDR is off. */
+	float headroom;
+	/* In cd/m²: the brightest a small part of the screen gets, the
+	 * brightest all of it does at once, black, and the white the desktop
+	 * shows SDR at, which is the user's setting. */
+	float peak_nits;
+	float frame_nits;
+	float black_nits;
+	float white_nits;
+	/* The primaries and the white point, as CIE 1931 x and y. */
+	float red[2], green[2], blue[2], white[2];
+} FnlOutputHdr;
+
 typedef struct FnlApp FnlApp;
 
 /* Declared in fnl_vulkan.h; FnlInitDesc::vulkan_setup points at one. */
@@ -503,7 +539,8 @@ typedef struct {
 	 * FnlFrame::color says what it got. FNL_COLOR in the environment
 	 * ("srgb", "linear", "pq") names one instead, which is taken or fails,
 	 * as FNL_RENDERER does. A window of a second window's descriptor has
-	 * none: the colour is the host's, one device presenting them all. */
+	 * none: the colour is the host's, one device presenting them all.
+	 * fnl_request_color() asks for another later. */
 	FnlColorSpace want_color;
 
 	/* The program's identity to the desktop, UTF-8 and copied, so a taskbar
@@ -1073,11 +1110,11 @@ typedef enum {
 	FNL_EVENT_CLAIM_FOCUS = 22, /* ev.claim_focus */
 
 	/* A notification, on the same terms: the window's output presents in
-	 * another colour space -- it moved to an output of another kind, or the
-	 * device was rebuilt onto one -- so a scene's tone mapping is for
-	 * another brightness and another reach. Read it with
-	 * fnl_output_color(); the frames' FnlFrame::color is the live answer,
-	 * this the edge. Since 0.9. */
+	 * another colour space -- it moved to an output of another kind, the
+	 * device was rebuilt onto one, or fnl_request_color() was granted -- so
+	 * a scene's tone mapping is for another brightness and another reach.
+	 * Read it with fnl_output_color(); the frames' FnlFrame::color is the
+	 * live answer, this the edge. Since 0.9. */
 	FNL_EVENT_COLOR = 23, /* ev.color */
 
 	/* A notification, on the same terms: a monitor was plugged in or out, so
@@ -1129,6 +1166,13 @@ typedef enum {
 	/* What fnl_screenshot_request() asked for is there, or is not to be
 	 * had. Read it with fnl_screenshot_take(). Since 1.3. */
 	FNL_EVENT_SCREENSHOT = 33, /* ev.screenshot */
+
+	/* A notification, on the same terms: what fnl_output_hdr() answers is
+	 * another -- the window moved to an output of another kind, or HDR was
+	 * switched on or off in the desktop's settings. No payload; ask again.
+	 * It says nothing of the colour in force, which is FNL_EVENT_COLOR's.
+	 * Since 1.3. */
+	FNL_EVENT_OUTPUT_HDR = 34,
 } FnlEventType;
 
 /* Each event's own fields, one struct a kind, named so that FnlEvent's union
@@ -3687,6 +3731,29 @@ FNL_API int fnl_scale120(const FnlApp *app); /* [any] */
  * drawing one. False with no window, writing nothing. */
 FNL_API bool fnl_output_color(const FnlApp *app,
 							  FnlOutputColor *out); /* [any] */
+
+/* What the output the window is on can show, as many bytes of it as
+ * `out->size` says: whether HDR is possible there, whether it is on, how
+ * bright, how dark, and which colours. It moves with the window and with the
+ * desktop's settings, which FNL_EVENT_OUTPUT_HDR says. False with no window
+ * or a `size` too small for the field itself, writing nothing. Since 1.3. */
+FNL_API bool fnl_output_hdr(const FnlApp *app, FnlOutputHdr *out); /* [any] */
+
+/* Ask for another colour to present in while the program runs, on
+ * FnlInitDesc::want_color's terms: an HDR space is granted where the window's
+ * output offers it, or the other HDR space where that is the one it has, and
+ * is SDR otherwise; FNL_COLOR_SRGB goes back to SDR. The colour is the
+ * host's, so every window on it is asked. Where the answer is another than
+ * the one in force the device is built again, as after a lost surface:
+ * on_gpu_lost and on_gpu_created run, FNL_EVENT_COLOR follows, and
+ * fnl_output_color() says what was granted. Where it is the same nothing
+ * is rebuilt. The request stands: a window that asked for HDR and got SDR
+ * takes it up on an output that has it.
+ *
+ * Does nothing for a value out of range, or where FNL_COLOR in the
+ * environment names the colour, which says so once through the log sink.
+ * Since 1.3. */
+FNL_API void fnl_request_color(FnlApp *app, FnlColorSpace space); /* [any] */
 
 /* Ask for a presentable area of this size, in logical points. The window comes
  * out taller by whatever titlebar the library is drawing.

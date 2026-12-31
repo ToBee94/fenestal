@@ -161,6 +161,8 @@ fnl_rates
 fnl_pixel_aspect
 fnl_scale120
 fnl_output_color
+fnl_output_hdr
+fnl_request_color
 fnl_request_size_pt
 fnl_key_down
 fnl_set_text_input

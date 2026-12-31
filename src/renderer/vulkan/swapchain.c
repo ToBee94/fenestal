@@ -602,6 +602,13 @@ static FnlResult swapchain_make(App *a, const VkSurfaceCapabilitiesKHR *caps,
 							  "mode; the surface is made again");
 		cr = VK_ERROR_SURFACE_LOST_KHR;
 	}
+	if (VK(a)->hdr && cr == VK_SUCCESS && FNL_FAULT("vk-pq-refused")) {
+		fnl_mutex_lock(&g_swapchain_serial);
+		vkDestroySwapchainKHR(VK(a)->device, sc, NULL);
+		fnl_mutex_unlock(&g_swapchain_serial);
+		sc = VK_NULL_HANDLE;
+		cr = VK_ERROR_INITIALIZATION_FAILED;
+	}
 	if (vk_lost(a, cr)) {
 		VK(a)->swapchain   = VK_NULL_HANDLE;
 		VK(a)->image_count = 0;

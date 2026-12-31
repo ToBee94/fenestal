@@ -59,6 +59,7 @@ into each generated file.
 
 | File | Copyright | Licence |
 |---|---|---|
+| `color-management-v1.xml` | 2019 Sebastian Wick; 2019 Erwin Burema; 2020 AMD; 2020-2024 Collabora, Ltd.; 2024 Xaver Hugl; 2022-2025 Red Hat, Inc. | MIT |
 | `cursor-shape-v1.xml` | 2018 The Chromium Authors; 2023 Simon Ser | MIT |
 | `fractional-scale-v1.xml` | 2022 Kenny Levinsen | MIT |
 | `pointer-constraints-unstable-v1.xml` | 2014 Jonas Ådahl; 2015 Red Hat Inc. | MIT |

@@ -746,6 +746,7 @@ if(wayland IN_LIST FNL_BACKENDS)
     wayland_protocol(text-input-unstable-v3)
     wayland_protocol(presentation-time)
     wayland_protocol(xdg-toplevel-icon-v1)
+    wayland_protocol(color-management-v1)
 
     # And the core protocol's interfaces -- wl_surface_interface and the
     # rest -- as the library's own, hidden, copies: libwayland-client is
@@ -1879,6 +1880,7 @@ else()
     endif()
     if(wayland IN_LIST FNL_BACKENDS)
         list(APPEND FNL_BACKEND_SOURCES src/backend/wayland/wayland.c
+                                        src/backend/wayland/wl_output_hdr.c
                                         src/backend/wayland/wl_dyn.c)
     endif()
     if(x11 IN_LIST FNL_BACKENDS)
@@ -1919,6 +1921,10 @@ endforeach()
 # FNL_RENDERERS(X)). The *_dyn.c and vk_load.c files open each runtime at
 # run time.
 set(FNL_RENDERER_SOURCES)
+if(WIN32 AND (d3d12 IN_LIST FNL_RENDERERS OR vulkan IN_LIST FNL_RENDERERS))
+    # What DXGI says of the window's monitor, which both renderers ask.
+    list(APPEND FNL_RENDERER_SOURCES src/renderer/d3d12/output.c)
+endif()
 if(d3d12 IN_LIST FNL_RENDERERS)
     list(APPEND FNL_RENDERER_SOURCES src/renderer/d3d12/device.c
                                      src/renderer/d3d12/frame.c
@@ -2093,6 +2099,9 @@ endif()
 if(d3d12 IN_LIST FNL_RENDERERS)
     # The runtime and DXGI; dxguid for the interface ids, a static library.
     target_link_libraries(fenestal_usage INTERFACE d3d12 dxgi dxguid)
+elseif(WIN32)
+    # DXGI alone, for what it says of the monitor (d3d12/output.c).
+    target_link_libraries(fenestal_usage INTERFACE dxgi dxguid)
 endif()
 if(metal IN_LIST FNL_RENDERERS)
     # The framework, which is the runtime: a Mac has Metal as it has AppKit.

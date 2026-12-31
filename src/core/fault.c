@@ -87,6 +87,7 @@ static const char *const SITES[] = {
 	"glyph-atlas-upload",   /* glyph_atlas_end: the device takes none */
 	"stale-swapchain",      /* swap_stale_note: the window's size nudged */
 	"shown-wait-timeout",   /* vk_shown_wait: the display hold switched off */
+	"vk-pq-refused",        /* swapchain_make: SDR in PQ's place */
 	"swapchain-scale-refused", /* a larger swapchain the driver refused */
 	"occluded",             /* the frame loop: the renderer says covered */
 	"win32-no-raw-thread",  /* win32_open: input stamped by the tick alone */

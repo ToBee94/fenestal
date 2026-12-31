@@ -675,6 +675,7 @@ static void d3d_destroy_instance(App *a)
 	if (!a->renderer_state)
 		return;
 	D3D_RELEASE(D3D(a)->factory);
+	output_look_end(&D3D(a)->output);
 	if (D3D(a)->fence_event)
 		CloseHandle(D3D(a)->fence_event);
 	free(a->renderer_state);
@@ -759,6 +760,19 @@ static bool d3d_is_lost(const App *a)
 static void d3d_remake_surface(App *a)
 {
 	(void)a;
+}
+
+/* For SDR the output need not be asked; for HDR the next frame asks it
+ * (d3d_bridge_colour_moved()), its monitor's answer forgotten. */
+static void d3d_recolour(App *a)
+{
+	struct RendererState *g = D3D(a);
+	if (!app_color_is_hdr(a->want_color)) {
+		if (g->hdr)
+			a->surface_lost = a->surface_remake = true;
+	} else if (!g->hdr) {
+		g->output.monitor = NULL;
+	}
 }
 
 /* DXGI says when a present went nowhere (DXGI_STATUS_OCCLUDED), and a
@@ -865,6 +879,7 @@ const FnlRendererVtbl fnl_renderer_d3d12 = {
 	.lost                 = d3d_is_lost,
 	.recover              = recover_from_loss,
 	.remake_surface       = d3d_remake_surface,
+	.recolour             = d3d_recolour,
 	.occluded             = d3d_occluded,
 	.max_samples          = d3d_max_samples,
 	.active_samples       = d3d_active_samples,

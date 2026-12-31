@@ -21,6 +21,8 @@
 #ifndef FNL_VK_STATE_H
 #define FNL_VK_STATE_H
 
+#include "core/renderer.h"
+
 #include <vulkan/vulkan.h>
 
 /* The renderer's state, from an App. */
@@ -1014,6 +1016,13 @@ struct RendererState {
 	 * the window's pass over present[] (color_format, sampled), and
 	 * encode_pass reads that into the swapchain's own. */
 	bool                  hdr;
+	/* Whether the surface listed the PQ pair as it was last looked at, and
+	 * whether its swapchain was then refused, which leaves the window in SDR
+	 * until HDR is asked for again (vk_recolour()). */
+	bool                  pq_listed, pq_refused;
+	/* The monitor the window was last found on, on Windows
+	 * (VkBridge::output_moved). */
+	OutputLook            output;
 	VkRenderPass          encode_pass;
 	VkPipeline            encode_pipeline;
 	/* Under HDR, per swapchain image: the window's linear image, the

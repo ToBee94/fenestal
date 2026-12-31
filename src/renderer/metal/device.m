@@ -303,8 +303,10 @@ static float screen_peak(App *a)
  * shows an SDR screen what it can show, at the peak the frames are told. */
 bool mt_colour_moved(App *a)
 {
+	const bool offered = screen_peak(a) > 1.0f;
+	app_publish_hdr_offered(a, offered);
 	return !MT(a)->hdr && app_color_is_hdr(a->want_color) &&
-		   !a->color_named && screen_peak(a) > 1.0f;
+		   !a->color_named && offered;
 }
 
 static FnlResult choose_colour(App *a)
@@ -578,6 +580,14 @@ static void mt_remake_surface(App *a)
 	(void)a;
 }
 
+/* Back to SDR; the other way is the next frame's to find
+ * (mt_colour_moved()). */
+static void mt_recolour(App *a)
+{
+	if (MT(a)->hdr && !app_color_is_hdr(a->want_color))
+		a->surface_lost = a->surface_remake = true;
+}
+
 static bool mt_occluded(App *a)
 {
 	return mt_bridge_occluded(a);
@@ -657,6 +667,7 @@ const FnlRendererVtbl fnl_renderer_metal = {
 	.lost                  = mt_is_lost,
 	.recover               = recover_from_loss,
 	.remake_surface        = mt_remake_surface,
+	.recolour              = mt_recolour,
 	.occluded              = mt_occluded,
 	.max_samples           = mt_max_samples,
 	.active_samples        = mt_active_samples,
