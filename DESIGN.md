@@ -3690,8 +3690,12 @@ can be refused. The backend asks `zxdg_decoration_manager_v1` for client-side
 mode, but the protocol is explicit that the compositor's reply is what counts,
 and there is no server-side layout here to switch to. A compositor that imposes
 one gets a doubled titlebar; `decoration_configure` listens for exactly that and
-says so through the log sink, which is the difference between a known limitation
-and a mystery. Without the extension there is nothing to negotiate.
+the `xdg_surface.configure` closing the sequence says so through the log sink,
+which is the difference between a known limitation and a mystery. It waits for
+that event because the reply alone does not tell: KWin answers server-side to
+every fullscreen window, where neither side draws a frame, and the state that
+says so follows in the same sequence. Without the extension there is nothing to
+negotiate.
 
 **Fullscreen is the one thing that takes the bar away**, and it is a state
 rather than a mode — entered, left, and the bar is back on the way out. Every

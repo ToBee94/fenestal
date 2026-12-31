@@ -530,6 +530,9 @@ struct BackendState {
 	 * xdg_surface.configure applies them. A size of 0 is "pick your own". */
 	int32_t cfg_w, cfg_h;
 	bool cfg_fullscreen, cfg_maximized, cfg_activated;
+	/* The decoration mode last answered is server-side: part of the same
+	 * sequence, and standing until the compositor answers another. */
+	bool cfg_ssd;
 	/* Fullscreen asked for and no configure since: an output asked for in
 	 * the same turn is that request's (wl_set_output()). */
 	bool fs_asked;

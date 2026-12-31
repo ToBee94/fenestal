@@ -117,7 +117,8 @@ minor's node, since 1.2.0 was released without them.
   follows its monitor's new mode. On KMS, a window follows an output that
   came back with other modes, and moves between SDR and HDR with the output
   it is on. `fnl_is_shown()` is false on Wayland for a window the compositor
-  has stopped asking for frames.
+  has stopped asking for frames. On KWin, a fullscreen window no longer logs
+  that its titlebar is doubled.
 - **Fixes: input.** On X11, AltGr under two layouts, a third and a fourth
   layout, and Alt chords where the right Alt is AltGr in one layout alone
   are read as the keymap has them, and a key pressed as the focus arrives is
