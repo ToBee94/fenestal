@@ -62,6 +62,13 @@ minor's node, since 1.2.0 was released without them.
   HDR window's too. No frame waits for it. It is the program's area without
   the titlebar and never holds the pointer; the testbed's
   `--screenshot=FILE` writes one.
+- **HDR switched while the program runs.** `fnl_request_color()` asks for
+  another colour space on `FnlInitDesc::want_color`'s terms, for every window
+  of the host: an HDR one where the output has it, SDR otherwise, and SDR
+  again. The device is built again where the answer is another
+  (`on_gpu_lost`, `on_gpu_created`, `FNL_EVENT_COLOR`), and not where it is
+  the same. On Vulkan a surface that lists 10-bit PQ and then refuses its
+  swapchain is drawn in SDR, where the window failed. `examples/hdr.c`.
 - **Changed: X and Y on a gamepad.** On Linux a pad read by the kernel's Xbox
   driver, or its Steam one, had `FNL_PAD_WEST` and `FNL_PAD_NORTH` the wrong
   way round: those report the two by their letters and not by their places.

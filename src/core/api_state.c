@@ -1243,6 +1243,31 @@ bool fnl_output_color(const FnlApp *app, FnlOutputColor *out)
 	return true;
 }
 
+/* The host's, and one store for all its windows: each render thread takes it
+ * at the top of its turn (colour_owed()), so a window whose device goes
+ * because another's went first rebuilds for the same colour. */
+void fnl_request_color(FnlApp *app, FnlColorSpace space)
+{
+	App *a = (App *)app;
+	if (!a || (int)space < 0 || space >= FNL_COLOR_COUNT)
+		return;
+	if (a->color_named) {
+		if (!fnl_atomic_load_bool(&a->host->color_refused_said)) {
+			fnl_atomic_store_bool(&a->host->color_refused_said, true);
+			fnl_log(FNL_LOG_INFO, "FNL_COLOR names the colour, so a request "
+								  "for another is not taken");
+		}
+		return;
+	}
+	if (fnl_atomic_load_u32(&a->host->want_color) == (uint32_t)space)
+		return;
+	fnl_atomic_store_u32(&a->host->want_color, (uint32_t)space);
+	/* This window's next frame, and by the pump every other's: the list of
+	 * them is the main thread's. */
+	fnl_invalidate(a);
+	app_wakeup(a);
+}
+
 /* ---- display modes and outputs ---------------------------------------------
  *
  * Read through the seam each time rather than kept here: the lists are the

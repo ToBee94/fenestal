@@ -503,7 +503,8 @@ typedef struct {
 	 * FnlFrame::color says what it got. FNL_COLOR in the environment
 	 * ("srgb", "linear", "pq") names one instead, which is taken or fails,
 	 * as FNL_RENDERER does. A window of a second window's descriptor has
-	 * none: the colour is the host's, one device presenting them all. */
+	 * none: the colour is the host's, one device presenting them all.
+	 * fnl_request_color() asks for another later. */
 	FnlColorSpace want_color;
 
 	/* The program's identity to the desktop, UTF-8 and copied, so a taskbar
@@ -1073,11 +1074,11 @@ typedef enum {
 	FNL_EVENT_CLAIM_FOCUS = 22, /* ev.claim_focus */
 
 	/* A notification, on the same terms: the window's output presents in
-	 * another colour space -- it moved to an output of another kind, or the
-	 * device was rebuilt onto one -- so a scene's tone mapping is for
-	 * another brightness and another reach. Read it with
-	 * fnl_output_color(); the frames' FnlFrame::color is the live answer,
-	 * this the edge. Since 0.9. */
+	 * another colour space -- it moved to an output of another kind, the
+	 * device was rebuilt onto one, or fnl_request_color() was granted -- so
+	 * a scene's tone mapping is for another brightness and another reach.
+	 * Read it with fnl_output_color(); the frames' FnlFrame::color is the
+	 * live answer, this the edge. Since 0.9. */
 	FNL_EVENT_COLOR = 23, /* ev.color */
 
 	/* A notification, on the same terms: a monitor was plugged in or out, so
@@ -3687,6 +3688,22 @@ FNL_API int fnl_scale120(const FnlApp *app); /* [any] */
  * drawing one. False with no window, writing nothing. */
 FNL_API bool fnl_output_color(const FnlApp *app,
 							  FnlOutputColor *out); /* [any] */
+
+/* Ask for another colour to present in while the program runs, on
+ * FnlInitDesc::want_color's terms: an HDR space is granted where the window's
+ * output offers it, or the other HDR space where that is the one it has, and
+ * is SDR otherwise; FNL_COLOR_SRGB goes back to SDR. The colour is the
+ * host's, so every window on it is asked. Where the answer is another than
+ * the one in force the device is built again, as after a lost surface:
+ * on_gpu_lost and on_gpu_created run, FNL_EVENT_COLOR follows, and
+ * fnl_output_color() says what was granted. Where it is the same nothing
+ * is rebuilt. The request stands: a window that asked for HDR and got SDR
+ * takes it up on an output that has it.
+ *
+ * Does nothing for a value out of range, or where FNL_COLOR in the
+ * environment names the colour, which says so once through the log sink.
+ * Since 1.3. */
+FNL_API void fnl_request_color(FnlApp *app, FnlColorSpace space); /* [any] */
 
 /* Ask for a presentable area of this size, in logical points. The window comes
  * out taller by whatever titlebar the library is drawing.

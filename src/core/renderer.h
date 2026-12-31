@@ -204,6 +204,11 @@ typedef struct FnlRendererVtbl {
 	 * rebuild is recover()'s, at the top of the same turn; a renderer whose
 	 * surface follows the size by itself does nothing. */
 	void (*remake_surface)(App *a);
+	/* App::want_color is another (fnl_request_color()): where the output
+	 * answers it with another colour than the device was built for, raise
+	 * what lost() reports, as remake_surface does. Never asked while
+	 * lost() says true, whose rebuild reads the field itself. */
+	void (*recolour)(App *a);
 
 	/* ---- reporting ------------------------------------------------------ */
 

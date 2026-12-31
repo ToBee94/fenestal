@@ -761,6 +761,19 @@ static void d3d_remake_surface(App *a)
 	(void)a;
 }
 
+/* For SDR the output need not be asked; for HDR the next frame asks it
+ * (d3d_bridge_colour_moved()), its monitor's answer forgotten. */
+static void d3d_recolour(App *a)
+{
+	struct RendererState *g = D3D(a);
+	if (!app_color_is_hdr(a->want_color)) {
+		if (g->hdr)
+			a->surface_lost = a->surface_remake = true;
+	} else if (!g->hdr) {
+		g->colour_of = NULL;
+	}
+}
+
 /* DXGI says when a present went nowhere (DXGI_STATUS_OCCLUDED), and a
  * present with DXGI_PRESENT_TEST asks again without showing anything --
  * which is how the cover is found to have gone. */
@@ -865,6 +878,7 @@ const FnlRendererVtbl fnl_renderer_d3d12 = {
 	.lost                 = d3d_is_lost,
 	.recover              = recover_from_loss,
 	.remake_surface       = d3d_remake_surface,
+	.recolour             = d3d_recolour,
 	.occluded             = d3d_occluded,
 	.max_samples          = d3d_max_samples,
 	.active_samples       = d3d_active_samples,

@@ -1748,7 +1748,7 @@ static bool hdr_available(App *a, const VkSurfaceFormatKHR *formats, uint32_t n,
 		*out = hdr;
 		return true;
 	}
-	if (!VKH(a)->colorspace)
+	if (!VKH(a)->colorspace || VK(a)->pq_refused)
 		return false;
 	for (uint32_t i = 0; i < n; i++)
 		if (formats[i].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
@@ -1757,6 +1757,17 @@ static bool hdr_available(App *a, const VkSurfaceFormatKHR *formats, uint32_t n,
 			return true;
 		}
 	return false;
+}
+
+/* Whether the colour asked for is granted as HDR on the surface as it was
+ * last looked at: the backend's word where the scanout is its own, and
+ * otherwise the pair the surface listed. */
+static bool hdr_granted(const App *a)
+{
+	if (!app_color_is_hdr(a->want_color))
+		return false;
+	return VK(a)->bridge->display_hdr ? VK(a)->bridge->display_hdr(a, NULL)
+									  : VK(a)->pq_listed && !VK(a)->pq_refused;
 }
 
 /* What a PQ output is tone-mapped against: BT.2408's graphics white, 203
@@ -1857,8 +1868,8 @@ static FnlResult query_surface_info(App *a)
 	 * and linear. */
 	VK(a)->hdr = false;
 	VkSurfaceFormatKHR hdr = VK(a)->surf_format;
-	if (app_color_is_hdr(a->want_color) &&
-		hdr_available(a, formats, fn, &hdr)) {
+	VK(a)->pq_listed       = hdr_available(a, formats, fn, &hdr);
+	if (app_color_is_hdr(a->want_color) && VK(a)->pq_listed) {
 		VK(a)->surf_format = hdr;
 		VK(a)->hdr         = true;
 	}
@@ -2060,6 +2071,8 @@ static FnlResult attach_device(App *a, struct VkHost *h)
 	return create_device(a, h->device);
 }
 
+static void destroy_device_objects(App *a, bool save_cache);
+
 /* Everything below the VkInstance, in dependency order. Startup and loss
  * recovery both go through here, so they cannot build different sets.
  *
@@ -2162,7 +2175,19 @@ static FnlResult create_device_objects(App *a)
 	/* No unwinding on failure, deliberately: the caller pairs this with
 	 * destroy_device_objects(), which is safe on any prefix because every
 	 * handle is VK_NULL_HANDLE until the call that fills it succeeded. */
-	FNL_TRY(create_swapchain(a, VK_NULL_HANDLE));
+	const FnlResult sr = create_swapchain(a, VK_NULL_HANDLE);
+	if (sr < 0 && sr != FNL_ERR_DEVICE_LOST && VK(a)->hdr &&
+		!VK(a)->surfaceless && !a->color_named) {
+		/* A surface can list the pair and its swapchain still be refused:
+		 * SDR, from the format up, and once -- the pair is not taken again
+		 * until it is asked for again (vk_recolour()). */
+		fnl_log(FNL_LOG_WARN, "the surface refused a PQ swapchain (%s); SDR "
+							  "instead", fnl_last_error());
+		VK(a)->pq_refused = true;
+		destroy_device_objects(a, false);
+		return create_device_objects(a);
+	}
+	FNL_TRY(sr);
 	FNL_TRY(create_sync(a));
 	VK(a)->built = true;
 	return FNL_OK;
@@ -2425,7 +2450,7 @@ static void recover_from_loss(App *a)
 		if ((VK(a)->built || VK(a)->loss_heard) &&
 			fnl_atomic_load_u32(&h->lost_gen) != gen) {
 			fnl_atomic_store_u32(&h->lost_gen, gen);
-			fnl_log(FNL_LOG_ERROR,
+			fnl_log(remake ? FNL_LOG_INFO : FNL_LOG_ERROR,
 					"the device is every window's -- all %d rebuild", users);
 			/* A window closed and not yet given back has no render thread to
 			 * find it: the pump lets go of its objects (fnl_pump()). */
@@ -2437,7 +2462,9 @@ static void recover_from_loss(App *a)
 	if (remake)
 		fnl_log(FNL_LOG_INFO, "the surface is made again %s",
 				path_switch ? "for the way vsync asks for"
-							: "for the output's new mode");
+				: hdr_granted(a) != VK(a)->hdr
+					? "for another colour"
+					: "for the output's new mode");
 	else if (VK(a)->surface_tried && !a->device_lost)
 		fnl_log(FNL_LOG_INFO, "the surface tried is not to be had; made "
 							  "again");
@@ -2657,9 +2684,8 @@ static bool vk_is_lost(const App *a)
 static void vk_remake_surface(App *a)
 {
 	const VkBridge *b    = VK(a)->bridge;
-	const bool hdr_moved = b->display_hdr && !a->color_named &&
-						   app_color_is_hdr(a->want_color) &&
-						   b->display_hdr(a, NULL) != VK(a)->hdr;
+	const bool hdr_moved =
+		b->display_hdr && !a->color_named && hdr_granted(a) != VK(a)->hdr;
 	if ((VK(a)->present_copy && !hdr_moved) || a->surface_lost)
 		return;
 	a->surface_lost = true;
@@ -2669,6 +2695,22 @@ static void vk_remake_surface(App *a)
 	if (hdr_moved && b->path_stale &&
 		b->path_stale(a, fnl_atomic_load_bool(&a->vsync)))
 		VK(a)->path_switch = true;
+}
+
+/* The render pass, the pipelines and the caller's own are built for the
+ * window's format, so another colour is a rebuild, by the loss path; where
+ * the surface answers with the one it is drawn in there is none. A PQ
+ * swapchain the driver refused is asked for again. */
+static void vk_recolour(App *a)
+{
+	VK(a)->pq_refused = false;
+	if (hdr_granted(a) == VK(a)->hdr)
+		return;
+	if (VK(a)->bridge->display_hdr) {
+		vk_remake_surface(a);
+		return;
+	}
+	a->surface_lost = a->surface_remake = true;
 }
 
 static const char *vk_device_name(const App *app)
@@ -2766,6 +2808,7 @@ const FnlRendererVtbl fnl_renderer_vulkan = {
 	.lost                  = vk_is_lost,
 	.recover               = recover_from_loss,
 	.remake_surface        = vk_remake_surface,
+	.recolour              = vk_recolour,
 	.occluded              = vk_occluded,
 	.max_samples           = vk_max_samples,
 	.active_samples        = vk_active_samples,

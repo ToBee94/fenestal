@@ -1499,6 +1499,14 @@ struct Host {
 	 * it clears -- which the move's FNL_EVENT_GPU says where it landed, and
 	 * nothing does where it was gone back from. */
 	FnlAtomicU32 renderer_moving;
+	/* The colour asked for last, an FnlColorSpace: FnlInitDesc::want_color,
+	 * then fnl_request_color()'s, by any thread. Every window's, one device
+	 * presenting them all; App::want_color is what a window was built for.
+	 * `color_asked` is the last the pump woke every window for, the main
+	 * thread's; and whether a request refused for FNL_COLOR was said. */
+	FnlAtomicU32 want_color;
+	uint32_t color_asked;
+	FnlAtomicBool color_refused_said;
 
 	/* ---- the one renderer -------------------------------------------
 	 * A program has one graphics API, so the first window chooses the
@@ -1597,7 +1605,9 @@ struct FnlApp {
 	int scale_override120;
 	/* FnlInitDesc::want_color, the space asked for, and whether FNL_COLOR
 	 * named it: a named space is taken or the window fails, an unnamed one
-	 * is a preference the renderer may step past (fnl_init()). */
+	 * is a preference the renderer may step past (fnl_init()). The render
+	 * thread's once it runs, which takes Host::want_color into it
+	 * (colour_owed()); `color_named` is never written again. */
 	FnlColorSpace want_color;
 	bool color_named;
 	/* --gpu=, one-based into the list of devices that can present, or 0 for

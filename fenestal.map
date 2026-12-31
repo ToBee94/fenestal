@@ -279,4 +279,5 @@ FENESTAL_1_3 {
 		fnl_screenshot_take;
 		fnl_glyphs_add;
 		fnl_glyphs_remove;
+		fnl_request_color;
 } FENESTAL_1_2;

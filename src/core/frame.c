@@ -2496,6 +2496,22 @@ static bool surface_remake_owed(App *a)
 	return true;
 }
 
+/* Take the colour asked for last (fnl_request_color()), which is the host's.
+ * Ahead of the turn's look at lost(): a device that went because another
+ * window took the request first is then rebuilt for it here too, and not
+ * for the colour before and once more after. Not while the window moves to
+ * another kernel driver, which ends in a turn of its own. */
+static void colour_owed(App *a)
+{
+	const FnlColorSpace want =
+		(FnlColorSpace)fnl_atomic_load_u32(&a->host->want_color);
+	if (want == a->want_color || a->mover_started || a->gpu_cross_landing)
+		return;
+	a->want_color = want;
+	if (a->renderer && !a->renderer_owed && !RENDERER(a)->lost(a))
+		RENDERER(a)->recolour(a);
+}
+
 /* Whether the renderer says a present would be swallowed (FnlRendererVtbl's
  * occluded), asked afresh each time: after the park it is what notices the
  * window is shown again. `forced` is FNL_FAULT("occluded"), sampled once a
@@ -2568,6 +2584,8 @@ void *render_loop(void *arg)
 		/* Read once a turn, so a turn's phases are all timed or none. */
 		a->counting = fnl_atomic_load_bool(&a->stats_on);
 		a->timing   = a->frame_times || a->counting;
+
+		colour_owed(a);
 
 		/* No renderer at all until the one owed builds: nothing below may
 		 * be asked of it. */

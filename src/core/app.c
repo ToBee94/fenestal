@@ -3782,6 +3782,8 @@ static FnlResult color_request(App *a, const FnlInitDesc *d)
 		return fnl_fail(FNL_ERR_INVALID_ARGUMENT,
 						"want_color is %d; FNL_COLOR_* names one of %d",
 						(int)a->want_color, (int)FNL_COLOR_COUNT);
+	fnl_atomic_store_u32(&a->host->want_color, (uint32_t)a->want_color);
+	a->host->color_asked = (uint32_t)a->want_color;
 	const char *v = getenv("FNL_COLOR");
 	if (!v || !v[0])
 		return FNL_OK;
@@ -3797,6 +3799,8 @@ static FnlResult color_request(App *a, const FnlInitDesc *d)
 						"FNL_COLOR=%s is not srgb, linear or pq", v);
 	a->want_color  = s;
 	a->color_named = true;
+	fnl_atomic_store_u32(&a->host->want_color, (uint32_t)s);
+	a->host->color_asked = (uint32_t)s;
 	return FNL_OK;
 }
 
@@ -4396,7 +4400,7 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 	a->no_touch_pointer = d.no_touch_pointer;
 	/* The colour is the host's first window's: one device presents them all,
 	 * and FnlWindowDesc has no field for it. */
-	a->want_color  = h->windows ? h->windows->want_color : FNL_COLOR_SRGB;
+	a->want_color  = (FnlColorSpace)fnl_atomic_load_u32(&h->want_color);
 	a->color_named = h->windows ? h->windows->color_named : false;
 	/* The first window's, as the colour is: FnlWindowDesc has no field for
 	 * either, and the program-level ask (FnlInitDesc's no_late_latch,
@@ -4880,6 +4884,14 @@ FnlResult fnl_pump(App *a, int timeout_ms)
 				return rc;
 		}
 	BACKEND(a)->pump(a, timeout_ms);
+	/* Another colour asked for (fnl_request_color()) is every window's: one
+	 * at rest is given the frame that takes it up. */
+	const uint32_t color = fnl_atomic_load_u32(&h->want_color);
+	if (color != h->color_asked) {
+		h->color_asked = color;
+		for (App *w = h->windows; w; w = w->next)
+			fnl_invalidate(w);
+	}
 	/* The caller's own, on this thread, now the turn's own work is done:
 	 * the descriptors the turn found ready, then the calls other threads
 	 * queued for it (src/core/watch.c). Before the requests below, so a

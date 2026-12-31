@@ -11067,6 +11067,22 @@ window server*). Wayland has it only where the compositor's colour management
 reaches Vulkan's WSI (Mesa's). The veil's snapshot is 8-bit and is
 declined under HDR, so a move fades through black.
 
+**The ask can change while the program runs.** `fnl_request_color()` writes
+one atomic of the host's (`Host::want_color`), and each render thread takes it
+into its window's own at the top of a turn, ahead of its look at `lost()`
+(`colour_owed()`): a window whose device goes because another took the ask
+first then rebuilds for the new colour at once, and not for the old one and
+again. The renderer is asked whether its output answers with another colour
+than the device was built for (`FnlRendererVtbl::recolour`), and only that is
+a rebuild, by the loss path, since the caller's pipelines are of the window's
+format as the library's are. Keeping the device for it was weighed and left:
+nothing but the instance outlives a change of every colour target's format.
+On Vulkan the gap is 50 to 100 ms on an RX 9070 XT, the first of them the
+longer for the PQ pipelines it compiles. A surface may list the PQ pair and
+refuse the swapchain: the build then starts again in SDR
+(`RendererState::pq_refused`), where the window would otherwise try the same
+one until it closed.
+
 **A window that asked for HDR is asked again where it goes.** The formats,
 the pipelines and the palette are the output's it was built on, so another
 output that answers otherwise is a rebuild by the loss path, said as none
@@ -16890,6 +16906,7 @@ image as well.
 | no `FNL_STAMP` to take the clipboard's server time from (X11) | `FNL_FAULT=x11-clip-unstamped`, a Debug tree, `FNL_BACKEND=x11`, a copy and a paste | `the clipboard has no server time to stamp with; copy and paste at CurrentTime`, once; the selection taken and asked for at once, and every paste answered as before, none left to the deadline. Run 2026-11-03: `x11-vulkan`, `gc`, the line once and the round's clipboard checks and 107 others clean |
 | a swapchain stuck out of date | `FNL_FAULT=stale-swapchain%300` | `every swapchain at the window's own size is out of date at once (0 in a row); the window's size is nudged` each time; on X11 the window a pixel wider and back, ending at its own size, frames continuing; elsewhere nothing more |
 | the display hold's wait never answered (KMS's display path, Vulkan) | `FNL_FAULT=shown-wait-timeout`, a Debug tree on KMS with a device that takes the display | `Vulkan: present N not shown within 100 ms; no display hold on this swapchain`, once a swapchain; frames go on at the refresh, latched a frame earlier, until the next swapchain holds again |
+| a PQ swapchain refused | `FNL_FAULT=vk-pq-refused`, a Debug tree, `--colour=pq` on a surface that lists the pair | `the surface refused a PQ swapchain (…); SDR instead`, once, then `colour: srgb`, and frames in SDR |
 | a swapchain larger than the window refused (X11, Vulkan) | `FNL_FAULT=swapchain-scale-refused`, a Debug tree, `FNL_BACKEND=x11`, the border dragged | `a swapchain larger than the window was refused (FNL_FAULT); sizes recreate it`, once; sizes recreate the swapchain from then on |
 | text past the baked ladder | `--scale=3` | glyphs the size the layout wants, resampled and soft |
 | device-loss recovery | `FNL_FAULT=device-lost%300` | `device lost -- rebuilding`, then `rebuilt on …`, frames resume |

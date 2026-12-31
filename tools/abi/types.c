@@ -461,6 +461,7 @@ FUNC(fnl_rates, FnlRates, (const FnlApp *app));
 FUNC(fnl_pixel_aspect, float, (const FnlApp *app));
 FUNC(fnl_scale120, int, (const FnlApp *app));
 FUNC(fnl_output_color, bool, (const FnlApp *app, FnlOutputColor *out));
+FUNC(fnl_request_color, void, (FnlApp *app, FnlColorSpace space));
 FUNC(fnl_request_size_pt, void, (FnlApp *app, int w_pt, int h_pt));
 FUNC(fnl_key_down, bool, (const FnlApp *app, FnlKey k));
 FUNC(fnl_set_text_input, void, (FnlApp *app, bool on));
