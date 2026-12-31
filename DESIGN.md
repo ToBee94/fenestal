@@ -6667,7 +6667,10 @@ after the second, `FRAME_WAIT_S` at most behind it. A window found back before a
 turn has drawn it keeps the reason it was away for (`hidden_publish()`), so a
 restore does not pass through unknown on that account. There is no event for it,
 as there is none for `fnl_is_shown()`: a parked window's callbacks do not run,
-so what wants to know asks from a thread that does.
+so what wants to know asks from a thread that does. The MCP port is one, and its
+`state` has the reason as `hidden_reason`, which is where the rounds ask for it:
+`stress` as it minimizes a window and brings it back, and `round` at the opening
+and, in a Debug tree, for a window forced covered (`FNL_FAULT=occluded`).
 
 X11's pump blocks on its windows' connections and the wakeup eventfd exactly as
 Wayland's does on its one, and — like Wayland's — the wait is indefinite where
@@ -17185,7 +17188,7 @@ image as well.
 | no cursor-plane buffer for the caller's cursor image (KMS) | `FNL_FAULT=kms-no-cursor-image`, a Debug tree, `FNL_BACKEND=kms`, the testbed's `--cursor-image` | `KMS: no buffer for the cursor image (…); the shape instead`, once an image, and the glyph over the content. Not run |
 | no cursor made from the caller's cursor image (Win32) | `FNL_FAULT=win32-no-cursor-image`, a Debug `win64-gcc-ucrt` or `win64-clang-ucrt` tree, the testbed's `--cursor-image` | `Win32: no cursor made from the cursor image (error …); the shape instead`, once an image. Not run |
 | no `NSCursor` made from the caller's cursor image (Cocoa) | `FNL_FAULT=cocoa-no-cursor-image`, the `macos gc` tree, the testbed's `--cursor-image` | `Cocoa: no cursor made from the cursor image; the shape instead`, once an image. Not run |
-| the renderer says the window is not shown | `FNL_FAULT=occluded`, any Debug tree, under `fenestal-dev pace 0 6 --settle 1 --draw --no-vsync` | after the first frame nothing is drawn and the loop parks in `FRAME_WAIT_S` turns: 0.08 s of CPU in 7 s against 7.3 without, on this desktop's X11. Run |
+| the renderer says the window is not shown | `FNL_FAULT=occluded`, any Debug tree, under `fenestal-dev pace 0 6 --settle 1 --draw --no-vsync` | after the first frame nothing is drawn and the loop parks in `FRAME_WAIT_S` turns: 0.08 s of CPU in 7 s against 7.3 without, on this desktop's X11. Run. By `round`'s faults section, in any environment: `hidden_reason` is `covered`, then `none`, and the window draws on. Not yet run |
 | Direct3D 12 failed on a window with its swapchain on it | `FNL_FAULT=d3d12-after-swapchain@1`, a Debug `win64-gcc-ucrt` or `win64-clang-ucrt` tree, no renderer named and Direct3D 12 first | `renderer: Vulkan; passed over Direct3D 12: FNL_FAULT: after the swapchain`, and Vulkan's frames on the same window. Seen on aspire's HD 530 and GTX 960M (2026-10-31, `FNL_GPU_RANK=off`); a later move to the 960M's Direct3D 12 lands on that window too, and back to Vulkan, no sample black |
 | Metal failed on a window with its layer given the device | `FNL_FAULT=metal-after-layer@1`, the `macos gc` tree, no renderer named | `renderer: Vulkan; passed over Metal: FNL_FAULT: after the layer`, MoltenVK drawing the same NSWindow (schenker, 2026-11-01) |
 | a frame's Metal command buffer failed, the GPU still there | `FNL_FAULT=metal-cb-failed%120`, the `macos gc` tree, `FNL_RENDERER=metal` | `a frame's command buffer failed: FNL_FAULT`, once in the run, and every frame drawn as before: no loss, no rebuild. Run 2026-12-03 on schenker's HD 630 under macOS 26.7.1: the line once in twenty firings, about 130 frames a second through them, nothing lost or rebuilt. Most buffers are let go by `mt_gpu_time_poll()`, not `wait_slot()`, so both ask `mt_cb_lost()`: asked by the second alone, the site was never reached. A window at rest draws one frame more after a failed one, which had been shown (`App::present_retry`); not run yet |
@@ -17402,7 +17405,7 @@ user leaves in a shared directory is not an answer. A request before
 | tool | what it is |
 |---|---|
 | `process` | the process's own figures: the CPU share of one core since the last call (tenths of a percent, sampled at most once a `METRICS_WINDOW`, -1 on the first and where the system will not say), its resident memory, and the frames the window has presented. A round that measures rather than watches reads these instead of a second program's `/proc` |
-| `state` | the public getters, as one JSON object: backend, renderer, GPU, the present mode, whether the validation layer is in the process, how many windows the program has, the window, the content's rectangle and the titlebar in points, the content and the scene in pixels, scale, output, the flags, the keys held, where the pointer is (a device's motion as well as the port's), the title, the clipboard and the composition, the GPUs, outputs and modes the drop-downs list, frame rate and costs (`live` keeps them measured, by a switch of the port's own: a client that goes leaves `fnl_set_cost_sampling()` as the program had it) |
+| `state` | the public getters, as one JSON object: backend, renderer, GPU, the present mode, whether the validation layer is in the process, how many windows the program has, the window, the content's rectangle and the titlebar in points, the content and the scene in pixels, scale, output, the flags, why the window is not on screen (`hidden_reason`), the keys held, where the pointer is (a device's motion as well as the port's), the title, the clipboard and the composition, the GPUs, outputs and modes the drop-downs list, frame rate and costs (`live` keeps them measured, by a switch of the port's own: a client that goes leaves `fnl_set_cost_sampling()` as the program had it) |
 | `events` | the event echo's lines (`src/core/echo.c`) for what the program polled since the last call: the newest 256, the older counted, none from before the client connected; `wait_ms` waits for the first line and then for its frame's batch, `until` for the first line that holds a text |
 | `key` | a key by name (the schema lists them, aliases such as `Esc`, `Return`, `Ctrl` are taken): tap, press, release or `repeat`, with `modifiers` held round it |
 | `text` | up to 4095 bytes of committed characters, paced to the queue's room, and the reply says how many arrived |
@@ -17475,12 +17478,14 @@ is, which a program prints for the agent that is to connect
 (`examples/mcp_tools.c`).
 
 A display that is off or locked -- KDE's idle blank -- sends a window no
-frame callbacks, so nothing is drawn, `capture` and a waiting `events` time out
-with a line that says so, and `state.shown` is still true: the library has no
-way to ask a compositor whether it is drawing, and the port reports what the
-library knows. `stress.c` stays the check on all of that; the port is the
-check on what the library does with what it is handed, and the oracle beside
-a round that drives from outside.
+frame callbacks, so nothing is drawn, and `capture` and a waiting `events`
+time out with a line that says so. `state.shown` is false once a frame has
+been waited for longer than `VEIL_STALL`, and `hidden_reason` is `unknown`: a
+compositor does not say why, and the port reports what the library knows. A
+window at rest waits for none and is called shown until it next draws.
+`stress.c` stays the check on all of that; the port is the check on what the
+library does with what it is handed, and the oracle beside a round that drives
+from outside.
 
 **A round on the port itself** (`round`, `tools/drive/round.c`, 2026-11-28)
 takes that side of the seam as its own: the program is started here and its
@@ -17492,14 +17497,15 @@ tree, `fault` to arm a site *while the program runs*. That last is the one
 `FNL_FAULT` cannot do: the recovery paths are forced one after another in one
 lifetime -- `frame-record`, `frame-submit` and `device-lost`; the lost surface
 is not among them -- each followed by a frame read back, so "the window drew on"
-is a picture and not only a line. Its sections are the library's own: the keys,
-the titlebar's controls, the window's knobs, the pointer and its capture, the
-frame read back, a move to another GPU and another output, the log's warnings,
-the forced faults, and, where round started the program itself on this machine,
-a second window of a second program through the port that window opens for
-itself. Thirty-three checks in about twenty seconds at release, and two minutes
-for both backends and all four trees against `stress.c`'s half hour, since
-nothing waits on a compositor's animation.
+is a picture and not only a line; and after them `occluded`, the window parked
+and let go, by what `state` says of it. Its sections are the library's own: the
+keys, the titlebar's controls, the window's knobs, the pointer and its capture,
+the frame read back, a move to another GPU and another output, the log's
+warnings, the forced faults, and, where round started the program itself on this
+machine, a second window of a second program through the port that window opens
+for itself. Thirty-three checks in about twenty seconds at release, and two
+minutes for both backends and all four trees against `stress.c`'s half hour,
+since nothing waits on a compositor's animation.
 
 What it gives up is what the desktop does: a drag on the border, the
 manager's minimize, a paste from another program, the composited picture.

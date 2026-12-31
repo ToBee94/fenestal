@@ -934,6 +934,23 @@ static void section_ring(Env *e)
 
 /* ---- minimize, and the way back ------------------------------------------ */
 
+/* fnl_hidden_reason()'s word waited for, and the last one the port gave,
+ * which a check that fails prints. Asked with no `live`, which would have
+ * the window sampled while the section measures what it costs hidden. */
+typedef struct {
+	const char *want;
+	char        got[16];
+} Hidden;
+
+static bool hidden_is(void *ud)
+{
+	Hidden *h = ud;
+	State   st;
+	state_read(&st, mcp_call(g_port, "state", "{}"));
+	snprintf(h->got, sizeof h->got, "%s", st.hidden);
+	return !strcmp(h->got, h->want);
+}
+
 static void section_minimize(Env *e)
 {
 	if (!env_has(e, CAP_UNMINIMIZE) || !env_has(e, CAP_SERVER_RECT))
@@ -953,6 +970,11 @@ static void section_minimize(Env *e)
 	while (mono() < end && !env_minimized(e))
 		nap(0.05);
 	check("the minimize button minimizes", env_minimized(e), "hidden");
+	/* Waited for: the library's word is as old as the parked loop's last
+	 * turn, and AppKit tells it only as the window reaches the Dock. */
+	Hidden why = { "minimized", "" };
+	check("and the library says that is why it is not shown",
+		  until(hidden_is, &why, 4.0), why.got);
 	/* A hidden window that has stopped drawing costs almost nothing; the
 	 * frame rate is a presentation count and a minimized window on X11 may
 	 * still be handed frames, so CPU is what says it stopped. */
@@ -969,6 +991,9 @@ static void section_minimize(Env *e)
 	if (env_unminimize(e)) {
 		check("and it comes back when activated", !env_minimized(e),
 			  "shown");
+		why.want = "none";
+		check("and the library says it is on screen",
+			  until(hidden_is, &why, 4.0), why.got);
 		char info[64];
 		const bool drawn = draws_on(e, info, sizeof info);
 		check("and draws again", drawn, info);

@@ -353,6 +353,7 @@ typedef struct {
 	char        title[128];
 	char        backend[32];
 	char        renderer[32];
+	char        hidden[16]; /* why it is not on screen, "none" where it is */
 } State;
 
 static void state_read(State *st, const char *json)
@@ -405,6 +406,9 @@ static void state_read(State *st, const char *json)
 	t.n = 0;
 	if (json_str_at(st->raw, "renderer", &t))
 		snprintf(st->renderer, sizeof st->renderer, "%s", t.p ? t.p : "");
+	t.n = 0;
+	if (json_str_at(st->raw, "hidden_reason", &t))
+		snprintf(st->hidden, sizeof st->hidden, "%s", t.p ? t.p : "");
 	str_free(&t);
 }
 
@@ -491,6 +495,22 @@ static bool draws_on(double base)
 {
 	double from = frames_of(g_port);
 	return from >= 0.0 && until(drew_past, &from, base);
+}
+
+/* fnl_hidden_reason()'s word waited for, and the last one the port gave,
+ * which a check that fails prints. */
+typedef struct {
+	const char *want;
+	char        got[16];
+} Hidden;
+
+static bool hidden_is(void *ud)
+{
+	Hidden *h = ud;
+	State   st;
+	state_read(&st, state_json());
+	snprintf(h->got, sizeof h->got, "%s", st.hidden);
+	return !strcmp(h->got, h->want);
 }
 
 static void section(const char *name)
@@ -692,6 +712,8 @@ static void section_opening(Prog *pr, Port *p, const char *backend,
 		  st.window_w > 100 && st.window_h > 100 && st.content_w > 100,
 		  "size read");
 	check("the window draws", draws_on(5.0 + wake), "");
+	Hidden on = { "none", "" };
+	check("and says it is on screen", until(hidden_is, &on, 5.0), on.got);
 	const bool checker = !strcmp(variant, "asan") ||
 						 !strcmp(variant, "tsan") || !strcmp(variant, "gc");
 	g_layer_seen = st.validation;
@@ -1999,6 +2021,18 @@ static void section_faults(Port *p, Prog *pr, const char *variant)
 		check("and a frame reads back from it",
 			  ask(p, "capture", "{\"max_width\":200}") && p->image.n > 0, "");
 	}
+	/* Covered, as a renderer says it: forced, since DXGI cannot be made to
+	 * say so on demand (DESIGN *Win32*) and most window servers have no word
+	 * for it. The site is the frame loop's, so it is taken whatever draws. */
+	Hidden hid = { "covered", "" };
+	ask(p, "fault", "{\"spec\":\"occluded\"}");
+	check("a window forced covered says why it is not shown",
+		  until(hidden_is, &hid, 10.0), hid.got);
+	ask(p, "fault", "{\"spec\":\"-occluded\"}");
+	hid.want = "none";
+	check("and that it is on screen once let go",
+		  until(hidden_is, &hid, 10.0), hid.got);
+	check("and the window draws on", draws_on(10.0), "");
 }
 
 /* ---- the modes of two windows, each an output ---------------------------- */

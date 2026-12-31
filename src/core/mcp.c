@@ -1429,6 +1429,8 @@ static const char *const OVERSCAN_NAMES[] = { "pc", "drop", "keep" };
 static const char *const RATES_NAMES[]    = { "all", "native" };
 static const char *const GPU_KINDS[]  = { "unknown", "integrated", "discrete",
 										  "virtual", "software" };
+static const char *const HIDDEN_NAMES[] = { "none", "unknown", "minimized",
+											"covered" };
 
 static void sb_bool(Sb *b, bool v)
 {
@@ -1607,8 +1609,12 @@ static bool tool_state(Mcp *m, const char *args, Sb *c)
 	sb_bool(&s, fnl_is_maximized(a));
 	sb_key(&s, "active");
 	sb_bool(&s, fnl_is_active(a));
+	/* Both from one reading: a turn between two would have them disagree. */
+	const FnlHiddenReason why = fnl_hidden_reason(a);
 	sb_key(&s, "shown");
-	sb_bool(&s, fnl_is_shown(a));
+	sb_bool(&s, why == FNL_HIDDEN_NONE);
+	sb_key(&s, "hidden_reason");
+	sb_jstr(&s, (unsigned)why < 4 ? HIDDEN_NAMES[why] : "?");
 	sb_key(&s, "pointer_captured");
 	sb_bool(&s, fnl_is_pointer_captured(a));
 	/* The pointer as the pump's last turn had it, a device's motion
@@ -2997,10 +3003,11 @@ static const struct {
 	{ "state", tool_state,
 	  "The window as the library sees it: backend, renderer, GPU, sizes in "
 	  "points and pixels, where the content sits in the window, scale, "
-	  "output, fullscreen and maximized, pointer capture and where the pointer "
-	  "is, text entry, whether the scene's clock runs, the keys held, the "
-	  "GPUs, outputs and modes on offer, the title, the program's icon, the "
-	  "clipboard and the composition. "
+	  "output, fullscreen and maximized, whether it is on screen and why not, "
+	  "pointer capture and where the pointer is, text entry, whether the "
+	  "scene's clock runs, the keys held, the GPUs, outputs and modes on "
+	  "offer, the title, the program's icon, the clipboard and the "
+	  "composition. "
 	  "fps and the frame costs are the last drawn frame's and stay so while "
 	  "the window rests: live=true keeps them measured, until the client "
 	  "leaves or says live=false.",

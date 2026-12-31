@@ -454,7 +454,8 @@ static bool state_now(Conn *c, State *s)
 										  "gpu",        "gpus",
 										  "outputs",    "modes",
 										  "title",      "pointer_pt",
-										  "grab_margin_px" };
+										  "grab_margin_px",
+										  "hidden_reason" };
 	for (size_t i = 0; i < sizeof NEEDED / sizeof NEEDED[0]; i++)
 		if (!json_get(doc, NEEDED[i]))
 			s->has_keys = false;

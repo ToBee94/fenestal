@@ -129,6 +129,9 @@ void state_read(State *st, const char *json)
 	t.n = 0;
 	if (json_str_at(st->raw, "renderer", &t))
 		snprintf(st->renderer, sizeof st->renderer, "%s", t.p ? t.p : "");
+	t.n = 0;
+	if (json_str_at(st->raw, "hidden_reason", &t))
+		snprintf(st->hidden, sizeof st->hidden, "%s", t.p ? t.p : "");
 	str_free(&t);
 }
 

@@ -68,8 +68,9 @@ minor's node, since 1.2.0 was released without them.
   `fnl_is_shown()`: minimized, covered (behind other windows, on another
   desktop, the session locked), or unknown where the system does not say.
   Wayland says nothing, X11 and Windows a minimize, and macOS both; a cover on
-  Windows only if DXGI reports one to Direct3D 12, which its documentation
-  rules out (DESIGN *Frame pacing and the off-screen skip*).
+  Windows only if DXGI reports one to Direct3D 12, which its documentation rules
+  out (DESIGN *Frame pacing and the off-screen skip*). The MCP port's `state`
+  has it as `hidden_reason`.
 - **A screenshot.** `fnl_screenshot_request()` asks for a finished frame, the
   overlay's text and shapes in it, `FNL_EVENT_SCREENSHOT` says it has been
   read back, and `fnl_screenshot_take()` copies it out as 8-bit sRGB RGBA, an

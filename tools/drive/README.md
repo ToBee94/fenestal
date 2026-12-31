@@ -150,20 +150,20 @@ one client, so the stress round lets go of it before round connects.
 Its sections are the opening, the geometry, fullscreen, a drag by the titlebar
 and one by the corner (with eight resizes back to back, and the window's own
 pixels read for the black a frame that does not fill it leaves), the size
-floor, the grab ring's corner, minimize, a move to another monitor by the
-window server and by the output list, the wheel, text entry, display modes,
-the clipboard (a 640 KB paste among it), a picture in the overlay, the drawn
-pointer, the second window (F10, F12's three views, the window server's close
-where one can be sent -- `WM_DELETE_WINDOW` on X11, `WM_CLOSE` by the Windows
-agent's `closetitled`; the Mac's borderless window offers none -- and F10
-again, its keys put in through the port), touch (`CAP_TOUCH`: a tap and the
-press it makes, two fingers, a palm, and the titlebar dragged and maximised by
-a finger), a gamepad (`CAP_PAD`: the bare machines' `uinput-hands` makes one
--- buttons, hat, triggers, sticks and the rumble the program asks for), the
-library's round and the leaving: the program asked to end, its exit status
-read where it can be, and its log read for a checker's or the layer's report.
-A window with no room around it is taken in by the port's size knob before its
-corner is dragged.
+floor, the grab ring's corner, minimize and the reason the library then gives
+for not being on screen, a move to another monitor by the window server and by
+the output list, the wheel, text entry, display modes, the clipboard (a 640 KB
+paste among it), a picture in the overlay, the drawn pointer, the second window
+(F10, F12's three views, the window server's close where one can be sent --
+`WM_DELETE_WINDOW` on X11, `WM_CLOSE` by the Windows agent's `closetitled`; the
+Mac's borderless window offers none -- and F10 again, its keys put in through
+the port), touch (`CAP_TOUCH`: a tap and the press it makes, two fingers, a
+palm, and the titlebar dragged and maximised by a finger), a gamepad (`CAP_PAD`:
+the bare machines' `uinput-hands` makes one -- buttons, hat, triggers, sticks
+and the rumble the program asks for), the library's round and the leaving: the
+program asked to end, its exit status read where it can be, and its log read for
+a checker's or the layer's report. A window with no room around it is taken in
+by the port's size knob before its corner is dragged.
 
 **One round rather than one per environment**, for the reason `pace_sweep.c`
 is one table: a file per environment asks mostly the same questions a

@@ -51,6 +51,7 @@ typedef struct {
 	char        title[128];
 	char        backend[32];
 	char        renderer[32];
+	char        hidden[16]; /* why it is not on screen, "none" where it is */
 } State;
 
 void state_read(State *st, const char *json);

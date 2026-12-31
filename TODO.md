@@ -230,12 +230,14 @@ them, then each of these, an HDR panel being what the lab has not:
 - **Why the window is not on screen** (`fnl_hidden_reason()`, DESIGN *Frame
   pacing and the off-screen skip*, whose table is what each should say):
   the pull request had it right under KWin, on a bare Xvfb and under Wine, by
-  a program of its own. Owed, by `snippet-events`, which prints every change:
-  this desk's X11, minimized and with the desktop shown, and its Wayland; both
-  renderers on Windows, minimized, and on Direct3D 12 the session locked, for
-  whether DXGI says occluded at all; the Mac on both, minimized, covered, on
-  another Space, locked and hidden by Command-H; KMS with its one connector
-  forced off; and FreeBSD's X11.
+  a program of its own. The rounds ask the port for it (`hidden_reason`) and
+  have not run since: `stress` for `minimized` on this desk's X11, the Windows
+  laptops and the Mac, `round` for `none` everywhere and for `covered`, forced,
+  in a Debug tree. Owed by hand, with `snippet-events`, which prints every
+  change: this desk's X11 with the desktop shown, and its Wayland; on Direct3D
+  12 the session locked, for whether DXGI says occluded at all; the Mac
+  covered, on another Space, locked and hidden by Command-H; and KMS with its
+  one connector forced off.
 
 ## Checks that can be run here and have not been
 
