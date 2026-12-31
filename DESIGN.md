@@ -3693,13 +3693,17 @@ window, one layout, every backend.
 can be refused. The backend asks `zxdg_decoration_manager_v1` for client-side
 mode, but the protocol is explicit that the compositor's reply is what counts,
 and there is no server-side layout here to switch to. A compositor that imposes
-one gets a doubled titlebar; `decoration_configure` listens for exactly that and
-the `xdg_surface.configure` closing the sequence says so through the log sink,
-which is the difference between a known limitation and a mystery. It waits for
-that event because the reply alone does not tell: KWin answers server-side to
-every fullscreen window, where neither side draws a frame, and the state that
-says so follows in the same sequence. Without the extension there is nothing to
-negotiate.
+one and draws it gets a doubled titlebar; `decoration_configure` listens for
+exactly that and the `xdg_surface.configure` closing the sequence says so
+through the log sink, which is the difference between a known limitation and a
+mystery. It waits for that event because the reply alone does not tell: KWin
+answers server-side to every fullscreen window, where neither side draws a
+frame, and the state that says so follows in the same sequence. Outside
+fullscreen the reply is no promise of a frame either: KWin gives it, and draws
+none, for a window whose frame its user took off (*No Titlebar and Frame*) and
+for a maximized one under `BorderlessMaximizedWindows`. Nothing tells a client
+which it is, so the line says that the titlebar is doubled *where the compositor
+draws one*. Without the extension there is nothing to negotiate.
 
 **Fullscreen is the one thing that takes the bar away**, and it is a state
 rather than a mode — entered, left, and the bar is back on the way out. Every

@@ -1132,11 +1132,13 @@ static bool warn_expected(const char *t)
 		/* Every swapchain stale at once, which the library nudges the
 		 * size for (the bare machine's Intel). */
 		"every swapchain at the window's own size is out of date",
-		/* A compositor whose answer to xdg-decoration is server-side --
-		 * KWin's, for the seats this ran on (2026-11-28, schenker's KDE) --
-		 * beside the library's own titlebar: client-side decorations are
-		 * assumed and not negotiated, the tree's known limitation, and a
-		 * round's checks are the library's own. */
+		/* A compositor that answers xdg-decoration with server-side, beside
+		 * the library's own titlebar: client-side decorations are assumed
+		 * and not negotiated, the tree's known limitation, and a round's
+		 * checks are the library's own. sway says it of a window no rule
+		 * has floated yet, so at the opening on fpbox; KWin of one its user
+		 * took the frame off, and of every fullscreen one, where it is not
+		 * reported (DESIGN *Decorations*). */
 		"the compositor imposed server-side decorations",
 		/* FreeBSD's kernel has no netlink uevent socket, so a GPU plugged
 		 * in later is not heard of and KMS rescans on a deadline instead

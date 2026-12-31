@@ -193,11 +193,12 @@ sees):
   `signals` and `status`; and a benchmark's record and panel, its thread count
   read while the run's threads are there.
 
-Fixed by reading on 2026-12-31, in a review of the four pull requests that
+Fixed by reading on 2026-12-31, in a review of the five pull requests that
 switch HDR while the program runs, light it by the output, let a program draw
-over the finished scene and say why a window is not on screen, and built in no
-tree here: `./build.sh all` first, no `analyzer` tree having finished over
-them, then each of these, an HDR panel being what the lab has not:
+over the finished scene, say why a window is not on screen and call no
+titlebar doubled in fullscreen, and built in no tree here: `./build.sh all`
+first, no `analyzer` tree having finished over them, then each of these, an
+HDR panel being what the lab has not:
 
 - **A PQ swapchain refused**, on this desk's Wayland where the surface lists
   the pair: `FNL_FAULT=vk-pq-refused`, `vk-pq-refused@2` and
@@ -238,6 +239,12 @@ them, then each of these, an HDR panel being what the lab has not:
   12 the session locked, for whether DXGI says occluded at all; the Mac
   covered, on another Space, locked and hidden by Command-H; and KMS with its
   one connector forced off.
+- **The line about a doubled titlebar** (DESIGN *Decorations*), which the pull
+  request had right under a nested KWin, the imposed answer made by a proxy:
+  a `round` on schenker's KDE, whose log is without it after fullscreen; the
+  line there when *No Titlebar and Frame* is chosen from KWin's window menu;
+  and `wayland-vulkan-bare` on fpbox, whose sway answers server-side until
+  its rule floats the window: one line, at the opening.
 
 ## Checks that can be run here and have not been
 

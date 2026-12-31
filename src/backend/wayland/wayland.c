@@ -3712,12 +3712,16 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs,
 	/* The answer "must be obeyed by the client", and a server-side one cannot
 	 * be, so it is reported once. Not in fullscreen, where neither side draws
 	 * a frame and KWin answers server-side to every window; one that stands
-	 * on the way out is reported then. */
+	 * on the way out is reported then. Outside it the answer is still no
+	 * promise of a frame -- KWin gives it for a window its user took the
+	 * frame off -- so the line says where the titlebar is doubled, not that
+	 * it is. */
 	if (p->cfg_ssd && deco_client(a->is_fullscreen) && !p->deco_ssd_warned) {
 		p->deco_ssd_warned = true;
 		fnl_log(FNL_LOG_WARN,
 				"the compositor imposed server-side decorations; this backend "
-				"only draws its own, so the titlebar is doubled");
+				"only draws its own, so the titlebar is doubled where the "
+				"compositor draws one");
 	}
 	/* The caret was reported in surface space, grab ring included, and the
 	 * ring has just come or gone. */
