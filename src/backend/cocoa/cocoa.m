@@ -537,12 +537,18 @@ static void publish_size(App *a)
 }
 
 /* Anywhere a frame could go, for the render thread's window_on_screen: not
- * miniaturized, not hidden with the application, and ordered in. */
+ * miniaturized, not hidden with the application, and ordered in. The latter
+ * two have no reason of their own: Command-H puts every window away at once
+ * and miniaturizes none. */
 static void publish_on_screen(App *a)
 {
 	NSWindow *w = WIN(a->backend_state);
-	fnl_atomic_store_bool(&a->backend_state->on_screen,
-						  w.visible && !w.miniaturized && !NSApp.hidden);
+	FnlHiddenReason why = FNL_HIDDEN_NONE;
+	if (w.miniaturized)
+		why = FNL_HIDDEN_MINIMIZED;
+	else if (!w.visible || NSApp.hidden)
+		why = FNL_HIDDEN_UNKNOWN;
+	fnl_atomic_store_u32(&a->backend_state->hidden, (uint32_t)why);
 }
 
 /* ---- the size floor --------------------------------------------------------
@@ -2048,7 +2054,7 @@ static bool session_is_ending(NSAppleEventDescriptor *e)
 
 /* Hiding is the application's, so it is every window's -- as didWake: and
  * screensChanged: below, and for their reason: one delegate hears it once.
- * The front window alone would leave a sibling's on_screen true and its
+ * The front window alone would leave a sibling's `hidden` at none and its
  * render thread drawing into a window nobody can see. */
 - (void)applicationDidHide:(NSNotification *)n
 {
@@ -2495,6 +2501,8 @@ static FnlResult cocoa_open(App *a)
 		return fnl_fail(FNL_ERR_OUT_OF_MEMORY,
 						"out of memory for the Cocoa backend state");
 	struct BackendState *p = a->backend_state;
+	/* Not ordered in yet; zero would say it is on screen. */
+	fnl_atomic_store_u32(&p->hidden, FNL_HIDDEN_UNKNOWN);
 	/* Nothing handed to AppKit yet: -1 is no DecoCursor kind. */
 	p->cursor_kind = -1;
 
@@ -2938,7 +2946,12 @@ static void cocoa_wakeup(App *a)
 
 static bool cocoa_window_on_screen(const App *a)
 {
-	return fnl_atomic_load_bool(&a->backend_state->on_screen);
+	return fnl_atomic_load_u32(&a->backend_state->hidden) == FNL_HIDDEN_NONE;
+}
+
+static FnlHiddenReason cocoa_hidden_reason(const App *a)
+{
+	return (FnlHiddenReason)fnl_atomic_load_u32(&a->backend_state->hidden);
 }
 
 static void cocoa_update_scale(App *a)
@@ -3390,6 +3403,7 @@ const FnlBackendVtbl fnl_backend_cocoa = {
 	.present_due          = backend_noop,
 	.frame_wait         = backend_frame_wait_shown,
 	.window_on_screen   = cocoa_window_on_screen,
+	.hidden_reason      = cocoa_hidden_reason,
 	.pointer_warp         = cocoa_pointer_warp,
 	.apply_scale        = backend_noop_apply_scale,
 	.request_size       = cocoa_request_size,

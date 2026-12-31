@@ -75,10 +75,11 @@ struct BackendState {
 	void *left_down;
 
 	/* What the render thread asks without touching AppKit, which it may
-	 * not: whether the window is anywhere a frame could go, and whether it
-	 * is covered (NSWindowOcclusionStateVisible clear). Both written on the
-	 * main thread from AppKit's notifications. */
-	FnlAtomicBool on_screen;
+	 * not: why the window is nowhere a frame could go (FnlHiddenReason,
+	 * FNL_HIDDEN_NONE where it is somewhere), and whether it is covered
+	 * (NSWindowOcclusionStateVisible clear). Both written on the main thread
+	 * from AppKit's notifications. */
+	FnlAtomicU32 hidden;
 	FnlAtomicBool occluded;
 
 	/* The scale the window is on, as the backing store says: 1 or 2. */

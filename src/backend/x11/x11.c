@@ -2011,12 +2011,33 @@ static void set_window_properties(App *a)
 
 /* ---- reading the manager's answers --------------------------------------- */
 
+/* What the frame loop is told of the window being shown, from the mapping
+ * and the manager's word; true where it went out of sight or came back, and
+ * not for a reason that arrived behind the unmap it explains.
+ *
+ * Only _NET_WM_STATE_HIDDEN says minimized, and not on a shaded window, which
+ * a manager may call hidden as well (EWMH). An unmap alone does not: a manager
+ * that unmaps the windows of the other desktops sends the same one, and may
+ * give them ICCCM's IconicState too. */
+static bool publish_hidden(struct BackendState *p)
+{
+	FnlHiddenReason why = FNL_HIDDEN_NONE;
+	if (p->wm_hidden && !p->wm_shaded)
+		why = FNL_HIDDEN_MINIMIZED;
+	else if (p->wm_hidden || !p->mapped)
+		why = FNL_HIDDEN_UNKNOWN;
+	const uint32_t was = fnl_atomic_load_u32(&p->hidden);
+	fnl_atomic_store_u32(&p->hidden, (uint32_t)why);
+	return (was == FNL_HIDDEN_NONE) != (why == FNL_HIDDEN_NONE);
+}
+
 /* _NET_WM_STATE: fullscreen, maximize and "hidden by the manager". */
 static void read_wm_state(App *a)
 {
 	struct BackendState *p = a->backend_state;
 
 	bool fs = false, vert = false, horz = false, hidden = false;
+	bool shaded = false;
 
 	xcb_get_property_reply_t *r = prop_get(
 		p, p->window, p->atom[FNL_ATOM_NET_WM_STATE], XCB_ATOM_ATOM, 64);
@@ -2032,8 +2053,13 @@ static void read_wm_state(App *a)
 			horz = true;
 		if (at == p->atom[FNL_ATOM_NET_WM_STATE_HIDDEN])
 			hidden = true;
+		if (at == p->atom[FNL_ATOM_NET_WM_STATE_SHADED])
+			shaded = true;
 	}
 	free(r);
+	p->wm_hidden     = hidden;
+	p->wm_shaded     = shaded;
+	const bool moved = publish_hidden(p);
 
 	/* Both axes: a window maximized in one direction can still be dragged, and
 	 * the titlebar's icon should still offer to make it bigger. */
@@ -2042,13 +2068,11 @@ static void read_wm_state(App *a)
 	 * the request is answered, whether or not anything else moved. */
 	if (p->fs_asked && fs == p->fs_asked_on)
 		p->fs_asked = false;
-	if (fs == a->is_fullscreen && mx == a->is_maximized &&
-		fnl_atomic_load_bool(&p->on_screen) == (p->mapped && !hidden))
+	if (fs == a->is_fullscreen && mx == a->is_maximized && !moved)
 		return;
 
 	a->is_fullscreen = fs;
 	a->is_maximized  = mx;
-	fnl_atomic_store_bool(&p->on_screen, p->mapped && !hidden);
 	p->publish_pending = true;
 	app_mark_urgent(a);
 }
@@ -2923,7 +2947,10 @@ static void on_map(App *a, const xcb_map_notify_event_t *e)
 	if (e->window != p->window)
 		return;
 	p->mapped = true;
-	fnl_atomic_store_bool(&p->on_screen, true);
+	/* Shown until the state is read again: one still held is from before. */
+	p->wm_hidden = false;
+	p->wm_shaded = false;
+	(void)publish_hidden(p);
 	/* The window exists at a size now, whether or not a ConfigureNotify came
 	 * with it -- a manager that grants exactly what was asked for sends none.
 	 * This is what ends the wait in x11_window_open(). */
@@ -2939,7 +2966,7 @@ static void on_unmap(App *a, const xcb_unmap_notify_event_t *e)
 	/* Iconified, or on another workspace. The size is left alone: coming back
 	 * should cost no swapchain rebuild. */
 	p->mapped = false;
-	fnl_atomic_store_bool(&p->on_screen, false);
+	(void)publish_hidden(p);
 }
 
 static void on_client_message(App *a, const xcb_client_message_event_t *e)
@@ -3749,7 +3776,13 @@ static void x11_ack_release(App *a)
 static bool x11_window_on_screen(const App *a)
 {
 	const struct BackendState *p = a->backend_state;
-	return fnl_atomic_load_bool(&p->on_screen);
+	return fnl_atomic_load_u32(&p->hidden) == FNL_HIDDEN_NONE;
+}
+
+static FnlHiddenReason x11_hidden_reason(const App *a)
+{
+	const struct BackendState *p = a->backend_state;
+	return (FnlHiddenReason)fnl_atomic_load_u32(&p->hidden);
 }
 
 /* Xft.dpi is kept current by on_property(), so this resolves from what is
@@ -4208,6 +4241,8 @@ static FnlResult x11_window_open(App *a)
 						"out of memory for the X11 backend state");
 	a->backend_state = p;
 	p->host         = app_backend_host(a);
+	/* Not mapped yet; zero would say it is on screen. */
+	fnl_atomic_store_u32(&p->hidden, FNL_HIDDEN_UNKNOWN);
 	p->cursor_applied    = X11_CURSOR_UNKNOWN;
 	p->published_monitor = -1;
 	const char *plog     = getenv("FNL_X11_PRESENT_LOG");
@@ -4414,6 +4449,7 @@ const FnlBackendVtbl fnl_backend_x11 = {
 	.present_due          = backend_noop,
 	.frame_wait           = backend_frame_wait_shown,
 	.window_on_screen     = x11_window_on_screen,
+	.hidden_reason        = x11_hidden_reason,
 	.pointer_warp         = x11_pointer_warp,
 	.apply_scale          = backend_noop_apply_scale,
 	.request_size         = x11_request_size,

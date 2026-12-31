@@ -3014,10 +3014,10 @@ success of both and the start of `window_close()`, so a backend does not test
 the failed-open path out of `fnl_init()`, and `wakeup()` may arrive from a
 signal handler or another thread at any moment. The frame's entries —
 `frame_wait`, `frame_request`, `frame_cancel`, `window_on_screen`,
-`set_geometry`, `ack_configure`, `apply_scale`, `present_pixels`,
-`present_window_renew`, `present_window_hold` and `flush` — are the render
-thread's, which is joined before `window_close()` runs; the rest are the pump's,
-but for those whose comment in `backend.h` names another thread
+`hidden_reason`, `set_geometry`, `ack_configure`, `apply_scale`,
+`present_pixels`, `present_window_renew`, `present_window_hold` and `flush` —
+are the render thread's, which is joined before `window_close()` runs; the rest
+are the pump's, but for those whose comment in `backend.h` names another thread
 (`buffer_granularity`, `ack_release`, `host`, `modes`, `outputs`, the
 `gpu_driver*` entries), and `absent()`, asked before anything is opened.
 
@@ -6614,6 +6614,50 @@ nothing. On Win32 under Vulkan a *covered* window goes on rendering while a
 *minimized* one is parked by the backend half: a stated limitation rather than
 a silent one. Direct3D 12 does report it, and the loop parks on that (*A
 window nobody can see*).
+
+**`fnl_hidden_reason()` says which of the two halves it was**, and only where
+the system does. It is one word the render thread publishes a turn, the one
+`fnl_is_shown()` is read from, so the two agree. What a system does not say is
+`FNL_HIDDEN_UNKNOWN`:
+
+| | minimized | covered: behind others, another desktop, locked | unknown |
+|---|---|---|---|
+| Wayland | not told | not told | every window the compositor stops inviting |
+| X11 | `_NET_WM_STATE_HIDDEN`, the window not shaded | not told, and the window is drawn on: it counts as shown | unmapped without that state; shaded and hidden |
+| Windows, Direct3D 12 | `IsIconic` | `DXGI_STATUS_OCCLUDED` | hidden by `ShowWindow` |
+| Windows, Vulkan | `IsIconic` | not told, and drawn on | hidden by `ShowWindow` |
+| macOS | `isMiniaturized` | `NSWindowOcclusionStateVisible` clear | hidden with the application (Command-H), or not ordered in |
+| KMS | there is none | there is none | the output's monitor is gone |
+
+DXGI's word is not the desktop's: on schenker's Windows 11 it did not call a
+window behind a maximised one occluded (*Win32*), so such a window is drawn on
+and shown there too.
+
+Four signals were looked at and are not used:
+
+- **Wayland's `suspended`** (xdg-shell version 6) says that the surface is not
+  being repainted, "for example because its content is occluded by another
+  window, or its outputs are switched off due to screen locking". That is the
+  missing invitation in another word, and no reason. `xdg_toplevel` has no
+  minimized state, and the library's own `fnl_minimize()` is a request a
+  compositor may ignore and whose undoing nobody reports.
+- **X11's `VisibilityNotify`** can say fully obscured, without a compositing
+  manager; under one a window is redirected and never is. The library draws
+  on in a covered X11 window, so there is no parked window to explain, and
+  parking it would be a change of its own.
+- **An X11 unmap, and ICCCM's `IconicState`,** are what a manager may use
+  for another desktop as well as for a minimize.
+- **Windows' `DWMWA_CLOAKED`** tells a window on another virtual desktop. Like
+  `VisibilityNotify`, it is about a window the library counts as shown unless
+  DXGI says otherwise.
+
+A reason can arrive behind the fact: an X11 manager that unmaps the window and
+then writes the state gives `FNL_HIDDEN_UNKNOWN` until a turn of the parked loop
+after the second, `FRAME_WAIT_S` at most behind it. A window found back before a
+turn has drawn it keeps the reason it was away for (`hidden_publish()`), so a
+restore does not pass through unknown on that account. There is no event for it,
+as there is none for `fnl_is_shown()`: a parked window's callbacks do not run,
+so what wants to know asks from a thread that does.
 
 X11's pump blocks on its windows' connections and the wakeup eventfd exactly as
 Wayland's does on its one, and — like Wayland's — the wait is indefinite where
@@ -16587,7 +16631,7 @@ time the slop was passed.
 **AppKit is the main thread's.** `fnl_init()` is refused on any other with
 `FNL_ERR_INVALID_ARGUMENT`, which the seam's rule already implies for the
 pump. The render thread touches no AppKit object: what it asks of the window is
-two atomics the delegate keeps (`on_screen`, and `occluded` from the occlusion
+two atomics the delegate keeps (`hidden`, and `occluded` from the occlusion
 state), and what it presents into is the view's `CAMetalLayer`, which any
 thread may use. The layer is the backend's, made with the view and hosted
 by it, so both graphics APIs present into the same object: Metal directly,

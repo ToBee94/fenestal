@@ -2792,6 +2792,20 @@ typedef enum {
 FNL_API bool fnl_begin_move(FnlApp *app);                 /* [any] */
 FNL_API bool fnl_begin_resize(FnlApp *app, FnlEdge edge); /* [any] */
 
+/* Why the window is not on screen, as fnl_hidden_reason() answers. */
+typedef enum {
+	/* It is on screen, as fnl_is_shown() has it. */
+	FNL_HIDDEN_NONE = 0,
+	/* Not on screen, and the system does not say why, or it is neither of
+	 * the two below. */
+	FNL_HIDDEN_UNKNOWN = 1,
+	/* Minimized: the user or the program put it away. */
+	FNL_HIDDEN_MINIMIZED = 2,
+	/* Open, with nothing of it to be seen: behind other windows, on another
+	 * desktop, or the session locked. No system says which of those. */
+	FNL_HIDDEN_COVERED = 3,
+} FnlHiddenReason;
+
 /* ---- the knobs ------------------------------------------------------------
  *
  * What the window is doing, and what to ask it to do instead. All of them are
@@ -2817,6 +2831,14 @@ FNL_API bool fnl_is_active(const FnlApp *app); /* [any] */
  * and this is how a caller hears it, rather than inferring it from frames
  * that stop. As of the last frame that was built. */
 FNL_API bool fnl_is_shown(const FnlApp *app);            /* [any] */
+/* Why the window is not on screen: FNL_HIDDEN_NONE exactly where
+ * fnl_is_shown() is true, and never a guess. Wayland tells a client no
+ * reason, so there it is FNL_HIDDEN_UNKNOWN; X11 tells a minimize, macOS
+ * a minimize and a cover, and Windows a minimize, and a cover where Direct3D
+ * 12 draws. A window a system does not call covered is drawn on and is
+ * shown. FNL_HIDDEN_UNKNOWN before the first frame and for NULL. A value a
+ * newer library may add is to be taken as FNL_HIDDEN_UNKNOWN. Since 1.3. */
+FNL_API FnlHiddenReason fnl_hidden_reason(const FnlApp *app); /* [any] */
 FNL_API bool fnl_is_maximized(const FnlApp *app);        /* [any] */
 FNL_API bool fnl_is_pointer_captured(const FnlApp *app); /* [any] */
 /* The best sample count FSAA (deprecated) can use on this device, or 1 when

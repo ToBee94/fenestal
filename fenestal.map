@@ -281,4 +281,5 @@ FENESTAL_1_3 {
 		fnl_glyphs_remove;
 		fnl_output_hdr;
 		fnl_request_color;
+		fnl_hidden_reason;
 } FENESTAL_1_2;

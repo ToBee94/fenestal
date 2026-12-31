@@ -5286,6 +5286,16 @@ static bool wl_window_on_screen(const App *a)
 	return true;
 }
 
+/* xdg_toplevel has no state for minimized, and its suspended (version 6)
+ * says the window is not repainted without saying why. Nor is a minimize this
+ * client asked for an answer: a compositor may ignore it, and tells nobody of
+ * the restore. */
+static FnlHiddenReason wl_hidden_reason(const App *a)
+{
+	(void)a;
+	return FNL_HIDDEN_UNKNOWN;
+}
+
 /* EDGE_NONE maps to the protocol's zero, "the compositor picks", which
  * wl_begin_resize() never passes. */
 static const uint32_t WL_EDGE[EDGE_COUNT] = {
@@ -5467,6 +5477,7 @@ const FnlBackendVtbl fnl_backend_wayland = {
 	.present_due             = backend_noop,
 	.frame_wait              = surface_frame_wait,
 	.window_on_screen        = wl_window_on_screen,
+	.hidden_reason           = wl_hidden_reason,
 	.pointer_warp         = wl_pointer_warp,
 	.apply_scale             = wl_apply_scale,
 	.request_size            = request_window_size,

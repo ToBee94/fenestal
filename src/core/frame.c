@@ -2523,6 +2523,27 @@ static bool renderer_covered(App *a, bool forced)
 	return RENDERER(a)->occluded(a) || forced;
 }
 
+/* What fnl_is_shown() and fnl_hidden_reason() answer, for this turn. `seen`
+ * is the loop's own verdict and `covered` the renderer's; the rest is the
+ * backend's to say, and an invitation that does not come has no reason given.
+ *
+ * A window that came back between the verdict and the question has none
+ * either: the reason it was away for stands until a turn finds it seen, or a
+ * restore would pass through FNL_HIDDEN_UNKNOWN. */
+static void hidden_publish(App *a, bool seen, bool covered)
+{
+	FnlHiddenReason why = FNL_HIDDEN_NONE;
+	if (!seen) {
+		why = covered ? FNL_HIDDEN_COVERED : BACKEND(a)->hidden_reason(a);
+		if (why == FNL_HIDDEN_NONE) {
+			why = (FnlHiddenReason)fnl_atomic_load_u32(&a->pub_hidden);
+			if (why == FNL_HIDDEN_NONE)
+				why = FNL_HIDDEN_UNKNOWN;
+		}
+	}
+	fnl_atomic_store_u32(&a->pub_hidden, (uint32_t)why);
+}
+
 void *render_loop(void *arg)
 {
 	App *a = arg;
@@ -2648,7 +2669,7 @@ void *render_loop(void *arg)
 			 * park below does both for a window off screen: this turn
 			 * never reaches it, and fnl_is_shown() would answer for the
 			 * last frame built and the rate climb out of the minimize. */
-			fnl_atomic_store_bool(&a->pub_shown, false);
+			hidden_publish(a, false, false);
 			fps_restart(a, now_seconds());
 			/* On the condition, not a sleep: the size a restore publishes
 			 * signals it (and Win32's size_await() is waiting on that
@@ -2704,7 +2725,7 @@ void *render_loop(void *arg)
 		 * says it by not inviting, which the frame_cb_at terms read. */
 		const bool forced_cover = FNL_FAULT("occluded");
 		const bool shown        = BACKEND(a)->window_on_screen(a);
-		const bool covered      = shown && renderer_covered(a, forced_cover);
+		bool covered            = shown && renderer_covered(a, forced_cover);
 		bool on_screen          = shown && !covered;
 
 		/* A tearing mode never waits, so by itself it would present flat out
@@ -2789,7 +2810,7 @@ void *render_loop(void *arg)
 			if (urgent)
 				app_mark_urgent(a);
 			veil_unseen(a);
-			fnl_atomic_store_bool(&a->pub_shown, false);
+			hidden_publish(a, false, false);
 			continue;
 		}
 
@@ -2823,8 +2844,9 @@ void *render_loop(void *arg)
 		 * back by now. `cb_at > 0.0` is Wayland saying an invitation has
 		 * ever arrived; only Wayland writes frame_cb_at, so `!on_screen` is
 		 * what reaches this on the others. */
-		on_screen = BACKEND(a)->window_on_screen(a) &&
-					!renderer_covered(a, forced_cover);
+		const bool open = BACKEND(a)->window_on_screen(a);
+		covered         = open && renderer_covered(a, forced_cover);
+		on_screen       = open && !covered;
 		/* Published for fnl_is_shown(), which is how a caller hears that the
 		 * library has parked a covered window rather than inferring it from
 		 * frames that stop. Wayland's cover is the invitation that does not
@@ -2835,7 +2857,7 @@ void *render_loop(void *arg)
 			uninvited_at = latched;
 		const bool unseen = !invited && cb_at > 0.0 &&
 							latched - uninvited_at > VEIL_STALL;
-		fnl_atomic_store_bool(&a->pub_shown, on_screen && !unseen);
+		hidden_publish(a, on_screen && !unseen, covered);
 		if (!invited && (cb_at > 0.0 || !on_screen) && !rebuild &&
 			!scene_rebuild && !l.cfg_pending &&
 			latched - a->transition_at > TRANSITION_GRACE) {

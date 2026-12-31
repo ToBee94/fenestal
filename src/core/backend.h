@@ -28,14 +28,14 @@
  *
  * Which thread: the pump's, except the entries the frame makes -- frame_wait,
  * frame_request, frame_cancel, window_on_screen, set_geometry, ack_configure,
- * apply_scale, present_pixels, present_window_renew, present_window_hold,
- * present_due and flush are the render thread's, which has been joined
- * before window_close(), and buffer_granularity is asked by whichever thread
- * is building a swapchain. The pump asks window_on_screen as well
- * (app_drain_requests(), of a size owed to a minimized window), so it answers
- * from what either may read. update_scale is called twice from fnl_init() as
- * well, ahead of the first pump turn, so a backend that queues requests
- * flushes for itself there.
+ * hidden_reason, apply_scale, present_pixels, present_window_renew,
+ * present_window_hold, present_due and flush are the render thread's, which
+ * has been joined before window_close(), and buffer_granularity is asked by
+ * whichever thread is building a swapchain. The pump asks window_on_screen as
+ * well (app_drain_requests(), of a size owed to a minimized window), so it
+ * answers from what either may read. update_scale is called twice from
+ * fnl_init() as well, ahead of the first pump turn, so a backend that queues
+ * requests flushes for itself there.
  */
 
 #ifndef FNL_BACKEND_H
@@ -269,6 +269,13 @@ typedef struct FnlBackendVtbl {
 	 * covered is not this entry's to report; see
 	 * FnlRendererVtbl::occluded. */
 	bool (*window_on_screen)(const App *a);
+
+	/* Why window_on_screen says no, for fnl_hidden_reason(), as cheap and
+	 * as non-blocking. Only what the window server says: FNL_HIDDEN_UNKNOWN
+	 * where it does not. FNL_HIDDEN_NONE where the window is back by the
+	 * time this is asked. Never FNL_HIDDEN_COVERED, which is the
+	 * renderer's to report as window_on_screen has it. */
+	FnlHiddenReason (*hidden_reason)(const App *a);
 
 	/* A pointer put at (x_pt, y_pt) in the window, window points, by a caller
 	 * that is not the window server: the MCP port. A backend that keeps a
