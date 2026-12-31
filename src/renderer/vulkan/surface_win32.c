@@ -77,7 +77,12 @@ static bool output_moved(App *a)
 	if (!output_look_stale(l, mon))
 		return false;
 	FnlOutputHdr h;
-	output_look(l, mon, &h);
+	/* A PQ swapchain refused on the monitor as it was may be had on it as it
+	 * is now. Not where nothing was seen: with no factory to ask, the look
+	 * is stale again at once, and the swapchain would be asked for at every
+	 * frame. */
+	if (output_look(l, mon, &h))
+		VK(a)->pq_refused = false;
 	VK(a)->output_sdr = h.enabled != FNL_ANSWER_UNKNOWN && !h.offered;
 	const float white = h.white_nits > 0.0f ? h.white_nits : PQ_WHITE_NITS;
 	if (white != a->pq_white) {

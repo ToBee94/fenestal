@@ -6495,7 +6495,9 @@ static int cta_blocks_end(const unsigned char *x)
 
 /* The HDR static metadata block of the EDID's CTA-861 extension, where it
  * has one: whether ST 2084 is among its EOTFs, and its desired-content peak
- * in cd/m² (0 where it names none). */
+ * in cd/m² (0 where it names none). `light` is filled in whatever the
+ * answer, with that block's other figures and the base block's
+ * chromaticities. */
 static bool edid_hdr_ok(const unsigned char *e, size_t n, unsigned *max_lum,
 						KmsLight *light)
 {
@@ -8525,6 +8527,12 @@ static void outputs_rescan(App *a, const uint32_t *named, int nn)
 					hs->outputs[hs->away_owed].name);
 		hs->away_owed = -1;
 	}
+	/* An EDID can give other figures for the light where its word on HDR
+	 * stands, and nothing is set again for those: each window's output is
+	 * published as it reads now, which is an event only where it moved. */
+	for (App *w = a->host->windows; w; w = w->next)
+		if (w->backend_state)
+			publish_light(w, &hs->outputs[w->backend_state->out_cur]);
 	if (gone == was_gone && !came && owed < 0 && !back)
 		return;
 	fnl_atomic_store_u32(&hs->outputs_gone, gone);

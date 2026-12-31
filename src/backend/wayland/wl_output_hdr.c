@@ -183,7 +183,7 @@ static const struct wp_image_description_info_v1_listener info_listener = {
 	.target_max_fall  = info_target_max_fall,
 };
 
-/* ---- asking for it -------------------------------------------------------- */
+/* ---- asking for it ------------------------------------------------------- */
 
 static void ask_drop(struct BackendState *p)
 {
@@ -263,7 +263,7 @@ static const struct wp_color_management_surface_feedback_v1_listener
 		.preferred_changed = preferred_changed,
 	};
 
-/* ---- the manager ---------------------------------------------------------- */
+/* ---- the manager --------------------------------------------------------- */
 
 static void manager_named(void *data, struct wp_color_manager_v1 *m,
 						  uint32_t what)
@@ -296,7 +296,7 @@ static const struct wp_color_manager_v1_listener manager_listener = {
 	.done                      = manager_done,
 };
 
-/* ---- what the backend calls ----------------------------------------------- */
+/* ---- what the backend calls ---------------------------------------------- */
 
 void wl_color_manager_listen(struct BackendHostState *hs)
 {

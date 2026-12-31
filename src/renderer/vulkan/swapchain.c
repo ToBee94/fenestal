@@ -1514,7 +1514,21 @@ bool recreate_swapchain(App *a)
 	swapchain_hand_over(a, r);
 
 	/* `old_swapchain` comes from the entry: the live handle is null by now. */
-	return create_swapchain(a, r->swapchain) >= 0;
+	const FnlResult rc = create_swapchain(a, r->swapchain);
+	/* A PQ swapchain refused where the window had one, as HDR switched off
+	 * in the system may leave it: the loop would ask for the same one for
+	 * ever, and never reach the frame that looks at the output
+	 * (vk_output_follow()). Made again from the surface up, where a refusal
+	 * is answered with SDR (create_device_objects()). What fails with the
+	 * swapchain made is no refusal, and is asked for again as in SDR. */
+	if (rc < 0 && rc != FNL_ERR_DEVICE_LOST &&
+		VK(a)->swapchain == VK_NULL_HANDLE && VK(a)->hdr &&
+		!VK(a)->surfaceless && !a->color_named) {
+		fnl_log(FNL_LOG_WARN, "the surface refused another PQ swapchain (%s)",
+				fnl_last_error());
+		a->surface_lost = a->surface_remake = true;
+	}
+	return rc >= 0;
 }
 
 bool vk_present_mode_matches(const App *a, bool vsync)

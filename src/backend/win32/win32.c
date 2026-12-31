@@ -3148,6 +3148,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			}
 		}
 		publish_output(a, true);
+		/* HDR switched in the settings can come as this message too
+		 * (Microsoft's D3D12HDR sample looks again on it), and is none of
+		 * what was just published: the renderer looks for it as it draws, so
+		 * a window at rest owes a frame. */
+		fnl_invalidate(a);
 		/* A change of mode gives the pointer the whole desktop back. */
 		capture_follow(a, hwnd);
 		return 0;

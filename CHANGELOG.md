@@ -68,7 +68,9 @@ minor's node, since 1.2.0 was released without them.
   again. The device is built again where the answer is another
   (`on_gpu_lost`, `on_gpu_created`, `FNL_EVENT_COLOR`), and not where it is
   the same. On Vulkan a surface that lists 10-bit PQ and then refuses its
-  swapchain is drawn in SDR, where the window failed. `examples/hdr.c`.
+  swapchain is drawn in SDR, where the window failed, or froze if it was open;
+  and where one window of two is made again, the other no longer calls its
+  device lost, and stands still 0.2 s less. `examples/hdr.c`.
 - **What the output can show.** `fnl_output_hdr()` says whether the window's
   output can show HDR and whether it is on in the system, also while the
   window is drawn in SDR, with the peak, the full frame's brightest, black

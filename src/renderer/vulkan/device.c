@@ -2197,7 +2197,7 @@ static FnlResult create_device_objects(App *a)
 		!VK(a)->surfaceless && !a->color_named) {
 		/* A surface can list the pair and its swapchain still be refused:
 		 * SDR, from the format up, and once -- the pair is not taken again
-		 * until it is asked for again (vk_recolour()). */
+		 * until something is another (RendererState::pq_refused). */
 		fnl_log(FNL_LOG_WARN, "the surface refused a PQ swapchain (%s); SDR "
 							  "instead", fnl_last_error());
 		VK(a)->pq_refused = true;
@@ -2431,6 +2431,9 @@ static void recover_from_loss(App *a)
 	a->surface_remake = false;
 	const bool path_switch = VK(a)->path_switch;
 	VK(a)->path_switch     = false;
+	/* Another GPU's driver may take the PQ swapchain this one's refused. */
+	if (a->gpu_switching)
+		VK(a)->pq_refused = false;
 	/* The device alive though a flag says it is to be made again: a kept
 	 * one the new surface did not fit, whose pipelines are worth saving. */
 	bool alive = false;
@@ -2462,16 +2465,23 @@ static void recover_from_loss(App *a)
 	fnl_mutex_lock(&h->lock);
 	const int users = h->users;
 	fnl_mutex_unlock(&h->lock);
+	/* Another window's surface made again took the device: nothing is lost
+	 * here either, and no driver is waited for. */
+	bool remade = false;
 	if (users > 1) {
 		const uint32_t gen = VK(a)->generation;
 		if ((VK(a)->built || VK(a)->loss_heard) &&
 			fnl_atomic_load_u32(&h->lost_gen) != gen) {
+			/* Ahead of the generation, which is what a window looks at. */
+			fnl_atomic_store_bool(&h->lost_remade, remake);
 			fnl_atomic_store_u32(&h->lost_gen, gen);
 			fnl_log(remake ? FNL_LOG_INFO : FNL_LOG_ERROR,
 					"the device is every window's -- all %d rebuild", users);
 			/* A window closed and not yet given back has no render thread to
 			 * find it: the pump lets go of its objects (fnl_pump()). */
 			app_wakeup(a);
+		} else if (!a->device_lost && !a->surface_lost) {
+			remade = fnl_atomic_load_bool(&h->lost_remade);
 		}
 		a->device_lost = true;
 	}
@@ -2479,9 +2489,12 @@ static void recover_from_loss(App *a)
 	if (remake)
 		fnl_log(FNL_LOG_INFO, "the surface is made again %s",
 				path_switch ? "for the way vsync asks for"
-				: hdr_granted(a) != VK(a)->hdr
-					? "for another colour"
-					: "for the output's new mode");
+				: hdr_granted(a) != VK(a)->hdr ? "for another colour"
+				: VK(a)->hdr                   ? "for its PQ swapchain"
+											   : "for the output's new mode");
+	else if (remade)
+		fnl_log(FNL_LOG_INFO, "the device is made again with another "
+							  "window's surface");
 	else if (VK(a)->surface_tried && !a->device_lost)
 		fnl_log(FNL_LOG_INFO, "the surface tried is not to be had; made "
 							  "again");
@@ -2521,9 +2534,9 @@ static void recover_from_loss(App *a)
 	}
 
 	/* A driver mid-reset can refuse to open the device for a moment. A
-	 * surface made again on request, or a move to another GPU, has no reset
-	 * behind it. */
-	if (!remake && !a->gpu_switching)
+	 * surface made again on request, this window's or another's, or a move
+	 * to another GPU, has no reset behind it. */
+	if (!remake && !remade && !a->gpu_switching)
 		fnl_sleep_seconds(0.2);
 
 	/* Neither pick_device() nor query_surface_info() can report a lost

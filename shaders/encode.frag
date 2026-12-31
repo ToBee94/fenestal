@@ -10,9 +10,9 @@
  * BT.2020's, then SMPTE ST 2084, with SDR white where the program says: at
  * 203 nits, BT.2408's graphics white, for a compositor that maps it, and at
  * the desktop's own on Windows (App::pq_white). The one place PQ exists in
- * the renderer: every pass before this one blends in linear light, which PQ code
- * values are not, so the overlay is drawn into the linear image too and
- * encoded here with the scene (DESIGN *Colour*).
+ * the renderer: every pass before this one blends in linear light, which PQ
+ * code values are not, so the overlay is drawn into the linear image too
+ * and encoded here with the scene (DESIGN *Colour*).
  *
  * The vertex stage is shaders/fullscreen.vert, as the fetch's, and its uv is
  * not read: the image is fetched at the pixel's own position, since a

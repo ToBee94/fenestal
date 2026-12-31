@@ -4568,11 +4568,11 @@ atomic fields only because every window's render thread draws from the one set.
 *library* did — `FNL_EVENT_RESIZE`, `FNL_EVENT_SCALE`, `FNL_EVENT_WINDOW`,
 `FNL_EVENT_ANTIALIAS`, `FNL_EVENT_SCENE_SIZE`, `FNL_EVENT_CAPTURE`,
 `FNL_EVENT_OUTPUT`, `FNL_EVENT_OUTPUT_LIST`, `FNL_EVENT_GPU`, `FNL_EVENT_COLOR`,
-and two that are no figure's change and are posted where they happen:
-`FNL_EVENT_IMAGE_LOST` where the device goes (`app_event_post()`) and
-`FNL_EVENT_CLAIM_FOCUS` where Tab moves the focus. A click on a titlebar control
-and the antialiasing change it caused are one story, and splitting them across
-two mechanisms would leave an application correlating them by hand.
+`FNL_EVENT_OUTPUT_HDR`, and two that are no figure's change and are posted where
+they happen: `FNL_EVENT_IMAGE_LOST` where the device goes (`app_event_post()`)
+and `FNL_EVENT_CLAIM_FOCUS` where Tab moves the focus. A click on a titlebar
+control and the antialiasing change it caused are one story, and splitting them
+across two mechanisms would leave an application correlating them by hand.
 
 The others are **diffed once a frame** in `events_post_state()` rather
 than posted at each site that could cause one. The sites are spread across the
@@ -6174,13 +6174,15 @@ device a window does not own costs three things:
   them destroys the device. No window makes another until `VkHost::live` says
   none is still on the old one (`create_device_objects()` waits, bounded),
   because two devices on the GPU for however short a time is the fault above.
-  The device made next is a new generation, which is what ends the loss.
-  A window whose own build failed on the device -- a swapchain refused, no
-  memory -- is not a loss and records none (`built`, `loss_heard` in
-  `vk_state.h`): it lets go, tries again, and the others draw on.
-  A window closed and not yet given back has no render thread to read it --
-  under `fnl_run()` that is every closed window until the run is over -- so
-  the pump lets go of its objects (`fnl_pump()`), woken by the window that
+  The device made next is a new generation, which is what ends the loss. A
+  surface made again on request takes the device from every window the same way
+  and is marked as that (`VkHost::lost_remade`): the others say so, and skip the
+  0.2 s a driver mid-reset is given. A window whose own build failed on the
+  device -- a swapchain refused, no memory -- is not a loss and records none
+  (`built`, `loss_heard` in `vk_state.h`): it lets go, tries again, and the
+  others draw on. A window closed and not yet given back has no render thread to
+  read it -- under `fnl_run()` that is every closed window until the run is over
+  -- so the pump lets go of its objects (`fnl_pump()`), woken by the window that
   recorded the loss; without that the others would wait for it, 5 s an attempt,
   to the end of the run. And the device is picked again by the wish it was
   picked by before, which it keeps (`VkHost::gpu_want`, `gpu_index`) and gives
@@ -11059,9 +11061,9 @@ say, since PQ is absolute and a compositor may not take it so. On Wayland the
 protocol gives PQ a reference white of 203 cd/m², BT.2408's, and the
 compositor puts that at the user's SDR white: the frames are encoded at 203
 whatever the setting, and the headroom is the ratio of the output's peak to
-its white. The monitor here is described as 604 cd/m² with white at 276, so
-its headroom is 2.19 and light at the peak is sent as 444. Windows shows PQ's
-nits as they stand, beside SDR windows at the slider's white, so there the
+its white. One monitor it was run on is described as 604 cd/m² with white at
+276, so its headroom is 2.19 and light at the peak is sent as 444. Windows shows
+PQ's nits as they stand, beside SDR windows at the slider's white, so there the
 frames are encoded at that white; and an output with HDR off is given SDR, as
 Direct3D 12 gives it, whatever the surface lists. A bare output has 203 and
 nothing to set it by. `encode.frag` is pushed the figure, and a screenshot is
@@ -11110,8 +11112,13 @@ nothing but the instance outlives a change of every colour target's format.
 On Vulkan the gap is 50 to 100 ms on an RX 9070 XT, the first of them the
 longer for the PQ pipelines it compiles. A surface may list the PQ pair and
 refuse the swapchain: the build then starts again in SDR
-(`RendererState::pq_refused`), where the window would otherwise try the same
-one until it closed.
+(`RendererState::pq_refused`), where the window would otherwise try the same one
+until it closed. A window already in HDR can be refused its next one, at a
+resize after HDR went off in the system, and has its surface made again for that
+(`recreate_swapchain()`): that build asks once more, so a refusal that was the
+moment's keeps HDR and any other ends in SDR. A refusal stands until HDR is
+asked for afresh, the window moves to another GPU or, on Windows, its monitor is
+another or in another state.
 
 **A window that asked for HDR is asked again where it goes.** The formats,
 the pipelines and the palette are the output's it was built on, so another
@@ -11120,16 +11127,16 @@ output that answers otherwise is a rebuild by the loss path, said as none
 (`vk_remake_surface()`). On Direct3D 12 the frame looks: another monitor than
 the one the colour was read from, or a factory DXGI says is no longer
 current, which is a monitor plugged in and the user's switch in Windows'
-settings alike (`d3d_bridge_colour_moved()`). On Metal it is the first screen
-with headroom that a window built in SDR comes to (`mt_colour_moved()`); one
-built in extended range stays in it, since such a layer shows an SDR screen
-what that can show. Vulkan's PQ swapchain is the window server's to map, on
-whatever it stands; on Windows, where a driver may list the pair by the
-monitor, the frame looks as Direct3D 12's does. A space the program *named*
-is refused or kept, never moved, and what is not followed is the slider
-Windows has for SDR white, which changes no display. Vulkan's part has been
-run on an HDR monitor under KWin, the others' on none (*Never run on the
-hardware*).
+settings alike (`d3d_bridge_colour_moved()`); a window at rest is given that
+frame by `WM_DISPLAYCHANGE`. On Metal it is the first screen with headroom that
+a window built in SDR comes to (`mt_colour_moved()`); one built in extended
+range stays in it, since such a layer shows an SDR screen what that can show.
+Vulkan's PQ swapchain is the window server's to map, on whatever it stands; on
+Windows, where a driver may list the pair by the monitor, the frame looks as
+Direct3D 12's does. A space the program *named* is refused or kept, never moved,
+and what is not followed is the slider Windows has for SDR white, which changes
+no display. Vulkan's part has been run on an HDR monitor under KWin, the others'
+on none (*Never run on the hardware*).
 
 The testbed's continuous ramp shows it (*The test pattern*).
 
@@ -12532,8 +12539,7 @@ Protocol stubs are generated from the vendored XML in `protocols/`: xdg-shell,
 xdg-activation, xdg-decoration, xdg-toplevel-icon, cursor-shape, viewporter,
 fractional-scale, pointer-constraints, pointer-warp, relative-pointer,
 presentation-time, tablet-v2, text-input and color-management. No
-`wayland-protocols` package is
-needed.
+`wayland-protocols` package is needed.
 
 The native Wayland window **cannot be captured** by an ordinary client: GNOME
 answers `org.gnome.Shell.Screenshot` with `AccessDenied`, and X11 grabbers
@@ -13998,9 +14004,11 @@ path (`hdr_found()`, `kms_output_plain()`). Which outputs take HDR, and their
 peak, is read with the slot and again whenever a probe finds the monitor with
 the modes it had (`output_hdr_look()`): HDR switched in the monitor's own menu
 is another EDID and often the same modes, and a hotplug names its connector.
-It is one atomic word, the one thing of a published slot that is written
-again (`KmsOutput::hdr`), and where it moved the window has its mode set and
-its surface made again, which asks the renderer's HDR question afresh. An EDID
+It is one atomic word (`KmsOutput::hdr`), which with the EDID's other figures
+for the light (`KmsOutput::light`, the pump's alone) is all of a published slot
+that is written again. Where the word moved the window has its mode set and its
+surface made again, which asks the renderer's HDR question afresh; figures that
+moved without it are published (`publish_light()`) and nothing is set. An EDID
 of fewer blocks than the output has given before is not believed at once: a
 monitor waking gives one whose extension does not read (below), and the kernel
 then takes the block out and puts the count and the checksum right
@@ -14646,26 +14654,27 @@ either way. A change of vsync while the window is open is a change of path
 (`recreate_swapchain()`), the display let go or taken back. Only a copy path
 taken for vsync, or for a mode shown squeezed or at a computer's timing, goes
 back to the display (`copy_for_vsync`, `copy_for_fit`), once neither holds and
-no HDR ask would take the copy path again: one taken because no device takes
-the display, for a second window or for HDR stays where it is. So does one
-taken for vsync while a second window holds every window to the copy path
-(`copy_held()`): asked anyway, the first vsync on in each window of two made
-its surface again and rebuilt the device under both windows, only to find no
-display to take -- one step of 67 to 83 ms in the window switched and 267 ms in
-the other, on black (2026-12-06), where every later switch between vsync off
-at 360, vsync on and no cap showed one refresh at a time. With `copy_held()`,
-the same 36 switches in each window showed no device rebuilt and no step over
-33.4 ms, one refresh missed -- 6 times in the 1.5 s after a switch and 4 in the
-quiet 1.5 s after that. The move drains the backend's last flip before the
-display is lent the node (`present_window_renew()`, as at a move between GPUs).
-The descriptor Mesa is lent shares the open file's event queue, so a completion
-still owed would be read by the driver's thread and handed to its handler
-as an image of its own: RADV segfaulted there in `drmHandleEvent` at the
-first move back, until the drain. Each move pays a mode set, amdgpu's 49 ms
-plane change on elitebook (*What is left of KMS's open and exit*). The
-readback this costs is the next paragraph's to avoid. An IMMEDIATE on the
-display path would want `DRM_MODE_PAGE_FLIP_ASYNC` in Mesa's WSI, which it
-does not have (26.0.8, main, 2026-10-24).
+no HDR ask would take the copy path again: one taken because no device takes the
+display, for a second window or for HDR stays where it is, after
+`fnl_request_color()` has gone back to SDR too. So does one taken for vsync
+while a second window holds every window to the copy path (`copy_held()`): asked
+anyway, the first vsync on in each window of two made its surface again and
+rebuilt the device under both windows, only to find no display to take -- one
+step of 67 to 83 ms in the window switched and 267 ms in the other, on black
+(2026-12-06), where every later switch between vsync off at 360, vsync on and no
+cap showed one refresh at a time. With `copy_held()`, the same 36 switches in
+each window showed no device rebuilt and no step over 33.4 ms, one refresh
+missed -- 6 times in the 1.5 s after a switch and 4 in the quiet 1.5 s after
+that. The move drains the backend's last flip before the display is lent the
+node (`present_window_renew()`, as at a move between GPUs). The descriptor Mesa
+is lent shares the open file's event queue, so a completion still owed would be
+read by the driver's thread and handed to its handler as an image of its own:
+RADV segfaulted there in `drmHandleEvent` at the first move back, until the
+drain. Each move pays a mode set, amdgpu's 49 ms plane change on elitebook
+(*What is left of KMS's open and exit*). The readback this costs is the next
+paragraph's to avoid. An IMMEDIATE on the display path would want
+`DRM_MODE_PAGE_FLIP_ASYNC` in Mesa's WSI, which it does not have (26.0.8, main,
+2026-10-24).
 
 **A move between the paths keeps the device** (`path_switch_keep()`): the
 GPU is the same either way, so the surface, the swapchain and the frame
@@ -16991,6 +17000,7 @@ image as well.
 | the display hold's wait never answered (KMS's display path, Vulkan) | `FNL_FAULT=shown-wait-timeout`, a Debug tree on KMS with a device that takes the display | `Vulkan: present N not shown within 100 ms; no display hold on this swapchain`, once a swapchain; frames go on at the refresh, latched a frame earlier, until the next swapchain holds again |
 | a PQ swapchain that says no master | `FNL_FAULT=no-hdr-metadata`, `--colour=pq` on a surface that lists the pair | the window as before `VK_EXT_hdr_metadata`: a compositor takes it for 10000 cd/m² and darkens it |
 | a PQ swapchain refused | `FNL_FAULT=vk-pq-refused`, a Debug tree, `--colour=pq` on a surface that lists the pair | `the surface refused a PQ swapchain (…); SDR instead`, once, then `colour: srgb`, and frames in SDR |
+| the next PQ swapchain of a window in HDR refused | `FNL_FAULT=vk-pq-refused@2`, as above, the border dragged until the swapchain is made again | `the surface refused another PQ swapchain (…)`, `the surface is made again for its PQ swapchain`, `rebuilt on …`, and frames in HDR again. Not yet run |
 | a swapchain larger than the window refused (X11, Vulkan) | `FNL_FAULT=swapchain-scale-refused`, a Debug tree, `FNL_BACKEND=x11`, the border dragged | `a swapchain larger than the window was refused (FNL_FAULT); sizes recreate it`, once; sizes recreate the swapchain from then on |
 | text past the baked ladder | `--scale=3` | glyphs the size the layout wants, resampled and soft |
 | device-loss recovery | `FNL_FAULT=device-lost%300` | `device lost -- rebuilding`, then `rebuilt on …`, frames resume |

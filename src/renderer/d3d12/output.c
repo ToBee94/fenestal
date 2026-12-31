@@ -26,9 +26,9 @@ typedef LONG(WINAPI *QueryConfigFn)(UINT32, UINT32 *, DISPLAYCONFIG_PATH_INFO *,
 									DISPLAYCONFIG_TOPOLOGY_ID *);
 typedef LONG(WINAPI *GetDeviceInfoFn)(DISPLAYCONFIG_DEVICE_INFO_HEADER *);
 
-/* DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2, Windows 11 24H2's, which older
- * SDKs and mingw-w64 do not have: by its own name here, and refused by an
- * older system. The bits are of `value`. */
+/* DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2, Windows 11 24H2's, which an SDK
+ * or a mingw-w64 older than that does not have: by a name of its own here,
+ * and refused by an older system. The bits are of `value`. */
 #define ADVANCED_COLOR_INFO_2 15
 #define HDR_SUPPORTED_BIT     (1u << 4)
 typedef struct {

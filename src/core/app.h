@@ -2652,9 +2652,10 @@ struct FnlApp {
 	bool device_lost;
 	bool surface_lost;
 	/* Raised with surface_lost when the surface is replaced because the
-	 * backend asked (FnlRendererVtbl::remake_surface), or because the window
-	 * went to an output of another colour, and not because it went: the same
-	 * rebuild, said as what it is and not as an error. */
+	 * backend asked (FnlRendererVtbl::remake_surface), because the window
+	 * is to be drawn in another colour, or because its PQ swapchain was
+	 * refused, and not because it went: the same rebuild, said as what it is
+	 * and not as an error. */
 	bool surface_remake;
 
 	/* The swapchain's size, and the scene's -- zero when the scene is drawn

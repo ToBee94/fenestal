@@ -193,6 +193,29 @@ sees):
   `signals` and `status`; and a benchmark's record and panel, its thread count
   read while the run's threads are there.
 
+Fixed by reading on 2026-12-31, in a review of the two pull requests that
+switch HDR while the program runs and light it by the output, and built in no
+tree here: `./build.sh all` first, no `analyzer` tree having finished over
+them, then each of these, an HDR panel being what the lab has not:
+
+- **A PQ swapchain refused**, on this desk's Wayland where the surface lists
+  the pair: `FNL_FAULT=vk-pq-refused`, `vk-pq-refused@2` and
+  `no-hdr-metadata` (DESIGN's fault rows) with `--colour=pq` in a `gc` tree
+  under the validation layer.
+- **One Vulkan window of two made again** (`VkHost::lost_remade`): the same,
+  F10's window open, `vk-pq-refused@1` armed by the port's `fault` and one
+  border dragged: the other says `the device is made again with another
+  window's surface`, no error, and stands still 0.2 s less than it did.
+- **`examples/hdr.c`** at 100 and 150 %: its ramp and its line inside the
+  content, clear of the titlebar, and H switching.
+- **KMS**, by the connector's `edid_override` as above, the HDR block's
+  darkest or the base block's primaries changed and nothing else: one
+  `FNL_EVENT_OUTPUT_HDR` and no mode set (`publish_light()`).
+- **Windows**: the desktop's resolution changed with the window at rest: a
+  frame, and then none.
+- **The Mac**: `--colour=pq` on Vulkan where MoltenVK lists the pair, which
+  is given `vkSetHdrMetadataEXT`.
+
 ## Checks that can be run here and have not been
 
 Each is code built in every tree whose behaviour has not been seen. The

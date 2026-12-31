@@ -40,6 +40,7 @@ asserts of their own. The pinned structs and their shaders are:
 | `TaauPush` | `shaders/taau.frag` | `sizeof == 32`, `texel` at 16 |
 | `SsaaPush` | `shaders/ssaa.frag` | `sizeof == 16` |
 | `PixPush` | `shaders/pixels.frag` | `sizeof == 48`, `sdr_scale` at 32 |
+| `EncodePush` (Vulkan alone) | `shaders/encode.frag` | `sizeof == 4` |
 | `RectInstance` | `shaders/rect.vert` | `sizeof == 32`, `color` at 16 |
 | `ShapeInstance` | `shaders/shape.vert` | `sizeof == 80`, `p2` at 16, `color` at 32, `color2` at 48, `shape_kind` at 64 |
 | `GlyphInstance` | `shaders/text.vert` | `sizeof == 48`, `uv` at 16, `color` at 32 |

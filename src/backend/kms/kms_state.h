@@ -110,7 +110,7 @@ typedef struct {
 	 * modes kept (output_hdr_look()). */
 	FnlAtomicU32 hdr;
 	/* The rest of what the EDID says of the panel's light, read and written
-	 * with that word but the pump's alone (output_light()). */
+	 * with that word but the pump's alone (publish_light()). */
 	KmsLight     light;
 	/* The EDID's bytes hashed (FNV-1a), 0 where it gave none: which monitor
 	 * this is where its modes no longer say -- a link trained down offers

@@ -51,6 +51,10 @@ struct VkHost {
 	 * is a different number, which is what ends the loss. */
 	uint32_t     generation;
 	FnlAtomicU32 lost_gen;
+	/* Whether that one went for a window's surface made again and not for a
+	 * loss: each window that hears of it then says so, and waits for no
+	 * driver (recover_from_loss()). Stored ahead of it. */
+	FnlAtomicBool lost_remade;
 
 	/* The instance, and what make_instance() settled about it. `layer` is
 	 * Khronos' validation layer in it, each window's App::vk_layer. */
@@ -527,7 +531,8 @@ struct RendererState {
 	VkRenderPass          scene_pass_ms;   /* multisampled, resolving to it  */
 	VkRenderPass          post_pass;       /* colour only: MLAA's output     */
 	VkRenderPass          taau_pass;       /* post_pass, and the depth beside */
-	VkPipelineLayout      blit_layout;     /* fetch: one sampler, no push    */
+	VkPipelineLayout      blit_layout;     /* fetch: one sampler, and the PQ
+											* encode's push (EncodePush)     */
 	VkPipeline            blit_pipeline;
 	/* The filter, built twice because a pipeline belongs to one pass: into
 	 * its own image when the scene is then scaled, and straight into the
@@ -1018,7 +1023,9 @@ struct RendererState {
 	bool                  hdr;
 	/* Whether the surface listed the PQ pair as it was last looked at, and
 	 * whether its swapchain was then refused, which leaves the window in SDR
-	 * until HDR is asked for again (vk_recolour()). */
+	 * until HDR is asked for afresh (vk_recolour()), the output is another
+	 * or in another state (VkBridge::output_moved), or the window moves to
+	 * another GPU (recover_from_loss()). */
 	bool                  pq_listed, pq_refused;
 	/* The monitor the window was last found on, on Windows
 	 * (VkBridge::output_moved). */

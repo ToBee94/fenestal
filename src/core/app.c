@@ -4457,13 +4457,13 @@ FnlResult fnl_window_create(App *sibling, const FnlWindowDesc *desc,
 	window_defaults(a, d.bindings, d.binding_count, d.no_diagnostic_keys,
 					d.confirm_close, d.output_name);
 	a->no_touch_pointer = d.no_touch_pointer;
-	/* The colour is the host's first window's: one device presents them all,
-	 * and FnlWindowDesc has no field for it. */
+	/* The colour is the host's, the one last asked for
+	 * (fnl_request_color()): FnlWindowDesc has no field for it. */
 	a->want_color  = (FnlColorSpace)fnl_atomic_load_u32(&h->want_color);
 	a->color_named = h->windows ? h->windows->color_named : false;
-	/* The first window's, as the colour is: FnlWindowDesc has no field for
-	 * either, and the program-level ask (FnlInitDesc's no_late_latch,
-	 * FNL_LATE_LATCH_MS) is the first window's. */
+	/* The first window's: FnlWindowDesc has no field for either, and the
+	 * program-level ask (FnlInitDesc's no_late_latch, FNL_LATE_LATCH_MS) is
+	 * the first window's. */
 	a->late_latch = h->windows ? h->windows->late_latch : true;
 	a->late_fixed = h->windows ? h->windows->late_fixed : 0.0;
 	a->content_is_ui        = d.content_is_ui;

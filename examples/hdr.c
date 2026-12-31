@@ -9,8 +9,8 @@
  * at white. What the output says of itself is printed as it opens and
  * whenever it is another.
  *
- * Shows: fnl_request_color fnl_output_color fnl_output_hdr
- *        fnl_overlay_gradient fnl_overlay_text
+ * Shows: fnl_request_color fnl_output_hdr fnl_overlay_gradient
+ *        fnl_overlay_text fnl_content_rect_pt
  */
 
 #include <fenestal/fenestal.h>
@@ -79,21 +79,25 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 			say_output(app);
 	}
 
-	const int m = 24, w = f->area_w_px - 2 * m, h = f->area_h_px / 3;
+	/* In points, as everything drawn over the scene is, and below the
+	 * titlebar. */
+	int cx, cy, cw, ch;
+	fnl_content_rect_pt(app, &cx, &cy, &cw, &ch);
+	const int m = 24, w = cw - 2 * m, h = ch / 3;
 	if (w <= 0 || h <= 0)
 		return;
 	/* 1.0 is the desktop's white on either kind of output; the right half is
 	 * what HDR adds. */
-	const int half = w / 2;
-	fnl_overlay_gradient(app, m, h, half, h, 0.0f, grey(0.0f), grey(1.0f));
-	fnl_overlay_gradient(app, m + half, h, w - half, h, 0.0f, grey(1.0f),
+	const int x = cx + m, y = cy + h, half = w / 2;
+	fnl_overlay_gradient(app, x, y, half, h, 0.0f, grey(0.0f), grey(1.0f));
+	fnl_overlay_gradient(app, x + half, y, w - half, h, 0.0f, grey(1.0f),
 						 grey(f->color.peak));
 
 	char line[96];
 	snprintf(line, sizeof line, "%s, up to %.2f times SDR white -- H switches",
 			 f->color.space == FNL_COLOR_SRGB ? "SDR" : "HDR",
 			 (double)f->color.peak);
-	fnl_overlay_text(app, m, m, FNL_TEXT_BODY, WHITE, line);
+	fnl_overlay_text(app, x, cy + m, FNL_TEXT_BODY, WHITE, line);
 }
 
 int main(void)

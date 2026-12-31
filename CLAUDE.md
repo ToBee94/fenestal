@@ -847,12 +847,12 @@ that list is the baseline: a finding not on it is new.
   `on_overlay` — and from `on_record` first when input moves the scene, since
   that callback runs earlier in the frame; there is no `on_event`. The same
   stream carries the library's own notifications (resize, scale, window state,
-  antialias, scene size, capture, output, the output list, colour, GPU), which
-  are **diffed once a frame** in `events_post_state()` rather than posted per
-  site — add a new one there, not at the site that causes it. Positions
-  coalesce -- motion, relative motion, a pen's reading of the same flags, a
-  contact's move -- and nothing else does; no position steps past a press, a
-  lift or a pen's change of flags (`queue_merge_slot()`).
+  antialias, scene size, capture, output, its HDR, the output list, colour,
+  GPU), which are **diffed once a frame** in `events_post_state()` rather than
+  posted per site — add a new one there, not at the site that causes it.
+  Positions coalesce -- motion, relative motion, a pen's reading of the same
+  flags, a contact's move -- and nothing else does; no position steps past a
+  press, a lift or a pen's change of flags (`queue_merge_slot()`).
   `FnlKey`/`FnlButton`/`FnlEventType`/`FnlAntialias`/`FnlCursor` values are
   pinned: append, never insert, never renumber.
 - **Text is a mode, and the layout is ours on three backends of five.**
