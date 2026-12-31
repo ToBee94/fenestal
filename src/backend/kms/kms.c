@@ -9606,6 +9606,12 @@ static bool kms_window_on_screen(const App *a)
 	return !((fnl_atomic_load_u32(&p->host->outputs_gone) >> out) & 1u);
 }
 
+/* No monitor to show it on, which is neither minimized nor covered. */
+static FnlHiddenReason kms_hidden_reason(const App *a)
+{
+	return kms_window_on_screen(a) ? FNL_HIDDEN_NONE : FNL_HIDDEN_UNKNOWN;
+}
+
 /* Nothing can change the size but a mode (set_mode), so the answer is the
  * size there is. */
 static void kms_request_size(App *a, int w_pt, int h_pt)
@@ -9809,6 +9815,7 @@ const FnlBackendVtbl fnl_backend_kms = {
 	.present_due          = kms_present_due,
 	.frame_wait           = backend_frame_wait_shown,
 	.window_on_screen     = kms_window_on_screen,
+	.hidden_reason        = kms_hidden_reason,
 	.pointer_warp         = kms_pointer_warp,
 	.apply_scale          = backend_noop_apply_scale,
 	.request_size         = kms_request_size,

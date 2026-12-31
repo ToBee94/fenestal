@@ -56,11 +56,19 @@ bool fnl_is_active(const FnlApp *app)
 }
 
 /* Published by the render thread once a turn, off the same answer that
- * decides whether the window is parked; see App::pub_shown. */
+ * decides whether the window is parked; see App::pub_hidden. */
 bool fnl_is_shown(const FnlApp *app)
 {
 	App *a = (App *)app;
-	return a ? fnl_atomic_load_bool(&a->pub_shown) : false;
+	return a ? fnl_atomic_load_u32(&a->pub_hidden) == FNL_HIDDEN_NONE : false;
+}
+
+/* The same word, so the two never disagree about one turn. */
+FnlHiddenReason fnl_hidden_reason(const FnlApp *app)
+{
+	App *a = (App *)app;
+	return a ? (FnlHiddenReason)fnl_atomic_load_u32(&a->pub_hidden)
+			 : FNL_HIDDEN_UNKNOWN;
 }
 
 bool fnl_is_maximized(const FnlApp *app)

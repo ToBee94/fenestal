@@ -387,6 +387,7 @@ FUNC(fnl_begin_resize, bool, (FnlApp *app, FnlEdge edge));
 FUNC(fnl_is_fullscreen, bool, (const FnlApp *app));
 FUNC(fnl_is_active, bool, (const FnlApp *app));
 FUNC(fnl_is_shown, bool, (const FnlApp *app));
+FUNC(fnl_hidden_reason, FnlHiddenReason, (const FnlApp *app));
 FUNC(fnl_is_maximized, bool, (const FnlApp *app));
 FUNC(fnl_is_pointer_captured, bool, (const FnlApp *app));
 FUNC(fnl_max_samples, int, (const FnlApp *app));

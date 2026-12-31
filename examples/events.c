@@ -9,8 +9,8 @@
  * Shows: fnl_poll_event fnl_key_down fnl_invalidate fnl_quit fnl_text_line
  *        fnl_set_fullscreen fnl_is_fullscreen fnl_overlay_flush
  *        fnl_overlay_text_in fnl_overlay_rect_blend fnl_output_name
- *        fnl_key_name fnl_key_from_name fnl_is_shown fnl_set_log_level
- *        fnl_window_size_pt fnl_post
+ *        fnl_key_name fnl_key_from_name fnl_is_shown fnl_hidden_reason
+ *        fnl_set_log_level fnl_window_size_pt fnl_post
  */
 
 #include <fenestal/fenestal.h>
@@ -56,11 +56,30 @@ static void tick(void *ud)
 	((State *)ud)->ticks++;
 }
 
+/* The name to print for it. A value a newer library may add is unknown to
+ * this program, whatever it means there. */
+static const char *hidden_name(FnlHiddenReason why)
+{
+	switch (why) {
+	case FNL_HIDDEN_NONE: return "on screen";
+	case FNL_HIDDEN_MINIMIZED: return "minimized";
+	case FNL_HIDDEN_COVERED: return "covered";
+	default: return "not on screen, no reason known";
+	}
+}
+
 /* What the thread does, written once: only the entry point's signature is
  * each platform's own. */
 static void ticker_run(struct Ticker *t)
 {
+	FnlHiddenReason was = FNL_HIDDEN_UNKNOWN;
 	while (t->run) {
+		/* Asked here and not in on_overlay, which a window out of sight has
+		 * no frame to call from. */
+		const FnlHiddenReason why = fnl_hidden_reason(t->app);
+		if (why != was)
+			fprintf(stderr, "window: %s\n", hidden_name(why));
+		was = why;
 #ifdef _WIN32
 		Sleep(500);
 #else

@@ -56,6 +56,12 @@ minor's node, since 1.2.0 was released without them.
   the MCP port's `capture` takes a `time`, and its new `record` steps the
   clock a frame at a time and writes raw RGB24 to a file or a FIFO.
   `FNL_HIDE_DECOR=1` draws no titlebar and no outline.
+- **Why the window is not on screen.** `fnl_hidden_reason()` goes with
+  `fnl_is_shown()`: minimized, covered (behind other windows, on another
+  desktop, the session locked), or unknown where the system does not say.
+  Wayland says nothing, X11 a minimize, macOS both, and Windows a minimize,
+  and a cover where Direct3D 12 draws (DESIGN *Frame pacing and the off-screen
+  skip*).
 - **A screenshot.** `fnl_screenshot_request()` asks for a finished frame, the
   overlay's text and shapes in it, `FNL_EVENT_SCREENSHOT` says it has been
   read back, and `fnl_screenshot_take()` copies it out as 8-bit sRGB RGBA, an

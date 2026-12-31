@@ -57,6 +57,7 @@
 	X(NET_WM_STATE_MAXIMIZED_VERT, "_NET_WM_STATE_MAXIMIZED_VERT")             \
 	X(NET_WM_STATE_MAXIMIZED_HORZ, "_NET_WM_STATE_MAXIMIZED_HORZ")             \
 	X(NET_WM_STATE_HIDDEN, "_NET_WM_STATE_HIDDEN")                             \
+	X(NET_WM_STATE_SHADED, "_NET_WM_STATE_SHADED")                             \
 	X(NET_WM_MOVERESIZE, "_NET_WM_MOVERESIZE")                                 \
 	X(NET_MOVERESIZE_WINDOW, "_NET_MOVERESIZE_WINDOW")                         \
 	X(NET_WM_WINDOW_TYPE, "_NET_WM_WINDOW_TYPE")                               \
@@ -527,11 +528,14 @@ struct BackendState {
 	int child_x, child_y; /* us, inside the frame          */
 
 	bool mapped;
-	/* Whether a frame has anywhere to go. The main thread writes it from
-	 * Map/UnmapNotify and _NET_WM_STATE_HIDDEN; the render thread reads it
-	 * every turn through window_on_screen. An atomic rather than App::lock
-	 * because it is one bit that nothing else has to agree with. */
-	FnlAtomicBool on_screen;
+	/* _NET_WM_STATE_HIDDEN and _NET_WM_STATE_SHADED as last read. */
+	bool wm_hidden, wm_shaded;
+	/* Why a frame has nowhere to go (FnlHiddenReason), FNL_HIDDEN_NONE where
+	 * it has. The main thread writes it from Map/UnmapNotify and
+	 * _NET_WM_STATE (publish_hidden()); the render thread reads it every
+	 * turn through window_on_screen. An atomic rather than App::lock because
+	 * it is one word that nothing else has to agree with. */
+	FnlAtomicU32 hidden;
 
 	/* What the event handlers asked for, spent once at the end of the pump.
 	 * Events arrive in bursts, and answering each would cost a swapchain

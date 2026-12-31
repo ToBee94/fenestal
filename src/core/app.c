@@ -3936,6 +3936,8 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 							bool no_diag, bool confirm_close,
 							const char *output)
 {
+	/* No frame yet, so not on screen; zero would say it is. */
+	fnl_atomic_store_u32(&a->pub_hidden, FNL_HIDDEN_UNKNOWN);
 	fnl_atomic_store_bool(&a->vsync, vsync_default());
 	fit_defaults(a);
 	fnl_atomic_store_bool(&a->scene_motion, true);

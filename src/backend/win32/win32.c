@@ -3878,6 +3878,16 @@ static bool win32_window_on_screen(const App *a)
 	return !IsIconic(hwnd) && IsWindowVisible(hwnd) != 0;
 }
 
+/* A window that is not iconic and not visible was hidden by ShowWindow or
+ * not shown yet, which is no minimize. */
+static FnlHiddenReason win32_hidden_reason(const App *a)
+{
+	const HWND hwnd = a->backend_state->hwnd;
+	if (IsIconic(hwnd))
+		return FNL_HIDDEN_MINIMIZED;
+	return IsWindowVisible(hwnd) ? FNL_HIDDEN_NONE : FNL_HIDDEN_UNKNOWN;
+}
+
 static void win32_update_scale(App *a)
 {
 	UINT dpi = GetDpiForWindow(a->backend_state->hwnd);
@@ -4463,6 +4473,7 @@ const FnlBackendVtbl fnl_backend_win32 = {
 	.present_due          = backend_noop,
 	.frame_wait           = backend_frame_wait_shown,
 	.window_on_screen     = win32_window_on_screen,
+	.hidden_reason        = win32_hidden_reason,
 	.pointer_warp         = win32_pointer_warp,
 	.apply_scale          = backend_noop_apply_scale,
 	.request_size         = win32_request_size,
