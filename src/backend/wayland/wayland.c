@@ -3673,22 +3673,17 @@ static const struct wp_fractional_scale_v1_listener fractional_listener = {
 	.preferred_scale = fractional_preferred_scale,
 };
 
-/* The compositor's answer "must be obeyed by the client", and a server-side
- * one cannot be, so it is reported once. No ack of its own: it is part of the
- * sequence xdg_surface.configure closes. */
+/* Kept, not judged: the answer is part of the sequence xdg_surface.configure
+ * closes, and the states that say whether there is a titlebar to double come
+ * in that sequence too, after it on KWin. No ack of its own. */
 static void decoration_configure(void *data,
 								 struct zxdg_toplevel_decoration_v1 *d,
 								 uint32_t mode)
 {
 	(void)d;
-	App *a = data;
-	if (mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE ||
-		a->backend_state->deco_ssd_warned)
-		return;
-	a->backend_state->deco_ssd_warned = true;
-	fnl_log(FNL_LOG_WARN,
-			"the compositor imposed server-side decorations; this backend "
-			"only draws its own, so the titlebar is doubled");
+	App *a                 = data;
+	struct BackendState *p = a->backend_state;
+	p->cfg_ssd = mode != ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 }
 static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
 	.configure = decoration_configure,
@@ -3714,6 +3709,16 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs,
 	a->is_fullscreen    = p->cfg_fullscreen;
 	a->is_maximized     = p->cfg_maximized;
 	p->fs_asked         = false;
+	/* The answer "must be obeyed by the client", and a server-side one cannot
+	 * be, so it is reported once. Not in fullscreen, where neither side draws
+	 * a frame and KWin answers server-side to every window; one that stands
+	 * on the way out is reported then. */
+	if (p->cfg_ssd && deco_client(a->is_fullscreen) && !p->deco_ssd_warned) {
+		p->deco_ssd_warned = true;
+		fnl_log(FNL_LOG_WARN,
+				"the compositor imposed server-side decorations; this backend "
+				"only draws its own, so the titlebar is doubled");
+	}
 	/* The caret was reported in surface space, grab ring included, and the
 	 * ring has just come or gone. */
 	if (was_fullscreen != a->is_fullscreen && p->host->ti_enabled_for == a)
