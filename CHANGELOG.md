@@ -78,6 +78,14 @@ minor's node, since 1.2.0 was released without them.
   the EDID; macOS gives the headroom alone and X11 nothing (DESIGN *What an
   output says of HDR*). On Windows, Vulkan is asked again for HDR when the
   window's monitor or its HDR setting is another.
+- **Changed: HDR on Vulkan is as bright as the output.** The peak a scene is
+  told (`FnlOutputColor::peak`) is the output's own under a Wayland
+  compositor with color-management and on Windows, where 1000 cd/m² over 203
+  was assumed; that is left for an output that names none. On Windows SDR
+  white is where the desktop has it, and an output with HDR off is given SDR.
+  Where the device has `VK_EXT_hdr_metadata` the frames say what they are
+  mastered for, so a compositor no longer darkens them to make room for
+  10000 cd/m².
 - **Changed: X and Y on a gamepad.** On Linux a pad read by the kernel's Xbox
   driver, or its Steam one, had `FNL_PAD_WEST` and `FNL_PAD_NORTH` the wrong
   way round: those report the two by their letters and not by their places.

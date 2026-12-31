@@ -1351,6 +1351,13 @@ static FnlResult create_device(App *a, VkDevice borrow)
 		!FNL_FAULT("no-incremental-present");
 	if (VK(a)->incremental)
 		exts[n_exts++] = VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME;
+	/* What a PQ swapchain is mastered for, said to whoever shows it
+	 * (vk_hdr_metadata()). */
+	VK(a)->hdr_metadata =
+		device_has_extension(a, VK_EXT_HDR_METADATA_EXTENSION_NAME) &&
+		!FNL_FAULT("no-hdr-metadata");
+	if (VK(a)->hdr_metadata)
+		exts[n_exts++] = VK_EXT_HDR_METADATA_EXTENSION_NAME;
 	/* A device that implements only part of Vulkan says so with this, and
 	 * the specification has it enabled wherever it is offered: MoltenVK's.
 	 * The name is spelt out because the header declares it only under
@@ -1562,6 +1569,7 @@ static FnlResult create_device(App *a, VkDevice borrow)
 		VK(a)->scan_mod       = VK(a)->scan_mod && VKH(a)->scan_mod;
 		VK(a)->host_scan      = VK(a)->host_scan && VKH(a)->host_scan;
 		VK(a)->incremental    = VK(a)->incremental && VKH(a)->incremental;
+		VK(a)->hdr_metadata   = VK(a)->hdr_metadata && VKH(a)->hdr_metadata;
 	} else {
 		/* The handle a driver leaves on failure is undefined, and
 		 * destroy_device_objects() reads VK_NULL_HANDLE as "nothing to
@@ -1581,6 +1589,7 @@ static FnlResult create_device(App *a, VkDevice borrow)
 		VKH(a)->scan_mod       = VK(a)->scan_mod;
 		VKH(a)->host_scan      = VK(a)->host_scan;
 		VKH(a)->incremental    = VK(a)->incremental;
+		VKH(a)->hdr_metadata   = VK(a)->hdr_metadata;
 	}
 	VK(a)->wait_for_present = NULL;
 	if (VK(a)->present_wait)
@@ -1623,6 +1632,10 @@ static FnlResult create_device(App *a, VkDevice borrow)
 			calibrates_monotonic(VK(a)->instance, VK(a)->phys);
 	}
 #endif
+	VK(a)->set_hdr_metadata = NULL;
+	if (VK(a)->hdr_metadata)
+		VK(a)->set_hdr_metadata = (PFN_vkSetHdrMetadataEXT)
+			vkGetDeviceProcAddr(VK(a)->device, "vkSetHdrMetadataEXT");
 	VK(a)->google_past = NULL;
 	if (VK(a)->google_timing)
 		VK(a)->google_past =

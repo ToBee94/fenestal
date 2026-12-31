@@ -611,6 +611,10 @@ void vk_images_device_gone(App *a);
  * renderer's to do; false where the surface is to be made again for it. */
 bool vk_output_follow(App *a);
 
+/* swapchain.c: tell the swapchain what a PQ window's frames are mastered for,
+ * where that is another than it was told, or it is `fresh`. */
+void vk_hdr_metadata(App *a, bool fresh);
+
 bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 				uint32_t cfg_serial, bool cfg_pending);
 int  vk_max_samples(const App *a);

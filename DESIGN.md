@@ -1644,9 +1644,10 @@ The version is said in two places, `FNL_VERSION_*` in the header and
 can be done here). What was written and compiled, and exercised as far as the
 machines in the lab reach, and has never been seen on the real thing:
 
-- **HDR** on any panel: Direct3D 12's scRGB, Metal's extended range, Vulkan's
-  10-bit PQ where a surface lists it, and KMS's `HDR_OUTPUT_METADATA`,
-  `Colorspace` and `XRGB2101010` scanout. It is experimental in the header,
+- **HDR** on a panel, but for Vulkan's 10-bit PQ under KWin, seen on one:
+  Direct3D 12's scRGB, Metal's extended range, Vulkan's PQ on Windows and its
+  SDR white there, and KMS's `HDR_OUTPUT_METADATA`, `Colorspace` and
+  `XRGB2101010` scanout. It is experimental in the header,
   with it the float target's cost, MLAA's threshold under linear light, the
   veil (declined under HDR) and a Windows HDR switch mid-run. So are the
   fixes by reading that only an HDR output reaches: the peak's handling,
@@ -11071,7 +11072,16 @@ taken back by it.
 one into the connector's metadata. A 1000-nit master over 203 (`PEAK_ASSUMED`)
 is what is left where nobody can — X11, a compositor without
 color-management, a monitor that names no peak — and `fnl_output_hdr()` says
-then that the peak is unknown. In every case the pipelines a caller builds are the
+then that the peak is unknown.
+
+**A PQ swapchain says what it is mastered for** where the device has
+`VK_EXT_hdr_metadata` (`vk_hdr_metadata()`): the peak the frames are told, the
+output's black and its primaries, in the frame's own units, so 444 and not
+604 on the monitor above. A swapchain that says nothing is taken to go to
+PQ's 10000 cd/m², and the compositor darkens the picture to make room for it.
+It is said for each swapchain and again where the figures move, and the
+content's own maximum and average are left as not given, which nothing knows
+without reading the frame. In every case the pipelines a caller builds are the
 ones the scene layout reports — an `_SRGB` format where the hardware encodes,
 a float one where it does not — and the shader's rule is the SDR one: write
 linear light, and read `FnlFrame::color` for how far it may go.
@@ -11117,8 +11127,9 @@ what that can show. Vulkan's PQ swapchain is the window server's to map, on
 whatever it stands; on Windows, where a driver may list the pair by the
 monitor, the frame looks as Direct3D 12's does. A space the program *named*
 is refused or kept, never moved, and what is not followed is the slider
-Windows has for SDR white, which changes no display. No monitor here has HDR, so none of it has been
-run (*Never run on the hardware*).
+Windows has for SDR white, which changes no display. Vulkan's part has been
+run on an HDR monitor under KWin, the others' on none (*Never run on the
+hardware*).
 
 The testbed's continuous ramp shows it (*The test pattern*).
 
@@ -16978,6 +16989,7 @@ image as well.
 | no `FNL_STAMP` to take the clipboard's server time from (X11) | `FNL_FAULT=x11-clip-unstamped`, a Debug tree, `FNL_BACKEND=x11`, a copy and a paste | `the clipboard has no server time to stamp with; copy and paste at CurrentTime`, once; the selection taken and asked for at once, and every paste answered as before, none left to the deadline. Run 2026-11-03: `x11-vulkan`, `gc`, the line once and the round's clipboard checks and 107 others clean |
 | a swapchain stuck out of date | `FNL_FAULT=stale-swapchain%300` | `every swapchain at the window's own size is out of date at once (0 in a row); the window's size is nudged` each time; on X11 the window a pixel wider and back, ending at its own size, frames continuing; elsewhere nothing more |
 | the display hold's wait never answered (KMS's display path, Vulkan) | `FNL_FAULT=shown-wait-timeout`, a Debug tree on KMS with a device that takes the display | `Vulkan: present N not shown within 100 ms; no display hold on this swapchain`, once a swapchain; frames go on at the refresh, latched a frame earlier, until the next swapchain holds again |
+| a PQ swapchain that says no master | `FNL_FAULT=no-hdr-metadata`, `--colour=pq` on a surface that lists the pair | the window as before `VK_EXT_hdr_metadata`: a compositor takes it for 10000 cd/m² and darkens it |
 | a PQ swapchain refused | `FNL_FAULT=vk-pq-refused`, a Debug tree, `--colour=pq` on a surface that lists the pair | `the surface refused a PQ swapchain (…); SDR instead`, once, then `colour: srgb`, and frames in SDR |
 | a swapchain larger than the window refused (X11, Vulkan) | `FNL_FAULT=swapchain-scale-refused`, a Debug tree, `FNL_BACKEND=x11`, the border dragged | `a swapchain larger than the window was refused (FNL_FAULT); sizes recreate it`, once; sizes recreate the swapchain from then on |
 | text past the baked ladder | `--scale=3` | glyphs the size the layout wants, resampled and soft |

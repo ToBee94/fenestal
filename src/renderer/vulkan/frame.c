@@ -2264,6 +2264,7 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 
 	if (!vk_output_follow(a))
 		return false;
+	vk_hdr_metadata(a, false);
 
 	/* The half of the offscreen target this frame's antialiasing wants, built
 	 * the first time a frame wants it. Here because this is the first point

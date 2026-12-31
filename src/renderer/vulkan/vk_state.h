@@ -106,7 +106,7 @@ struct VkHost {
 	bool             dual_src_blend, present_fence, present_wait;
 	bool             present_timing, google_timing, dmabuf, host_scan;
 	bool             scan_mod;
-	bool             incremental;
+	bool             incremental, hdr_metadata;
 	/* The physical device's extension names, asked once for every window
 	 * (device_has_extension()). */
 	VkExtensionProperties *dev_exts;
@@ -1026,6 +1026,11 @@ struct RendererState {
 	/* And whether it said the output is in SDR, which has no PQ then
 	 * whatever the surface lists. */
 	bool                  output_sdr;
+	/* VK_EXT_hdr_metadata, enabled, its one call, and what the swapchain
+	 * was last given (vk_hdr_metadata()). */
+	bool                  hdr_metadata;
+	PFN_vkSetHdrMetadataEXT set_hdr_metadata;
+	VkHdrMetadataEXT      hdr_said;
 	VkRenderPass          encode_pass;
 	VkPipeline            encode_pipeline;
 	/* Under HDR, per swapchain image: the window's linear image, the
