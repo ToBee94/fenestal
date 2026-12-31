@@ -130,11 +130,6 @@ sees):
   Direct3D 12 and on Metal, its four quarters upright and tinted beside the
   whole; the cover of a move between GPUs on Direct3D 12, which is drawn by the
   same shaders; and on a scRGB swapchain a white tint at SDR white.
-- **The program's own drawing over the scene**
-  (`FnlCallbacks::on_record_window`, DESIGN of that name): the testbed's
-  `--interface=window` with a scene pinned at half the size and each
-  antialiasing mode, on Direct3D 12 under Windows with its debug layer and on
-  Metal; on a scRGB swapchain; and on KMS's copy path.
 - **The pixel scene on an X server 16 or 30 bits deep** (`vk_copy_order()`):
   `examples/pixels.c` and the testbed's copied scene under lavapipe on Xvnc or
   Xephyr at each depth, drawn and not black.
@@ -198,10 +193,11 @@ sees):
   `signals` and `status`; and a benchmark's record and panel, its thread count
   read while the run's threads are there.
 
-Fixed by reading on 2026-12-31, in a review of the two pull requests that
-switch HDR while the program runs and light it by the output, and built in no
-tree here: `./build.sh all` first, no `analyzer` tree having finished over
-them, then each of these, an HDR panel being what the lab has not:
+Fixed by reading on 2026-12-31, in a review of the three pull requests that
+switch HDR while the program runs, light it by the output and let a program
+draw over the finished scene, and built in no tree here: `./build.sh all`
+first, no `analyzer` tree having finished over them, then each of these, an HDR
+panel being what the lab has not:
 
 - **A PQ swapchain refused**, on this desk's Wayland where the surface lists
   the pair: `FNL_FAULT=vk-pq-refused`, `vk-pq-refused@2` and
@@ -220,6 +216,17 @@ them, then each of these, an HDR panel being what the lab has not:
   frame, and then none.
 - **The Mac**: `--colour=pq` on Vulkan where MoltenVK lists the pair, which
   is given `vkSetHdrMetadataEXT`.
+- **The program's own drawing over the scene**
+  (`FnlCallbacks::on_record_window`, DESIGN of that name): the testbed's
+  `--interface=window` with a scene pinned at half the size and each
+  antialiasing mode, on Direct3D 12 under Windows with its debug layer and on
+  Metal; and on KMS's copy path, on a GPU and on lavapipe, where the scene is
+  copied in and nothing of it kept.
+- **A window run again** (`window_start()`, `App::run_gen`), which no program
+  in the tree does: `fnl_stop()` and then `fnl_start()` with other callbacks,
+  the scene's clock stopped. The second run's own first frame at once, in a
+  `gc` tree under the validation layer; and on KMS's copy path under lavapipe,
+  an `on_record_window` in the first run alone, nothing of its drawing left.
 
 ## Checks that can be run here and have not been
 

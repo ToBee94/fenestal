@@ -631,7 +631,10 @@ Its options, beside the environment variables above:
 | `--supersample=<n>` | render the scene at `n` percent each way, 100 (off, the default) to 400, and filter it down to the window (`fnl_set_supersample()`) |
 | `--fps=<n>` | hold the window to `n` presents a second: a moving scene advances further between frames |
 | `--width=<pt>` | open the window at this presentable width in points, for capturing the titlebar where a control gives way |
+| `--interface=<w>` | a panel of thin lines and small text by a pipeline of the program's own: `window`, over the finished scene at the window's resolution (`on_record_window`), or `scene`, the same panel scaled and antialiased with the scene |
 | `--cursor-image` | the pointer over the scene as a picture of the program's, with whether the backend shows it on stderr |
+| `--key-labels` | what each key prints under the keyboard layout (`fnl_key_label()`), on stderr at the first frame and at every change of layout |
+| `--screenshot=<file>` | the window's 30th frame written as a PPM, the program's area of it (`fnl_screenshot_take()`) |
 | `--vsync` | present with vsync (`FNL_VSYNC=1` for any program); it is off by default, capped at 360 fps |
 | `--no-vsync` | draw flat out, for measuring: no vsync and no cap (`FNL_VSYNC=0 FNL_MAX_FPS=0` for any program) |
 | `--transition=<ms>` | how long the first frames after a move to another GPU, renderer or kernel driver dissolve from the last frame before it; the library's own is 250, and 0 is a cut |

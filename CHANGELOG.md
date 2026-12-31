@@ -111,8 +111,11 @@ minor's node, since 1.2.0 was released without them.
   aspect is fitted to the nearest pixel (4:3 across 960 is 720 high, not
   719). Proportional text at a scale between two baked ones is as wide as
   `fnl_text_width()` says. A second window's scene that fails on one
-  renderer goes on to the next as the first's does. On KMS the last frame
-  before a window rests is shown where its flip was refused.
+  renderer goes on to the next as the first's does. A window run again after
+  `fnl_stop()` draws its first frame with that run's callbacks, where one with
+  nothing moving went on showing the run before's, and on Vulkan could draw it
+  with objects the program had destroyed. On KMS the last frame before a window
+  rests is shown where its flip was refused.
 - **Fixes: windows.** On Windows, a fullscreen, size or output asked for
   while the window is minimized is done once it is restored; leaving
   fullscreen puts a snapped window back where it was snapped;

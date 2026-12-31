@@ -2349,6 +2349,11 @@ struct FnlApp {
 	uint32_t record_gen;
 	bool records_stale;
 	FnlDrawState last_draw;
+	/* Which run of the window this is, moved before its render thread starts
+	 * (window_start()) and read by that thread alone. The callbacks may be
+	 * others from one run to the next, so what a renderer keeps of a frame
+	 * for the one after it is kept within a run. */
+	uint32_t run_gen;
 	/* The loop at rest (rest_owed() in src/core/frame.c): whether the last
 	 * turn drew nothing, record_gen as the last submitted frame left it, and
 	 * how many frames are still drawn after the last change before a turn

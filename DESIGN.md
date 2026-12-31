@@ -1648,10 +1648,11 @@ machines in the lab reach, and has never been seen on the real thing:
   Direct3D 12's scRGB, Metal's extended range, Vulkan's PQ on Windows and its
   SDR white there, and KMS's `HDR_OUTPUT_METADATA`, `Colorspace` and
   `XRGB2101010` scanout. It is experimental in the header,
-  with it the float target's cost, MLAA's threshold under linear light, the
-  veil (declined under HDR) and a Windows HDR switch mid-run. So are the
-  fixes by reading that only an HDR output reaches: the peak's handling,
-  Vulkan's encode pass keeping the picture at its size through a resize drag
+  with it the float target's cost, MLAA's threshold under linear light, the veil
+  (declined under HDR), a Windows HDR switch mid-run and, but for PQ, a
+  program's own drawing over the scene (`on_record_window`). So are the fixes by
+  reading that only an HDR output reaches: the peak's handling, Vulkan's encode
+  pass keeping the picture at its size through a resize drag
   (`shaders/encode.frag`'s `texelFetch()`), Direct3D 12 drawing a caller's
   picture and the cover at the desktop's SDR white in scRGB, its output found
   on a hybrid laptop's integrated adapter, and a vsync toggle where scRGB is
@@ -1938,7 +1939,10 @@ over, and averages to `Get-Process`'s.
 | `--fps=<n>` | hold the window to `<n>` presents a second, 1 to 1000, sleeping out the rest of each frame |
 | `--freeze` | draw the scene at a fixed clock while the library's runs, so that the antialiasing modes frame one pose |
 | `--shapes` | the shapes panel on from the first frame, where `O` toggles it |
+| `--interface=<w>` | a panel of thin lines and small text by a pipeline of the program's own: `window`, over the finished scene at the window's resolution (`FnlCallbacks::on_record_window`), or `scene`, the same panel inside the scene — see *The program's own drawing over the scene* |
 | `--cursor-image` | the pointer over the scene as a picture of the program's; stderr says whether the backend shows it |
+| `--key-labels` | what each key prints under the keyboard layout (`fnl_key_label()`), a line on stderr at the first frame and at every change of layout |
+| `--screenshot=<file>` | the window's 30th frame written as a PPM, the program's area of it (`fnl_screenshot_take()`) — see *A screenshot* |
 | `--frame-times` | where each frame's wall clock went, a line each half second on stderr |
 | `--vsync` | present with vsync; off, capped at 360 fps, is the default, and `FNL_VSYNC=1` in the environment does the same for any program (*Vsync and present modes*) |
 | `--no-vsync` | draw flat out, for measuring: no vsync and no cap, `FNL_VSYNC=0 FNL_MAX_FPS=0` for any program (*Vsync and present modes*) |
@@ -7265,10 +7269,21 @@ nothing at all. `fnl_invalidate()` cannot close it either: the only place a
 caller could call it from is the drain that is not running. It is the closed
 chain `FnlDrawState::fps` documents for one field, generalised, and it takes the
 same answer — give the loop a reason to record that the caller had no way to
-supply. Gated on there being a callback to drain it — `on_overlay` or
-`on_record`, either counts — so a caller with neither does not record for ever
-on the first event; and it costs a still window nothing,
-because a still window has an empty queue.
+supply. Gated on there being a callback to drain it — `on_overlay`, `on_record`
+or `on_record_window`, any of the three — so a caller with none does not record
+for ever on the first event; and it costs a still window nothing, because a
+still window has an empty queue.
+
+**A run's start is a fourth.** A window may be run again, `fnl_stop()` and then
+`fnl_start()` with other callbacks, and everything the state compares may stand
+as the run before left it. That run's recordings name pipelines and buffers its
+last `on_gpu_lost` destroyed; a window with nothing moving would submit them
+again, or rest on the old picture, and the new callbacks would not be called.
+So `window_start()` counts as an `fnl_invalidate()`. And what a renderer keeps
+of one recording for the next it keeps within a run (`App::run_gen`): under
+Vulkan a run's first recording is told that no image holds its copies, and all
+of it is a change, since the callbacks before may have drawn what these do not
+know of.
 
 **Whether a turn draws is the core's; whether drawing calls `on_record` is
 the renderer's.** Everything above decides to draw or to rest, the same for
@@ -7283,11 +7298,11 @@ command buffer is used once. One list, reset each frame on the slot's allocator,
 is the shape the D3D12 renderer shares the scene's and the overlay's drawing
 with; a list kept per image would want Vulkan's retirement of what each names
 across a resize, for a saving that recording a few dozen draws does not need.
-The public promise is what both keep: `on_record` and `on_overlay` run at least
-when something they draw from has moved, and how often beyond that is the
-renderer's, said in its interop header. No seam entry carries the
-difference, because nothing in the core would read it; a renderer that cannot
-keep a recording still draws nothing on a turn the core rests.
+The public promise is what both keep: `on_record`, `on_record_window` and
+`on_overlay` run at least when something they draw from has moved, and how often
+beyond that is the renderer's, said in its interop header. No seam entry carries
+the difference, because nothing in the core would read it; a renderer that
+cannot keep a recording still draws nothing on a turn the core rests.
 
 `fnl_draw_state_eq()` compares field by field, not with `memcmp` — the struct
 has padding that is never written, so a byte compare would re-record every
@@ -8087,19 +8102,19 @@ Direct3D 12 and 15 s on Vulkan, the window drawing the panel at 50 to 60
 frames a second throughout.
 
 **`fnl_scene_prepare()` runs the work on a thread of the library's and
-draws in the scene's place meanwhile** (`src/core/prepare.c`). While the
-job runs `app_has_scene()` says there is none, so every renderer clears the
-scene's area and records nothing of the caller's -- no change to any of
-them -- and `draw_overlay()` puts a panel over it: the caller's line, the
-seconds and a bar, filled by `fnl_scene_prepare_progress()` or sweeping
-where the job says nothing, since a bar that stood would read as hung. The
-frames count as moving for the while (`draw_state_update()`, as a
+draws in the scene's place meanwhile** (`src/core/prepare.c`). While the job
+runs `app_has_scene()` and `app_has_window_draw()` say there is nothing to call,
+so every renderer clears the scene's area and records nothing of the caller's --
+no change to any of them -- and `draw_overlay()` puts a panel over it: the
+caller's line, the seconds and a bar, filled by `fnl_scene_prepare_progress()`
+or sweeping where the job says nothing, since a bar that stood would read as
+hung. The frames count as moving for the while (`draw_state_update()`, as a
 calibration's do), and `FnlDrawState::preparing` re-records the frame the
 job ends before, however still the scene is.
 
-**on_record is not called while the job runs; on_overlay is.** A scene
-called beside its own job would have to guard every field the two share;
-not called, what the job wrote is the scene's from the join on, the join
+**on_record and on_record_window are not called while the job runs; on_overlay
+is.** A scene called beside its own job would have to guard every field the two
+share; not called, what the job wrote is the scene's from the join on, the join
 the fence. on_overlay still drains input -- Escape still closes -- and
 draws over the cleared area, under the panel, which is drawn last.
 
@@ -9970,9 +9985,10 @@ that draws from `FnlFrame` alone draws right from either callback.
 **No depth is promised.** The pass has a depth attachment since
 `FNL_TARGET_DIRECT` has one, and a pipeline has to name it, but under an
 offscreen scene it holds nothing: that scene's depth is another image, at
-another size. Vulkan's pass clears it, Direct3D 12 and Metal do not
-(`draw()`), since only a scene drawn straight in reads it, and a clear for the
-callback's sake would cost every program that draws an interface without.
+another size. Vulkan's pass clears it but over a copied scene
+(`render_pass_load`), Direct3D 12 and Metal do not (`draw()`), since only a
+scene drawn straight in reads it, and a clear for the callback's sake would cost
+every program that draws an interface without.
 
 **Under Vulkan's kept recordings** the callback is in the recording and runs
 when `on_record` does. Two things kept from frame to frame had to know of it.
@@ -9981,7 +9997,8 @@ whose boxes are known (`ink_on_scene()`), and what the program drew is not, so
 with the callback nothing is kept. And the regions a present or KMS's copy
 passes on (`fnl_vulkan_scene_damage()`) are the scene's as told by `on_record`,
 over which the interface may have changed: the whole rectangle counts, unless
-the callback tells its own as well.
+the callback tells its own as well. Neither is carried from one run of a window
+to the next, which may have no such callback (*Recording*).
 
 **The device's life** is the scene's: pipelines are built in `on_gpu_created`
 and gone at `on_gpu_lost`, there is no second pair of either, and
@@ -9998,8 +10015,8 @@ The testbed draws one panel either way: `--interface=window` from the callback,
 the window's pixels. With the scene at 1000x720 in an area of 2000x1440 (RADV,
 Radeon RX 9070 XT, gamescope) the first is the same, sharp, without
 antialiasing and with each of the three modes, and the second is soft in all
-four. In PQ its white is 203 cd/m^2, the titlebar's. Without the callback the
-testbed drew flat out as it did before the change: 0.139 ms of CPU time a
+four. In PQ its white is the titlebar's, 203 cd/m² there. Without the callback
+the testbed drew flat out as it did before the change: 0.139 ms of CPU time a
 frame in both and 32 us of GPU time, the means of five runs of each in turn.
 
 ### The scene sized to a budget
@@ -10905,8 +10922,9 @@ change out wherever one of them takes it (`RendererState::dmg_on`):
   under `FNL_TARGET_DIRECT` as under the copy target: the scene is drawn
   into its rectangle on the window, pixel for pixel. An offscreen target's
   scene is filtered onto the window, so a pixel of it is not one of the
-  window's, and its rectangle is taken whole; so is every scene whose
-  program said nothing.
+  window's, and its rectangle is taken whole; so is every scene whose program
+  said nothing, in `on_record` or, where it draws over the scene, in
+  `on_record_window` (*The program's own drawing over the scene*).
 - **The overlay.** Its ink (`App::ink`), this recording's and the last's,
   unless the two overlays hash the same. Where the overlay is not logged
   (anything but the copy target with no grab ring), each command is noted
@@ -10920,12 +10938,12 @@ software filter's taps counts too: float and double can put a boundary on
 opposite sides of a source row. A staging buffer keeps its filtered rows
 even when the destination needs a full copy.
 
-A recording is told against the last one only where both made the scene
-the same way (`rec_mode`: the target, the antialiasing and whether a
-preparation's panel stood in the scene's place). A copy and a
-shader, or two filters, may round a pixel apart -- lavapipe's clear and
-draw of one colour differ by one in eight bits (above) -- so a change of
-way is a change of all of it.
+A recording is told against the last one only where both are of one run of the
+window (`rec_run`, *Recording*) and made the scene the same way (`rec_mode`: the
+target, the antialiasing and whether a preparation's panel stood in the scene's
+place). A copy and a shader, or two filters, may round a pixel apart --
+lavapipe's clear and draw of one colour differ by one in eight bits (above) --
+so a change of way is a change of all of it.
 
 Each scanout buffer gathers what changed since it was written, as before,
 and so does the present (`pres_dmg`), from the last present that succeeded:

@@ -777,10 +777,11 @@ typedef enum {
 	FNL_TARGET_COUNT             /* a count; grows if a target is added */
 } FnlSceneTarget;
 
-/* What on_record and on_overlay are drawing for. `index` and `time` are
- * the frame this recording is made for, and a renderer that keeps its
- * recordings shows one on later frames too: neither is a clock the picture
- * follows. Anything that moves goes by scene_time, or by fnl_invalidate().
+/* What on_record, on_record_window and on_overlay are drawing for. `index`
+ * and `time` are the frame this recording is made for, and a renderer that
+ * keeps its recordings shows one on later frames too: neither is a clock the
+ * picture follows. Anything that moves goes by scene_time, or by
+ * fnl_invalidate().
  *
  * `target` names the pass the callback records into. It is
  * FNL_TARGET_OFFSCREEN under FNL_AA_MLAA, FNL_AA_TAAU and
@@ -837,10 +838,12 @@ typedef struct {
 	 * the caller's to write. Under Vulkan a slot is a swapchain image, and
 	 * the image's recording is kept and submitted again while nothing calls
 	 * for a new one, its copy read each time; under Direct3D 12 and Metal it
-	 * is a frame in flight, recorded anew every frame. on_overlay is handed
-	 * the same pair. `slot_count` changes when the swapchain is rebuilt,
-	 * up or down, and a frame still in flight may read a copy past the new
-	 * count, so keep every copy until on_gpu_lost. Since 1.1. */
+	 * is a frame in flight, recorded anew every frame. on_record_window and
+	 * on_overlay are handed the same pair, and what one of them writes for
+	 * its draws is safe on the same terms. `slot_count` changes when the
+	 * swapchain is rebuilt, up or down, and a frame still in flight may read
+	 * a copy past the new count, so keep every copy until on_gpu_lost. Since
+	 * 1.1. */
 	uint32_t slot;
 	uint32_t slot_count;
 
@@ -4087,12 +4090,13 @@ FNL_API bool fnl_mcp_arg_string(const char *args, const char *key, char *out,
  * and the library draws it as the scene, on every renderer, with no
  * shader, pipeline or interop header of the program's. FnlInitDesc::
  * pixel_scene (FnlWindowDesc's for a later window) makes a window's scene
- * the pixels, and on_overlay draws over the picture as over any scene.
- * on_record is optional there and runs first, before the picture is taken:
- * a picture handed over from it is the one that frame draws, where one
- * handed over from on_overlay is drawn by the frame after. Anything it
- * records is drawn over -- and one that records reads FnlFrame::target:
- * on a software device it is FNL_TARGET_TRANSFER, with no pass begun.
+ * the pixels, and on_record_window and on_overlay draw over the picture as
+ * over any scene. on_record is optional there and runs first, before the
+ * picture is taken: a picture handed over from it is the one that frame
+ * draws, where one handed over from the other two is drawn by the frame
+ * after. Anything it records is drawn over -- and one that records reads
+ * FnlFrame::target: on a software device it is FNL_TARGET_TRANSFER, with no
+ * pass begun.
  *
  * The picture is placed in the scene by the fit, filtered by the filter,
  * and black around it:

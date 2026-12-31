@@ -32,7 +32,7 @@ asserts of their own. The pinned structs and their shaders are:
 
 | C struct | Shader | Pinned |
 |---|---|---|
-| `ScenePush` (in each `testbed/scene_*`: Vulkan, D3D12, Metal) | `testbed/shaders/scene.vert`, `scene.frag`, `star.vert` | `sizeof == 80`, `jitter` at 8, `canvas` at 16, `origin` at 24, `tint` at 32, `time` at 48, `time_bias` at 52, `srgb` at 56, `content` at 60, `colour` at 64 |
+| `ScenePush` (in each `testbed/scene_*`: Vulkan, D3D12, Metal) | `testbed/shaders/scene.vert`, `scene.frag`, `star.vert`, `interface.frag` | `sizeof == 80`, `jitter` at 8, `canvas` at 16, `origin` at 24, `tint` at 32, `time` at 48, `time_bias` at 52, `srgb` at 56, `content` at 60, `colour` at 64 |
 | `CubePush` (in each `demos/<name>/<name>.h` with a cube) | that demo's `shaders/cube.vert`, and `cube.frag` where it reads the block | `sizeof == 84`, `light` at 64, `srgb` at 80; 96 in MSL, whose struct is padded to 16, and in `texture2` and `motion2`, whose C struct pads it for Direct3D 12's root constants |
 | `OverlayPush` (`D3dOverlayPush`, `MtOverlayPush`) | `shaders/rect.vert`, `shape.vert` | `sizeof == 8` |
 | `TextPush` (`D3dTextPush`, `MtTextPush`) | `shaders/text.vert`, `text.frag` | `sizeof == 16`, `srgb` at 8, `texel_u` at 12 |

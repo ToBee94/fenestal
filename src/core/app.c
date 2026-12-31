@@ -4714,10 +4714,15 @@ static FnlResult window_start(App *a)
 	if (a->renderer && a->renderer_ready)
 		RENDERER(a)->thread_leave(a);
 	/* An earlier run's fnl_stop() left the flag set; this run's thread
-	 * would end on its first turn. */
+	 * would end on its first turn. And what that run recorded names objects
+	 * its last on_gpu_lost destroyed, drawn by callbacks that may be others
+	 * now: the first frame is recorded afresh, in a window where nothing
+	 * moves too, and builds on none before it (run_gen). */
 	fnl_mutex_lock(&a->lock);
 	a->quit = false;
+	a->want_user_gen++;
 	fnl_mutex_unlock(&a->lock);
+	a->run_gen++;
 	if (!fnl_thread_start(&a->render_thread, render_loop, a)) {
 		if (a->renderer && a->renderer_ready)
 			RENDERER(a)->thread_enter(a);

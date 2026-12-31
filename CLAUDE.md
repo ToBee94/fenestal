@@ -18,7 +18,8 @@ is not the system's is opened at run time, never linked. It makes
 `libfenestal.a` and a shared object, with `testbed/` as the application the
 library is developed with.
 
-The seam is the `on_record` callback; see `testbed/scene_vulkan.c`.
+The seam is the `on_record` callback, and `on_record_window` for what a program
+draws over the finished scene; see `testbed/scene_vulkan.c`.
 
 `demos/` holds the programs to copy (`demos/README.md`), each a folder
 whose `CMakeLists.txt` configures on its own (`add_subdirectory` on this

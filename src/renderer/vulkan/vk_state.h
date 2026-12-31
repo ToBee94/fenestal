@@ -766,10 +766,11 @@ struct RendererState {
 	 * copy path writes scanout buffers or a present carries its regions
 	 * (frame_present()). Every target then has one: the scene's rectangle
 	 * whole, or what the program said under FNL_TARGET_DIRECT and
-	 * FNL_TARGET_TRANSFER (scene_tgt, the target on_record was asked
-	 * for), and the overlay's ink, the overlay hashed as it is recorded
-	 * where it is not logged (ovl_hash_on). `rec_rect` is the recording's
-	 * content rectangle on the image, the one the next compares with. */
+	 * FNL_TARGET_TRANSFER (scene_tgt, the target of the callback running:
+	 * on_record's, or on_record_window's, always FNL_TARGET_DIRECT), and
+	 * the overlay's ink, the overlay hashed as it is recorded where it is
+	 * not logged (ovl_hash_on). `rec_rect` is the recording's content
+	 * rectangle on the image, the one the next compares with. */
 	bool                  dmg_on;
 	bool                  ovl_hash_on;
 	FnlSceneTarget        scene_tgt;
@@ -777,6 +778,8 @@ struct RendererState {
 	/* How the recording made its scene -- the target and the antialiasing
 	 * (record_command_buffer()) -- and how the last one did. */
 	uint32_t              rec_mode, dmg_mode;
+	/* The run of the window the last recording was made in (App::run_gen). */
+	uint32_t              rec_run;
 	/* VK_KHR_incremental_present, enabled: a present names the parts of
 	 * the image that changed since the last present, where `pres_clean`
 	 * says they are known -- the `pres_dmg_n` rectangles of `pres_dmg`,
@@ -934,12 +937,13 @@ struct RendererState {
 	uint32_t              scene_lost_n;
 	/* Per image, under FNL_TARGET_TRANSFER: whether its content rectangle,
 	 * xfer_rect, holds what the copies of its last recording left there,
-	 * but where that recording's overlay drew after them (xfer_lost).
-	 * On the copy path alone (present_copy), whose images only its
-	 * readback reads between frames -- the renderer's own, or a headless
-	 * surface's, whose present shows nothing and leaves them as they are;
-	 * a swapchain that shows its images hands them to the presentation
-	 * engine between frames. */
+	 * but where that recording's overlay drew after them (xfer_lost) and
+	 * its on_record_window did, which nothing here knows the place of: a
+	 * window with one is told that nothing is kept. On the copy path alone
+	 * (present_copy), whose images only its readback reads between frames
+	 * -- the renderer's own, or a headless surface's, whose present shows
+	 * nothing and leaves them as they are; a swapchain that shows its
+	 * images hands them to the presentation engine between frames. */
 	bool                  xfer_kept[OVERLAY_MAX_IMAGES];
 	VkRect2D              xfer_rect[OVERLAY_MAX_IMAGES];
 	VkRect2D              xfer_lost[OVERLAY_MAX_IMAGES][INK_BOXES];

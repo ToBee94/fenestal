@@ -775,14 +775,14 @@ underneath.
 | Rust scenes | `ash`, `windows`, `objc2` types, borrowed | native | still need Spec A |
 | engines and widget frameworks | need A.9 | need the same additions | need A.9 |
 | memory safety of the library | as today: fuzzers, ASan, range checks | Rust throughout | only the parts ported |
-| effort | two crates, a testbed, seven C additions | 77,000 lines ported, DESIGN re-measured | a toolchain in eighteen trees, then a port per part |
+| effort | two crates, a testbed, six C additions | 77,000 lines ported, DESIGN re-measured | a toolchain in eighteen trees, then a port per part |
 | risk to verified behaviour | none from the crates; each A.9 addition needs its rounds | high | moderate, part by part |
 | can be undone | yes | no | part by part |
 
 ### Risks
 
-- **A.9 is the real work.** The pre-pass and window-pass seams change
-  every renderer's frame. Each needs a round on every environment, and late
+- **A.9 is the real work.** The pre-pass seam changes every renderer's frame, as
+  the window-pass seam did. Each needs a round on every environment, and late
   latching has to be shown unaffected.
 - **Public dependencies move.** `ash`, `windows` and `objc2-metal` change
   major versions on their own schedule, and each change would be one of
@@ -805,10 +805,10 @@ underneath.
   and a coverage check in C, or a repository of their own.
 - [ ] Whether Rust may enter the tree at all, after the decision that took
   Python out.
-- [ ] Which A.9 additions go into a 1.x, and in what order (the recording
-  slot went into 1.1). Suggested: the length-taking strings and the batch
-  drain first, since each is small. Then the pre-pass and window-pass seams,
-  which touch every renderer.
+- [ ] Which A.9 additions go into a 1.x, and in what order (the recording slot
+  went into 1.1, and the window-pass seam is in the tree for 1.3). Suggested:
+  the length-taking strings and the batch drain first, since each is small. Then
+  the pre-pass seam, which touches every renderer.
 - [ ] Public dependencies: `ash`, `windows` and `objc2-metal` types in
   `fenestal`'s API, or raw handles with conversion features.
 - [ ] Whether a Rust testbed joins the ledger as an environment of its own.

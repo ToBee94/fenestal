@@ -130,8 +130,7 @@ struct RendererState {
 	int      samples;          /* what FSAA multisamples at */
 
 	/* What on_record or on_record_window draws into, while it runs; nil
-	 * otherwise.
-	 * fnl_metal_scene() reads it back. */
+	 * otherwise. fnl_metal_scene() reads it back. */
 	__strong id<MTLRenderCommandEncoder> scene_enc_now;
 	__strong id<MTLCommandBuffer>        scene_cb_now;
 	int scene_x_now, scene_y_now, scene_w_now, scene_h_now;

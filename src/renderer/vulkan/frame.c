@@ -993,6 +993,16 @@ static bool record_command_buffer(App *a, VkCommandBuffer cb, uint32_t img,
 							4 * img);
 	}
 
+	/* A run's first recording builds on none before it: its callbacks may be
+	 * others than the last run's, whose on_record_window drew over the
+	 * images where nothing here knows, and the damage they tell is against
+	 * recordings of their own. */
+	if (VK(a)->rec_run != a->run_gen) {
+		VK(a)->rec_run = a->run_gen;
+		VK(a)->dmg_ok  = false;
+		memset(VK(a)->xfer_kept, 0, sizeof VK(a)->xfer_kept);
+	}
+
 	/* The scene's pass first when it is offscreen: it fills an image the
 	 * window's pass samples, so it has to be outside that pass and before
 	 * it. The filter and the resolve come between them, each writing an

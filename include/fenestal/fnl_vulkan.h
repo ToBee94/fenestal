@@ -120,8 +120,8 @@ typedef struct {
  * on_gpu_lost runs. So does the thread of the window's fnl_scene_prepare() job,
  * which every loss and move waits for (Since 1.2). Anywhere else a loss or a
  * move to another renderer may free what it reads, so anywhere else it returns
- * false and writes nothing. False too where Vulkan does not draw this window.
- */
+ * false and writes nothing. False too where Vulkan does not draw this
+ * window. */
 FNL_API bool fnl_vulkan_gpu(FnlApp *app, FnlVulkanGpu *out); /* [render] */
 
 /* These two return Vulkan's own VkResult, not an FnlResult: they stand where
@@ -215,9 +215,9 @@ FNL_API bool fnl_vulkan_scene_cmd(FnlApp *app,
  * in the target's pixels: the presentable area under FNL_TARGET_DIRECT,
  * offset past the titlebar and the border, and the offscreen image's whole
  * extent otherwise -- fnl_d3d12_scene()'s rect; in on_record_window the
- * presentable area, always. A clear of your own wants
- * it: vkCmdClearAttachments takes no viewport, and under FNL_TARGET_DIRECT
- * the attachment is the whole window. Refused, with false, wherever
+ * presentable area, always. A clear of your own wants it:
+ * vkCmdClearAttachments takes no viewport, and under FNL_TARGET_DIRECT the
+ * attachment is the whole window. Refused, with false, wherever
  * fnl_vulkan_scene_cmd() is. */
 FNL_API bool fnl_vulkan_scene_rect(FnlApp *app,
 								   VkRect2D *out);           /* on_record */
