@@ -349,6 +349,36 @@ static void draw_scene(App *a, const FnlDrawState *ds,
 														 : g->scene.color);
 }
 
+/* The program's own drawing over the scene just put there
+ * (FnlCallbacks::on_record_window), under the overlay: the presentable area
+ * at the window's pixels, whatever the scene was drawn at. In a state of the
+ * library's own, since on_record may have left anything set. The encoder's
+ * depth is the window's, which under an offscreen scene nothing has cleared;
+ * the header says so. */
+static void draw_window(App *a, const FnlDrawState *ds,
+						id<MTLCommandBuffer> cb,
+						id<MTLRenderCommandEncoder> enc)
+{
+	if (!app_has_window_draw(a))
+		return;
+	struct RendererState *g = MT(a);
+	int ax, ay, aw, ah;
+	content_px(a, ds, &ax, &ay, &aw, &ah);
+	if (aw < 1 || ah < 1)
+		return;
+	mt_own_state(a, enc);
+	set_rect(enc, ax, ay, aw, ah);
+	g->scene_enc_now = enc;
+	g->scene_cb_now  = cb;
+	g->scene_x_now   = ax;
+	g->scene_y_now   = ay;
+	g->scene_w_now   = aw;
+	g->scene_h_now   = ah;
+	app_window_record(a, ds, aw, ah);
+	g->scene_enc_now = nil;
+	g->scene_cb_now  = nil;
+}
+
 /* Everything drawn this frame into `target`, the drawable's texture. False
  * is a frame to bail out of: a pass would not open, or the overlay could
  * not be drawn. */
@@ -369,9 +399,10 @@ static bool draw(App *a, const FnlDrawState *ds, uint32_t slot,
 	if (!enc)
 		return false;
 	draw_scene(a, ds, cb, enc);
+	draw_window(a, ds, cb, enc);
 
 	/* The overlay over the whole image, in a state of the library's own:
-	 * on_record may have left anything set. */
+	 * the callbacks may have left anything set. */
 	mt_own_state(a, enc);
 	set_rect(enc, 0, 0, a->extent.w, a->extent.h);
 	g->enc = enc;

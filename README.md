@@ -368,6 +368,9 @@ What a caller has to know beyond the API reference:
 - **Input is a queue.** Drain `fnl_poll_event()` in `on_overlay`, and in
   `on_record` too when input moves the scene -- it runs first, so a camera
   turned only in `on_overlay` is a frame late.
+- **An interface with pipelines of your own goes in `on_record_window`**, which
+  records over the finished scene at the window's resolution, under the
+  overlay. In `on_record` it is scaled and antialiased with the scene.
 - **Animation asks for its next frame.** The recording is cached; call
   `fnl_invalidate()` from inside the frame while something moves.
 - **Per-draw data is push constants**, which live in the recording.

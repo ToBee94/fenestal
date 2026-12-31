@@ -54,16 +54,16 @@ typedef struct {
 	ID3D12CommandQueue *queue;
 } FnlD3D12Gpu;
 
-/* Read from the renderer's state, so valid on the render thread alone:
- * call it from a callback -- on_gpu_created, on_record or on_overlay -- as
- * the examples do. The thread that called fnl_init() counts as that thread
- * while there is no other: before fnl_run() starts it, where the first
+/* Read from the renderer's state, so valid on the render thread alone: call it
+ * from a callback -- on_gpu_created, on_record, on_record_window or on_overlay
+ * -- as the examples do. The thread that called fnl_init() counts as that
+ * thread while there is no other: before fnl_run() starts it, where the first
  * on_gpu_created runs, and once fnl_run() has joined it, where the last
- * on_gpu_lost runs. So does the thread of the window's fnl_scene_prepare()
- * job, which every loss and move waits for (Since 1.2). Anywhere else a
- * loss or a move to another renderer may free what it reads, so anywhere
- * else it returns false and writes nothing. False too where Direct3D 12 does
- * not draw this window. */
+ * on_gpu_lost runs. So does the thread of the window's fnl_scene_prepare() job,
+ * which every loss and move waits for (Since 1.2). Anywhere else a loss or a
+ * move to another renderer may free what it reads, so anywhere else it returns
+ * false and writes nothing. False too where Direct3D 12 does not draw this
+ * window. */
 FNL_API bool fnl_d3d12_gpu(FnlApp *app, FnlD3D12Gpu *out); /* [render] */
 
 /* What a pipeline state for each target must be built with: the sample
@@ -71,8 +71,11 @@ FNL_API bool fnl_d3d12_gpu(FnlApp *app, FnlD3D12Gpu *out); /* [render] */
  * One pipeline state per target you might see.
  *
  * Read from the renderer's state, so it is the render thread's as
- * fnl_d3d12_gpu() is: call it from a callback -- on_gpu_created, on_record
- * or on_overlay -- and anywhere else it returns false and writes nothing.
+ * fnl_d3d12_gpu() is: call it from a callback -- on_gpu_created, on_record,
+ * on_record_window or on_overlay -- and anywhere else it returns false and
+ * writes nothing. FnlCallbacks::on_record_window draws in
+ * FNL_TARGET_DIRECT's pass, whatever the scene's target is, so its pipeline
+ * states are built for that.
  *
  * False when this window cannot use that target: FNL_TARGET_OFFSCREEN_MS on
  * a device that offers no sample count worth having, for instance. */
@@ -90,16 +93,20 @@ FNL_API bool fnl_d3d12_scene_layout(FnlApp *app, FnlSceneTarget target,
 
 /* This frame's scene: the command list it is recorded into, the render
  * target and depth it draws to, and the rectangle of them it is drawn
- * into. Call it only from inside on_record, on the thread that runs it;
- * anywhere else it returns false, and nothing here may be kept past the
- * callback.
+ * into. Call it only from inside on_record, or on_record_window for what is
+ * drawn over the scene (Since 1.3), on the thread that runs it; anywhere else
+ * it returns false, and nothing here may be kept past the callback.
  *
  * On return the render target and depth are bound and cleared (colour to
  * opaque black, depth to 1), and the viewport and scissor are set to the
  * rectangle the frame is being drawn into -- the presentable area under
  * FNL_TARGET_DIRECT, the offscreen image's own extent otherwise. Set the
  * root signature, the pipeline state, the descriptor heaps and the
- * topology your draws need; the library sets its own after you return.
+ * topology your draws need; the library sets its own after you return. In
+ * on_record_window the target is the window's with the scene in it, not
+ * cleared, the rectangle the presentable area whatever the scene's target is,
+ * and the depth is bound for the pipeline state's sake with nothing said of
+ * what is in it: test and write none, or clear it first.
  *
  * Do not close the list, change the bound target's resource state, or
  * execute anything on the queue from inside the callback.

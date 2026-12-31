@@ -29,10 +29,11 @@
 /* The window whose job runs on this thread (app_device_ours()). */
 static FNL_THREAD_LOCAL const App *prep_window;
 
-/* The window whose on_gpu_created or on_record runs on this thread: the two
- * callbacks fnl_scene_prepare() is for. Its thread test alone also passes
- * on_gpu_lost, after the device's end has waited out any job, and the main
- * thread between runs: a job started there would outlive its device. */
+/* The window whose on_gpu_created, on_record or on_record_window runs on this
+ * thread: the callbacks fnl_scene_prepare() is for. Its thread test alone
+ * also passes on_gpu_lost, after the device's end has waited out any job, and
+ * the main thread between runs: a job started there would outlive its
+ * device. */
 static FNL_THREAD_LOCAL const App *device_cb;
 
 const App *app_device_cb_enter(const App *a)

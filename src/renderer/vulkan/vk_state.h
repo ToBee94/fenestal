@@ -913,11 +913,13 @@ struct RendererState {
 	}                     uploads[IMAGE_UPLOADS_MAX];
 	int                   uploads_n;
 
-	/* Where the scene is being recorded, while on_record runs, and null
-	 * outside it. Stashed because the public callback signature carries no
-	 * graphics type; fnl_vulkan_scene_cmd() reads it back. With it, the
-	 * rectangle the viewport and scissor were set to, for
-	 * fnl_vulkan_scene_rect(); read only while scene_cb is set. */
+	/* Where the scene is being recorded, while on_record runs, or the
+	 * program's own drawing over it, while on_record_window does
+	 * (draw_window()), and null outside the two. Stashed because the public
+	 * callback signature carries no graphics type; fnl_vulkan_scene_cmd()
+	 * reads it back. With it, the rectangle the viewport and scissor were
+	 * set to, for fnl_vulkan_scene_rect(); read only while scene_cb is
+	 * set. */
 	VkCommandBuffer       scene_cb;
 	VkRect2D              scene_rect;
 	/* Under FNL_TARGET_TRANSFER the image the scene is copied into, for

@@ -90,13 +90,14 @@ offset FnlFrame.color 52
 offset FnlFrame.slot 64
 offset FnlFrame.slot_count 68
 offset FnlFrame.encode_srgb 72
-sizeof FnlCallbacks 48
+sizeof FnlCallbacks 56
 offset FnlCallbacks.size 0
 offset FnlCallbacks.ud 8
 offset FnlCallbacks.on_gpu_created 16
 offset FnlCallbacks.on_gpu_lost 24
 offset FnlCallbacks.on_record 32
 offset FnlCallbacks.on_overlay 40
+offset FnlCallbacks.on_record_window 48
 sizeof FnlMode 12
 offset FnlMode.w_px 0
 offset FnlMode.h_px 4

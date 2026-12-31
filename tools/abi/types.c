@@ -238,6 +238,7 @@ FIELD(FnlCallbacks, on_gpu_created, void (*)(void *ud, FnlApp *app));
 FIELD(FnlCallbacks, on_gpu_lost, void (*)(void *ud, FnlApp *app));
 FIELD(FnlCallbacks, on_record, void (*)(void *ud, FnlApp *app, const FnlFrame *frame));
 FIELD(FnlCallbacks, on_overlay, void (*)(void *ud, FnlApp *app, const FnlFrame *frame));
+FIELD(FnlCallbacks, on_record_window, void (*)(void *ud, FnlApp *app, const FnlFrame *frame));
 FIELD(FnlColor, r, float);
 FIELD(FnlColor, g, float);
 FIELD(FnlColor, b, float);

@@ -7,9 +7,10 @@ specifications, not DESIGN: what is decided moves to DESIGN.md with its
 measurements, and the questions in *Decisions owed* are the user's.
 
 Status at 1.2.0 (2026-12-16): A.9's third addition, the recording slot,
-shipped in 1.1 as `FnlFrame::slot` and `slot_count`; the other seven are
-still to come. The tree counts are 1.0's: 1.2 builds more (CLAUDE.md
-*Build*). The rest stands as drafted.
+shipped in 1.1 as `FnlFrame::slot` and `slot_count`, and the second, the
+window-pass seam, is in the tree for 1.3; the other six are still to come.
+The tree counts are 1.0's: 1.2 builds more (CLAUDE.md *Build*). The rest
+stands as drafted.
 
 **The verdict: bind now, do not rewrite.** Spec A wraps the C library in
 two crates, `fenestal-sys` and `fenestal`. It adds no thread, queue or
@@ -417,14 +418,17 @@ gap a C engine or toolkit meets as well.
    `on_record` itself. The scene pass's incoming dependency covers
    attachment hazards only (`pipeline.c`), so the seam has to document or
    supply the barrier for what a pre-pass writes.
-2. **Window-pass seam** (widget frameworks, HUDs).
-   `fnl_vulkan_window_cmd()` and its two siblings, valid inside
-   `on_overlay`: a command buffer in the window's own pass, at its native
-   resolution, never multisampled, scaled or jittered, at a flush point in
-   the overlay's order. A widget framework with its own renderer and its
-   own shaped, scalable text (egui, iced, Slint) has nowhere to draw at the
-   window's resolution today: `on_record`'s target may be scaled,
-   multisampled and, under TAAU, jittered.
+2. **Window-pass seam** (widget frameworks, HUDs), **in the tree for 1.3**
+   as a callback, `FnlCallbacks::on_record_window`: the window's own pass, at
+   its native resolution, once the scene is in it and under the whole overlay
+   (DESIGN *The program's own drawing over the scene*, which has why it is not
+   the getter proposed here). What was proposed: `fnl_vulkan_window_cmd()`
+   and its two siblings, valid inside `on_overlay`: a command buffer in the
+   window's own pass, at its native resolution, never multisampled, scaled or
+   jittered, at a flush point in the overlay's order. A widget framework with
+   its own renderer and its own shaped, scalable text (egui, iced, Slint) has
+   nowhere to draw at the window's resolution today: `on_record`'s target may
+   be scaled, multisampled and, under TAAU, jittered.
 3. **Recording slot** (engines), **shipped in 1.1**. `FnlFrame::slot`
    and `slot_count`, appended. The slot is the Vulkan swapchain image whose
    recording this is, or the frame slot under Direct3D 12 and Metal. The
@@ -694,10 +698,10 @@ on_record: the scene pass  <-------------  engine: the scene
         |   may be scaled, multisampled, jittered
 the library resolves and scales
         |   MSAA resolve, MLAA or TAAU onto the window
+on_record_window  <----------------------  widget framework: own renderer
+        |   native resolution, the window's pass
 titlebar, then on_overlay  <-------------  widget framework: chrome
         |   rectangles, shapes, text, images in points
-window-pass seam *  <--------------------  widget framework: own renderer
-        |   native resolution
 present, paced and late-latched
 ```
 

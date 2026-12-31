@@ -83,6 +83,15 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *frame)
 	}
 }
 
+/* The program's own drawing over the scene: FnlFrame says the window's pass
+ * whatever the scene was drawn into. */
+static void on_record_window(void *ud, FnlApp *app, const FnlFrame *frame)
+{
+	(void)ud;
+	if (frame->target != FNL_TARGET_DIRECT)
+		fnl_scene_failed(app, "not the window's pass");
+}
+
 int headercheck(void);
 int headercheck(void)
 {
@@ -107,6 +116,7 @@ int headercheck(void)
 	d.header_version = FNL_VERSION;
 	cb.size          = sizeof cb;
 	cb.on_overlay    = on_overlay;
+	cb.on_record_window = on_record_window;
 	wd.size          = sizeof wd;
 	wd.header_version = FNL_VERSION;
 	wd.title         = "second";

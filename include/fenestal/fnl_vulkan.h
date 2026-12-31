@@ -112,16 +112,16 @@ typedef struct {
 	uint32_t         api_version;
 } FnlVulkanGpu;
 
-/* Read from the renderer's state, so valid on the render thread alone:
- * call it from a callback -- on_gpu_created, on_record or on_overlay -- as
- * the examples do. The thread that called fnl_init() counts as that thread
- * while there is no other: before fnl_run() starts it, where the first
+/* Read from the renderer's state, so valid on the render thread alone: call it
+ * from a callback -- on_gpu_created, on_record, on_record_window or on_overlay
+ * -- as the examples do. The thread that called fnl_init() counts as that
+ * thread while there is no other: before fnl_run() starts it, where the first
  * on_gpu_created runs, and once fnl_run() has joined it, where the last
- * on_gpu_lost runs. So does the thread of the window's fnl_scene_prepare()
- * job, which every loss and move waits for (Since 1.2). Anywhere else a
- * loss or a move to another renderer may free what it reads, so anywhere
- * else it returns false and writes nothing. False too where Vulkan does
- * not draw this window. */
+ * on_gpu_lost runs. So does the thread of the window's fnl_scene_prepare() job,
+ * which every loss and move waits for (Since 1.2). Anywhere else a loss or a
+ * move to another renderer may free what it reads, so anywhere else it returns
+ * false and writes nothing. False too where Vulkan does not draw this window.
+ */
 FNL_API bool fnl_vulkan_gpu(FnlApp *app, FnlVulkanGpu *out); /* [render] */
 
 /* These two return Vulkan's own VkResult, not an FnlResult: they stand where
@@ -133,11 +133,11 @@ FNL_API bool fnl_vulkan_gpu(FnlApp *app, FnlVulkanGpu *out); /* [render] */
  * window on the host, so with two windows open another window's render thread
  * may be submitting while a scene's own does: a submit on the raw queue then
  * races it, and these do not. Called as fnl_vulkan_gpu() is -- on_gpu_created,
- * on_record or on_overlay of the window whose queue it is, or its
- * fnl_scene_prepare() job -- and VK_ERROR_INITIALIZATION_FAILED where the
+ * on_record, on_record_window or on_overlay of the window whose queue it is, or
+ * its fnl_scene_prepare() job -- and VK_ERROR_INITIALIZATION_FAILED where the
  * window is not drawn by Vulkan now. The wait holds the lock until the queue
- * drains, so from a job, whose window goes on presenting meanwhile, wait on
- * a fence of the submit's own instead (vkWaitForFences takes no lock). */
+ * drains, so from a job, whose window goes on presenting meanwhile, wait on a
+ * fence of the submit's own instead (vkWaitForFences takes no lock). */
 FNL_API VkResult fnl_vulkan_queue_submit(FnlApp *app, uint32_t count,
 										 const VkSubmitInfo *submits,
 										 VkFence fence);  /* [render] */
@@ -148,7 +148,8 @@ FNL_API VkResult fnl_vulkan_queue_wait_idle(FnlApp *app); /* [render] */
  * Compatibility is the spec's: the three targets differ in their subpass
  * dependencies, so a pipeline built for one is not usable in another even
  * though the attachments match. Ask for each target you might see and build
- * one apiece.
+ * one apiece. FnlCallbacks::on_record_window draws in FNL_TARGET_DIRECT's
+ * pass, whatever the scene's target is, so its pipelines are built for that.
  *
  * False when this window cannot use that target: FNL_TARGET_OFFSCREEN_MS on a
  * device that offers no sample count worth having, for instance, and
@@ -176,15 +177,16 @@ typedef struct {
 	VkFormat              depth_format;
 } FnlVulkanSceneLayout;
 
-/* On the render thread alone: from on_gpu_created, on_record or
- * on_overlay, and not from a fnl_scene_prepare() job, which is handed the
+/* On the render thread alone: from on_gpu_created, on_record, on_record_window
+ * or on_overlay, and not from a fnl_scene_prepare() job, which is handed the
  * layout it builds for. False, writing nothing, on any other thread. */
 FNL_API bool fnl_vulkan_scene_layout(FnlApp *app, FnlSceneTarget target,
 									 FnlVulkanSceneLayout *out); /* [render] */
 
 /* The command buffer for this frame's scene. Call it only from inside
- * on_record, on the thread that runs it; anywhere else it returns false, and
- * the handle must not be kept past the callback.
+ * on_record, or on_record_window for what is drawn over the scene (Since
+ * 1.3), on the thread that runs it; anywhere else it returns false, and the
+ * handle must not be kept past the callback.
  *
  * Vulkan keeps its recordings. Each swapchain image has a command buffer of
  * its own, recorded the first time the image is drawn after something
@@ -201,7 +203,9 @@ FNL_API bool fnl_vulkan_scene_layout(FnlApp *app, FnlSceneTarget target,
  * except under FNL_TARGET_TRANSFER, where no pass is begun and the scene
  * is copies alone (fnl_vulkan_scene_image()). The
  * overlay recorded afterwards resets both, so changing them affects only your
- * own later draws.
+ * own later draws. In on_record_window the pass is the window's under every
+ * target, the rectangle the presentable area, and what is drawn stays inside
+ * it.
  *
  * Do not begin or end a render pass, and do not end the command buffer. */
 FNL_API bool fnl_vulkan_scene_cmd(FnlApp *app,
@@ -210,7 +214,8 @@ FNL_API bool fnl_vulkan_scene_cmd(FnlApp *app,
 /* The rectangle the viewport and scissor are set to for this frame's scene,
  * in the target's pixels: the presentable area under FNL_TARGET_DIRECT,
  * offset past the titlebar and the border, and the offscreen image's whole
- * extent otherwise -- fnl_d3d12_scene()'s rect. A clear of your own wants
+ * extent otherwise -- fnl_d3d12_scene()'s rect; in on_record_window the
+ * presentable area, always. A clear of your own wants
  * it: vkCmdClearAttachments takes no viewport, and under FNL_TARGET_DIRECT
  * the attachment is the whole window. Refused, with false, wherever
  * fnl_vulkan_scene_cmd() is. */
@@ -238,7 +243,8 @@ FNL_API bool fnl_vulkan_scene_rect(FnlApp *app,
  * so copies that write part of the rectangle read, each time, pixels that
  * stay what they were when they were recorded: the slot's own buffer,
  * written again only from this slot's next on_record, after its frames are
- * done.
+ * done. Never true with an on_record_window, whose drawing over the copies
+ * is anywhere.
  *
  * The library orders the copies after the image's last use and before its
  * pass, so record no barrier on the image around them -- but between two
@@ -280,7 +286,12 @@ FNL_API uint32_t fnl_vulkan_scene_lost(FnlApp *app, VkRect2D *out,
  * whole rectangle is taken to have. A scene drawn under FNL_TARGET_DIRECT
  * is taken to stay inside its rectangle. Refused, doing nothing, wherever
  * fnl_vulkan_scene_cmd() is and under the offscreen targets, whose scene
- * is filtered onto the window. Since 1.2. */
+ * is filtered onto the window. Since 1.2.
+ *
+ * With an on_record_window the frame is what both callbacks drew, so both
+ * say: on_record for the scene and on_record_window for what it drew, or no
+ * longer draws, over it. Where either did not call, the whole rectangle is
+ * taken to have changed. */
 FNL_API void fnl_vulkan_scene_damage(FnlApp *app, const VkRect2D *rects,
 									 uint32_t count);        /* on_record */
 

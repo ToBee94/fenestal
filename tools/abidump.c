@@ -156,6 +156,7 @@ int main(int argc, char **argv)
 	F(FnlCallbacks, on_gpu_lost);
 	F(FnlCallbacks, on_record);
 	F(FnlCallbacks, on_overlay);
+	F(FnlCallbacks, on_record_window);
 	S(FnlMode);
 	F(FnlMode, w_px);
 	F(FnlMode, h_px);

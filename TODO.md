@@ -130,6 +130,11 @@ sees):
   Direct3D 12 and on Metal, its four quarters upright and tinted beside the
   whole; the cover of a move between GPUs on Direct3D 12, which is drawn by the
   same shaders; and on a scRGB swapchain a white tint at SDR white.
+- **The program's own drawing over the scene**
+  (`FnlCallbacks::on_record_window`, DESIGN of that name): the testbed's
+  `--interface=window` with a scene pinned at half the size and each
+  antialiasing mode, on Direct3D 12 under Windows with its debug layer and on
+  Metal; on a scRGB swapchain; and on KMS's copy path.
 - **The pixel scene on an X server 16 or 30 bits deep** (`vk_copy_order()`):
   `examples/pixels.c` and the testbed's copied scene under lavapipe on Xvnc or
   Xephyr at each depth, drawn and not black.

@@ -2984,7 +2984,8 @@ void *render_loop(void *arg)
 		 * drain it, or the first event would re-record every frame for
 		 * good. */
 		const bool events =
-			(a->cb.on_overlay || a->cb.on_record) && events_pending(a);
+			(a->cb.on_overlay || a->cb.on_record || a->cb.on_record_window) &&
+			events_pending(a);
 		if (events)
 			a->record_gen++;
 

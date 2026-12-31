@@ -293,6 +293,7 @@ typedef struct {
 	void (*on_gpu_created)(void *ud, FnlApp *app);
 	void (*on_gpu_lost)(void *ud, FnlApp *app);
 	void (*on_record)(void *ud, FnlApp *app, const FnlFrame *frame);
+	void (*panel)(FnlApp *app, const FnlFrame *frame); /* --interface */
 } Scene;
 
 #if !defined(SCENE_HAS_VULKAN) && !defined(SCENE_HAS_D3D12) &&                 \
@@ -303,15 +304,16 @@ typedef struct {
 static const Scene SCENES[] = {
 #ifdef SCENE_HAS_VULKAN
 	{ FNL_RENDERER_VULKAN, scene_vulkan_on_gpu_created,
-	  scene_vulkan_on_gpu_lost, scene_vulkan_on_record },
+	  scene_vulkan_on_gpu_lost, scene_vulkan_on_record,
+	  scene_vulkan_interface },
 #endif
 #ifdef SCENE_HAS_D3D12
 	{ FNL_RENDERER_D3D12, scene_d3d12_on_gpu_created, scene_d3d12_on_gpu_lost,
-	  scene_d3d12_on_record },
+	  scene_d3d12_on_record, scene_d3d12_interface },
 #endif
 #ifdef SCENE_HAS_METAL
 	{ FNL_RENDERER_METAL, scene_metal_on_gpu_created, scene_metal_on_gpu_lost,
-	  scene_metal_on_record },
+	  scene_metal_on_record, scene_metal_interface },
 #endif
 };
 #define SCENE_COUNT (sizeof SCENES / sizeof SCENES[0])
@@ -357,6 +359,22 @@ static void scene_on_record(void *ud, FnlApp *app, const FnlFrame *f)
 	const Scene *s = atomic_load(&scene);
 	if (s)
 		s->on_record(ud, app, f);
+}
+
+/* --interface, read by every window's render thread and written before the
+ * run. */
+static TestbedInterface g_interface;
+
+TestbedInterface testbed_interface(void)
+{
+	return g_interface;
+}
+
+static void scene_interface(FnlApp *app, const FnlFrame *f)
+{
+	const Scene *s = atomic_load(&scene);
+	if (s)
+		s->panel(app, f);
 }
 
 float testbed_scene_time(const FnlFrame *frame)
@@ -656,6 +674,13 @@ static void usage(FILE *f, const char *prog)
 		"                     scene; stacks with FSAA and TAAU and takes\n"
 		"                     MLAA's place (fnl_set_supersample()).\n"
 		"\n"
+		"  --interface=<w>    a panel of thin lines and small text, drawn by a\n"
+		"                     pipeline of the program's own: window, over the\n"
+		"                     finished scene at the window's resolution\n"
+		"                     (FnlCallbacks::on_record_window), or scene, the\n"
+		"                     same panel inside the scene, to be scaled and\n"
+		"                     antialiased with it.\n"
+		"\n"
 		"  --cursor-image     the pointer over the scene as a picture of the\n"
 		"                     program's, a ring with a dot at its hotspot,\n"
 		"                     drawn for the window's scale; stderr says\n"
@@ -766,6 +791,7 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 	static const char RATES[]      = "--rates=";
 	static const char TRANSITION[] = "--transition=";
 	static const char VIEW[]       = "--view=";
+	static const char INTERFACE[]  = "--interface=";
 
 	*status = EXIT_SUCCESS;
 
@@ -786,6 +812,7 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 		"--app-id=",       "--app-name=",       "--bare-titlebar",
 		"--cursor-image",  "--echo-events",     "--pads",
 		"--no-touch-pointer", "--key-labels", "--screenshot=",
+		"--interface=",
 	};
 
 	for (int i = 1; i < argc; i++) {
@@ -998,6 +1025,20 @@ static bool parse_args(FnlInitDesc *d, int argc, char **argv, int *status)
 			} else {
 				fprintf(stderr, "--view: mirror, join, own or own-pattern; "
 						"got \"%s\"\n", v);
+				*status = EXIT_FAILURE;
+				return false;
+			}
+			continue;
+		}
+		if (!strncmp(arg, INTERFACE, sizeof INTERFACE - 1)) {
+			const char *v = arg + sizeof INTERFACE - 1;
+			if (!strcmp(v, "window"))
+				g_interface = TESTBED_INTERFACE_WINDOW;
+			else if (!strcmp(v, "scene"))
+				g_interface = TESTBED_INTERFACE_SCENE;
+			else {
+				fprintf(stderr, "--interface: window or scene; got \"%s\"\n",
+						v);
 				*status = EXIT_FAILURE;
 				return false;
 			}
@@ -1367,6 +1408,16 @@ static void testbed_record(void *ud, FnlApp *app, const FnlFrame *f)
 	 * the state this scene is drawn in. */
 	join_publish(app, f);
 	scene_on_record(ud, app, f);
+	if (g_interface == TESTBED_INTERFACE_SCENE)
+		scene_interface(app, f);
+}
+
+/* --interface=window: the same panel by the same pipeline, over the scene
+ * and at the window's own pixels, whatever the scene was rendered at. */
+static void testbed_record_window(void *ud, FnlApp *app, const FnlFrame *f)
+{
+	(void)ud;
+	scene_interface(app, f);
 }
 
 /* The testbed's overlay, in the window pass the library hands it.
@@ -1572,6 +1623,9 @@ static FnlResult extra_open(FnlApp *sibling, int k, const char *output)
 		.on_gpu_lost    = scene_on_gpu_lost,
 		.on_record      = testbed_record,
 		.on_overlay     = extra_overlay,
+		.on_record_window = g_interface == TESTBED_INTERFACE_WINDOW
+								? testbed_record_window
+								: NULL,
 	};
 	FnlResult rc = fnl_window_create(sibling, &wd, &extra_cb, &g_extra[k]);
 	if (rc < 0)
@@ -1917,6 +1971,9 @@ int main(int argc, char **argv)
 		.on_gpu_lost    = scene_on_gpu_lost,
 		.on_record      = testbed_record,
 		.on_overlay     = testbed_overlay,
+		.on_record_window = g_interface == TESTBED_INTERFACE_WINDOW
+								? testbed_record_window
+								: NULL,
 	};
 
 	/* --second-window: a window beside the first on the same host, before the

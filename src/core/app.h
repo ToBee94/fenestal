@@ -769,11 +769,12 @@ FNL_MUST_USE FnlResult app_rank_draw(App *a, int w, int h); /* rank.c */
  * panel, from draw_overlay(). */
 bool app_prepare_poll(App *a);                                 /* prepare.c */
 void app_prepare_wait(App *a);                                 /* prepare.c */
-/* Around on_gpu_created and on_record, which alone may start a job: the
- * window marked on this thread, and the one it replaced given back. */
+/* Around on_gpu_created, on_record and on_record_window, which alone may
+ * start a job: the window marked on this thread, and the one it replaced
+ * given back. */
 const App *app_device_cb_enter(const App *a);                  /* prepare.c */
 void app_device_cb_leave(const App *was);                      /* prepare.c */
-/* Whether `a`'s on_gpu_created or on_record runs on this thread now. */
+/* Whether one of `a`'s three runs on this thread now. */
 bool app_in_device_cb(const App *a);                           /* prepare.c */
 /* fnl_scene_failed() without its test for the callbacks: a prepare job's
  * reason, joined at the loop's turn. Render thread. */

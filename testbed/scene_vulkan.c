@@ -36,6 +36,7 @@
 #include "scene.frag.h"
 #include "star.vert.h"
 #include "star.frag.h"
+#include "interface.frag.h"
 
 /* Every Vulkan entry this file calls, each a pointer of the function's own
  * name, asked of FnlVulkanGpu::get_instance_proc_addr in load_vulkan() into
@@ -127,6 +128,8 @@ typedef struct {
 	 * and the frame will never ask for it. */
 	VkPipeline       pattern[FNL_TARGET_COUNT];
 	VkPipeline       star[FNL_TARGET_COUNT];
+	/* --interface's, null without it. */
+	VkPipeline       panel[FNL_TARGET_COUNT];
 	/* scene_vulkan_vram()'s answer for the device it was asked of. */
 	VkPhysicalDevice asked;
 	VkInstance       asked_in;
@@ -204,6 +207,7 @@ static void scene_close(FnlApp *app)
 		for (int i = 0; i < FNL_TARGET_COUNT; i++) {
 			s->fn.vkDestroyPipeline(s->device, s->pattern[i], NULL);
 			s->fn.vkDestroyPipeline(s->device, s->star[i], NULL);
+			s->fn.vkDestroyPipeline(s->device, s->panel[i], NULL);
 		}
 		s->fn.vkDestroyPipelineLayout(s->device, s->layout, NULL);
 	}
@@ -227,14 +231,15 @@ static VkShaderModule make_module(const SceneFns *fn, VkDevice dev,
 	return m;
 }
 
-/* Everything about these two pipelines is fixed except which pass they are for
- * and at what sample count. No vertex input at all -- both shaders build their
- * geometry from gl_VertexIndex -- no depth test, no blending, and a dynamic
- * viewport and scissor, because the library sets both before handing over. */
+/* Everything about these pipelines is fixed except which pass they are for,
+ * at what sample count, and whether they blend. No vertex input at all -- the
+ * shaders build their geometry from gl_VertexIndex -- no depth test, and a
+ * dynamic viewport and scissor, because the library sets both before handing
+ * over. */
 static VkPipeline make_pipeline(const SceneFns *fn, const FnlVulkanGpu *gpu,
 								const FnlVulkanSceneLayout *layout,
 								VkPipelineLayout pl, VkShaderModule vert,
-								VkShaderModule frag)
+								VkShaderModule frag, bool blend)
 {
 	/* make_module() reports failure as a null module, and handing one to
 	 * vkCreateGraphicsPipelines is invalid usage rather than an error it
@@ -271,8 +276,16 @@ static VkPipeline make_pipeline(const SceneFns *fn, const FnlVulkanGpu *gpu,
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
 	/* Writes rather than blends: the pattern fills what it is given and the
 	 * star covers it. Blending either against the load-op clear would only
-	 * darken it. */
+	 * darken it. The interface's panel does blend, premultiplied, and keeps
+	 * the alpha that is there: the window's opacity on the desktop. */
 	VkPipelineColorBlendAttachmentState cba = {
+		.blendEnable         = blend ? VK_TRUE : VK_FALSE,
+		.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+		.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+		.colorBlendOp        = VK_BLEND_OP_ADD,
+		.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+		.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+		.alphaBlendOp        = VK_BLEND_OP_ADD,
 		.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
 						  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT };
 	VkPipelineColorBlendStateCreateInfo cb = {
@@ -363,22 +376,34 @@ void scene_vulkan_on_gpu_created(void *ud, FnlApp *app)
 									sizeof star_vert_spv);
 	VkShaderModule tf = make_module(&s->fn, s->device, star_frag_spv,
 									sizeof star_frag_spv);
+	const bool panel  = testbed_interface() != TESTBED_INTERFACE_OFF;
+	VkShaderModule pf = panel ? make_module(&s->fn, s->device,
+											interface_frag_spv,
+											sizeof interface_frag_spv)
+							  : VK_NULL_HANDLE;
 
 	bool built = true;
 	for (int i = 0; built && i < FNL_TARGET_COUNT; i++) {
 		FnlVulkanSceneLayout layout;
 		if (!fnl_vulkan_scene_layout(app, (FnlSceneTarget)i, &layout))
 			continue;          /* this window cannot use that target */
-		s->pattern[i] = make_pipeline(&s->fn, &gpu, &layout, s->layout, sv, sf);
-		s->star[i]    = make_pipeline(&s->fn, &gpu, &layout, s->layout, tv, tf);
+		s->pattern[i] =
+			make_pipeline(&s->fn, &gpu, &layout, s->layout, sv, sf, false);
+		s->star[i] =
+			make_pipeline(&s->fn, &gpu, &layout, s->layout, tv, tf, false);
+		if (panel)
+			s->panel[i] =
+				make_pipeline(&s->fn, &gpu, &layout, s->layout, sv, pf, true);
 		built = s->pattern[i] != VK_NULL_HANDLE &&
-				s->star[i] != VK_NULL_HANDLE;
+				s->star[i] != VK_NULL_HANDLE &&
+				(!panel || s->panel[i] != VK_NULL_HANDLE);
 	}
 
 	s->fn.vkDestroyShaderModule(s->device, sv, NULL);
 	s->fn.vkDestroyShaderModule(s->device, sf, NULL);
 	s->fn.vkDestroyShaderModule(s->device, tv, NULL);
 	s->fn.vkDestroyShaderModule(s->device, tf, NULL);
+	s->fn.vkDestroyShaderModule(s->device, pf, NULL);
 	if (!built)
 		fnl_scene_failed(app, "the driver would not build the scene's "
 							  "pipelines");
@@ -445,6 +470,36 @@ void scene_vulkan_on_record(void *ud, FnlApp *app, const FnlFrame *f)
 								s->star[f->target]);
 		s->fn.vkCmdDraw(cb, STAR_VERTICES, 1, 0, 0);
 	}
+}
+
+/* --interface's panel over what is there, from either callback: laid out in
+ * the presentable area's pixels, so canvas is the area and size the target,
+ * the same two in on_record_window. The covering triangle of the pattern, its
+ * own fragment stage, and the pipeline of the target the frame names, which
+ * in on_record_window is FNL_TARGET_DIRECT whatever the scene was drawn
+ * into. */
+void scene_vulkan_interface(FnlApp *app, const FnlFrame *f)
+{
+	Scene *s = scene_slot(app);
+	VkCommandBuffer cb;
+	if (!s || !fnl_vulkan_scene_cmd(app, &cb) || f->target < 0 ||
+		f->target >= FNL_TARGET_COUNT ||
+		s->panel[f->target] == VK_NULL_HANDLE)
+		return;
+	const ScenePush pc = {
+		.size = { (float)f->scene_w_px, (float)f->scene_h_px },
+		.jitter = { f->jitter_x, f->jitter_y },
+		.canvas = { (float)f->area_w_px, (float)f->area_h_px },
+		.srgb = f->encode_srgb ? 0u : 1u,
+		.colour = { f->color.sdr_scale, f->color.peak, 0.0f, 0.0f },
+	};
+	s->fn.vkCmdPushConstants(cb, s->layout,
+							 VK_SHADER_STAGE_VERTEX_BIT |
+							 VK_SHADER_STAGE_FRAGMENT_BIT,
+							 0, sizeof pc, &pc);
+	s->fn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+							s->panel[f->target]);
+	s->fn.vkCmdDraw(cb, 3, 1, 0, 0);
 }
 
 /* ---- the GPU memory in use ---------------------------------------------- */

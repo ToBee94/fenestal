@@ -609,6 +609,44 @@ static void draw_scene(App *a, VkCommandBuffer cb, const FnlDrawState *ds)
 	}
 }
 
+/* The program's own drawing over the scene just put there
+ * (FnlCallbacks::on_record_window), inside the window's pass and under the
+ * overlay: the presentable area at the window's pixels, whatever the scene
+ * was drawn at. The scene's getters answer for it, the buffer stashed as it
+ * is for on_record.
+ *
+ * What it changed is the scene's damage as well as its own: told by both, or
+ * the whole rectangle, since what a program that says nothing here drew may
+ * be anywhere on it. So it is where it is owed and did not run, a job having
+ * been started by this recording's on_record: what it drew last time is
+ * gone. Leaves the viewport and scissor on the area; the caller restores the
+ * full extent. */
+static void draw_window(App *a, VkCommandBuffer cb, const FnlDrawState *ds)
+{
+	if (!a->cb.on_record_window)
+		return;
+	const bool told      = VK(a)->scene_dmg_set;
+	VK(a)->scene_dmg_set = false;
+	int ax, ay, aw, ah;
+	content_px(a, ds, &ax, &ay, &aw, &ah);
+	if (aw < 1 || ah < 1 || !app_has_window_draw(a))
+		return;
+
+	const VkViewport vp = {
+		(float)ax, (float)ay, (float)aw, (float)ah, 0.0f, 1.0f
+	};
+	const VkRect2D rect = { .offset = { ax, ay },
+							.extent = { (uint32_t)aw, (uint32_t)ah } };
+	vkCmdSetViewport(cb, 0, 1, &vp);
+	vkCmdSetScissor(cb, 0, 1, &rect);
+	VK(a)->scene_cb   = cb;
+	VK(a)->scene_tgt  = FNL_TARGET_DIRECT;
+	VK(a)->scene_rect = rect;
+	app_window_record(a, ds, aw, ah);
+	VK(a)->scene_cb      = VK_NULL_HANDLE;
+	VK(a)->scene_dmg_set = VK(a)->scene_dmg_set && told;
+}
+
 /* The window's linear image into the swapchain, under HDR: sRGB's primaries
  * into BT.2020's and ST 2084 applied once, over the whole window. The one
  * place PQ exists -- every pass before this one blends in linear light, which
@@ -992,8 +1030,11 @@ static bool record_command_buffer(App *a, VkCommandBuffer cb, uint32_t img,
 									  { (uint32_t)cw, (uint32_t)ch } };
 	}
 	bool kept          = false;
+	/* Nothing is kept under a drawing of the program's own over the scene:
+	 * where it drew is not known, so every pixel is to be copied again. */
 	if (transfer)
-		kept = record_scene_transfer(a, cb, ds, img, was_kept);
+		kept = record_scene_transfer(a, cb, ds, img,
+									 was_kept && !a->cb.on_record_window);
 	if (scene_offscreen(a, ds)) {
 		record_scene_pass(a, cb, ds);
 		if (scene_supersampled(a) && !scene_ss_direct(a, ds))
@@ -1086,10 +1127,11 @@ static bool record_command_buffer(App *a, VkCommandBuffer cb, uint32_t img,
 	}
 
 	/* The scene, under the overlay (see draw_scene), unless the copy before
-	 * the pass was it; then the full extent the overlay pipelines are
-	 * recorded against. */
+	 * the pass was it, and the program's own drawing over either; then the
+	 * full extent the overlay pipelines are recorded against. */
 	if (!transfer)
 		draw_scene(a, cb, ds);
+	draw_window(a, cb, ds);
 	set_full_viewport(cb, win_vk_extent(a));
 
 	/* Everything below appends instances; nothing touches the command buffer
