@@ -316,6 +316,14 @@ typedef struct {
  * why it is enough). */
 #define TAAU_DEPTH_FORMAT VK_FORMAT_R16_SFLOAT
 
+/* The encode pass's: where SDR white is in the swapchain's nits. */
+typedef struct {
+	float white_nits;
+} EncodePush;
+
+_Static_assert(sizeof(EncodePush) == 4,
+			   "EncodePush must match shaders/encode.frag");
+
 /* Push constants for the overlay pipelines: what a frame's primitives share,
  * everything per primitive being an instance attribute. Each must match its
  * GLSL block byte for byte (std430); a mismatch is garbled geometry at run

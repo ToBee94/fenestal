@@ -1748,7 +1748,7 @@ static bool hdr_available(App *a, const VkSurfaceFormatKHR *formats, uint32_t n,
 		*out = hdr;
 		return true;
 	}
-	if (!VKH(a)->colorspace || VK(a)->pq_refused)
+	if (!VKH(a)->colorspace || VK(a)->pq_refused || VK(a)->output_sdr)
 		return false;
 	for (uint32_t i = 0; i < n; i++)
 		if (formats[i].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
@@ -1774,22 +1774,18 @@ static bool hdr_granted(const App *a)
 	return app_color_is_hdr(a->want_color) && hdr_offered(a);
 }
 
-/* What a PQ output is tone-mapped against: BT.2408's graphics white, 203
- * nits, into a 1000-nit master. The surface says nothing of the panel's own,
- * so the compositor is left to map what is above it. */
-#define PQ_PEAK (1000.0f / 203.0f)
-
 /* The colour the swapchain presents in, published once it is resolved: the
- * space, the target's unit -- 1.0, PQ being absolute and the encode pass
- * placing SDR white at 203 nits -- and the peak. A space FNL_COLOR named and
+ * space, the target's unit -- 1.0, the encode pass placing SDR white in PQ's
+ * nits (App::pq_white) -- and the peak. A space FNL_COLOR named and
  * the surface cannot present is a refusal, as a named renderer's is. */
 static FnlResult colour_settle(App *a)
 {
 	const FnlColorSpace got = VK(a)->hdr ? FNL_COLOR_PQ : FNL_COLOR_SRGB;
-	/* The surface says nothing of the panel: 1000 nits against 203 unless a
-	 * backend that knows the display -- KMS, from its EDID -- has said. */
+	/* The surface says nothing of the panel, which the backend has where it
+	 * could -- KMS from the EDID, Wayland from the compositor -- or the
+	 * bridge (VkBridge::output_moved). */
 	if (VK(a)->hdr)
-		app_publish_peak_default(a, PQ_PEAK);
+		app_publish_peak_default(a, PEAK_ASSUMED);
 	app_publish_color(a, got, 1.0f);
 	app_publish_hdr_offered(a, hdr_offered(a));
 	if (a->color_named && got != a->want_color)
@@ -1820,6 +1816,9 @@ static FnlResult query_surface_info(App *a)
 		app_palette_init(a);
 		return FNL_OK;
 	}
+	/* The output before its formats, which are taken or left by it. */
+	if (VK(a)->bridge->output_moved)
+		(void)VK(a)->bridge->output_moved(a);
 	/* Capabilities are re-queried per build in create_swapchain, since they
 	 * change at runtime; the format and the present modes do not. */
 	uint32_t fn = 0;

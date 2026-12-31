@@ -892,9 +892,9 @@ void app_publish_hdr_offered(App *a, bool offered)
 }
 
 /* A figure for when nobody who knows the display has given one: a Vulkan
- * surface's PQ swapchain says nothing of the panel, so 1000 nits against
- * BT.2408's 203 is assumed unless the backend -- KMS -- has already said
- * what the output is. */
+ * surface's PQ swapchain says nothing of the panel, so PEAK_ASSUMED it is
+ * unless the backend, or the bridge on Windows, has already said what the
+ * output is. */
 void app_publish_peak_default(App *a, float peak)
 {
 	if (!(peak >= 1.0f))
@@ -4005,6 +4005,7 @@ static void window_defaults(App *a, const FnlBinding *bindings, size_t count,
 	a->pub_color.peak      = 1.0f;
 	a->display_peak        = 1.0f;
 	app_output_hdr_unknown(&a->pub_hdr);
+	a->pq_white = PQ_WHITE_NITS;
 	/* The library's own bar until a caller replaces it. Zero would be a
 	 * window with no titlebar band at all, a state this library does not
 	 * have and every geometry site would then compute from. */

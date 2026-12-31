@@ -2452,7 +2452,8 @@ struct FnlApp {
 	 * rows of still_pitch bytes, in the renderer's own mapped buffer -- which
 	 * still_held says there is, the render thread's -- or, once the device
 	 * that filled it has gone, in still_kept. still_scale is SDR white in
-	 * the frame's unit (FnlOutputColor::sdr_scale). [App::lock] */
+	 * the frame's unit (FnlOutputColor::sdr_scale), and in a PQ frame's
+	 * nits still_white. [App::lock] */
 	FnlAtomicU32 still;
 	FnlAtomicBool still_want;
 	bool still_held;
@@ -2461,7 +2462,7 @@ struct FnlApp {
 	size_t still_pitch;
 	FnlPixelFormat still_fmt;
 	int still_w, still_h;
-	float still_scale;
+	float still_scale, still_white;
 	double fps_last_t;
 	/* When the last --frame-times line was written, or its sums started
 	 * again (FRAME_TIMES_WINDOW in frame.c). Render thread. */
@@ -2778,6 +2779,10 @@ struct FnlApp {
 	 * by a backend that learns the display's headroom (app_publish_peak,
 	 * Cocoa's screen). The render thread latches it once a frame. */
 	FnlOutputColor pub_color;
+	/* The cd/m² SDR white is encoded at in a PQ frame: PQ_WHITE_NITS, but
+	 * where PQ is shown as it stands and the desktop's white is another,
+	 * which is Windows. The render thread's. */
+	float pq_white;
 	/* What the output says of itself (fnl_output_hdr()), under the lock
 	 * likewise and whole each time: the backend's to publish, or a
 	 * renderer's where the system is asked through its API. `offered`
@@ -3819,6 +3824,12 @@ void app_publish_peak(App *a, float peak);
 /* The same, only where nobody who knows the display has said: a surface's
  * colour space describes no panel, and KMS's EDID does. */
 void app_publish_peak_default(App *a, float peak);
+/* BT.2408's graphics white, in cd/m²: where SDR white is in a PQ frame that
+ * nothing says otherwise of -- a compositor maps it to the user's setting,
+ * and a bare output shows it as it is. */
+#define PQ_WHITE_NITS 203.0f
+/* The peak told where nobody knows the output's: a 1000-nit master's. */
+#define PEAK_ASSUMED (1000.0f / PQ_WHITE_NITS)
 /* What the output says of itself (fnl_output_hdr()): every field but
  * `offered`, which stays as the renderer has it, from whoever asks the
  * system. app_output_hdr_unknown() is where a report starts, so that what is

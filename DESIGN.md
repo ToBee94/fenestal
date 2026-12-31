@@ -11050,11 +11050,28 @@ a frame's worth of bandwidth at 4K, that nothing reads. Under PQ the overlay
 is drawn into that linear image with the scene — the same palette, the same
 text shader, the same blends — and `encode.frag` is the one place ST 2084
 exists. `VK_EXT_swapchain_colorspace` must be enabled for a Vulkan surface to
-list PQ at all; the peak a PQ output is tone-mapped against is BT.2408's
-203-nit graphics white into a 1000-nit master where the surface says nothing
-of the panel, and the panel's own where a backend can read it — KMS publishes
-its EDID's figure before the renderer settles, and writes the same one into
-the connector's metadata. In every case the pipelines a caller builds are the
+list PQ at all, and the surface says nothing of the panel: how bright it is
+comes beside it.
+
+**Where SDR white is in a PQ frame** (`App::pq_white`) is the system's to
+say, since PQ is absolute and a compositor may not take it so. On Wayland the
+protocol gives PQ a reference white of 203 cd/m², BT.2408's, and the
+compositor puts that at the user's SDR white: the frames are encoded at 203
+whatever the setting, and the headroom is the ratio of the output's peak to
+its white. The monitor here is described as 604 cd/m² with white at 276, so
+its headroom is 2.19 and light at the peak is sent as 444. Windows shows PQ's
+nits as they stand, beside SDR windows at the slider's white, so there the
+frames are encoded at that white; and an output with HDR off is given SDR, as
+Direct3D 12 gives it, whatever the surface lists. A bare output has 203 and
+nothing to set it by. `encode.frag` is pushed the figure, and a screenshot is
+taken back by it.
+
+**The peak is the output's own** wherever anybody can say it: the compositor
+(`wl_output_hdr.c`), DXGI (`output.c`), the EDID on KMS, which writes the same
+one into the connector's metadata. A 1000-nit master over 203 (`PEAK_ASSUMED`)
+is what is left where nobody can — X11, a compositor without
+color-management, a monitor that names no peak — and `fnl_output_hdr()` says
+then that the peak is unknown. In every case the pipelines a caller builds are the
 ones the scene layout reports — an `_SRGB` format where the hardware encodes,
 a float one where it does not — and the shader's rule is the SDR one: write
 linear light, and read `FnlFrame::color` for how far it may go.
@@ -11098,9 +11115,9 @@ with headroom that a window built in SDR comes to (`mt_colour_moved()`); one
 built in extended range stays in it, since such a layer shows an SDR screen
 what that can show. Vulkan's PQ swapchain is the window server's to map, on
 whatever it stands; on Windows, where a driver may list the pair by the
-monitor, the frame looks as Direct3D 12's does. A space the program *named* is refused or kept, never
-moved, and what is not followed is the slider Windows has for SDR white,
-which changes no display. No monitor here has HDR, so none of it has been
+monitor, the frame looks as Direct3D 12's does. A space the program *named*
+is refused or kept, never moved, and what is not followed is the slider
+Windows has for SDR white, which changes no display. No monitor here has HDR, so none of it has been
 run (*Never run on the hardware*).
 
 The testbed's continuous ramp shows it (*The test pattern*).

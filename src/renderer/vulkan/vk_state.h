@@ -1023,6 +1023,9 @@ struct RendererState {
 	/* The monitor the window was last found on, on Windows
 	 * (VkBridge::output_moved). */
 	OutputLook            output;
+	/* And whether it said the output is in SDR, which has no PQ then
+	 * whatever the surface lists. */
+	bool                  output_sdr;
 	VkRenderPass          encode_pass;
 	VkPipeline            encode_pipeline;
 	/* Under HDR, per swapchain image: the window's linear image, the

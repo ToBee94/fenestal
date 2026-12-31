@@ -7,9 +7,10 @@
 #version 450
 /*
  * The window's linear image into a PQ swapchain: sRGB's primaries to
- * BT.2020's, then SMPTE ST 2084, with SDR white at 203 nits -- BT.2408's
- * graphics white -- into a 1000-nit master. The one place PQ exists in the
- * renderer: every pass before this one blends in linear light, which PQ code
+ * BT.2020's, then SMPTE ST 2084, with SDR white where the program says: at
+ * 203 nits, BT.2408's graphics white, for a compositor that maps it, and at
+ * the desktop's own on Windows (App::pq_white). The one place PQ exists in
+ * the renderer: every pass before this one blends in linear light, which PQ code
  * values are not, so the overlay is drawn into the linear image too and
  * encoded here with the scene (DESIGN *Colour*).
  *
@@ -24,6 +25,10 @@ layout(set = 0, binding = 0) uniform sampler2D u_image;
 
 layout(location = 0) out vec4 out_color;
 
+layout(push_constant) uniform Push {
+	float white_nits; /* the nits a code value of SDR white means */
+} pc;
+
 /* sRGB's primaries into BT.2020's, linear light both sides and D65 both
  * sides: the matrix ITU-R BT.2087 gives. Column-major, as GLSL reads it. */
 const mat3 TO_2020 = mat3(
@@ -31,8 +36,7 @@ const mat3 TO_2020 = mat3(
 	0.3293, 0.9195, 0.0880,
 	0.0433, 0.0114, 0.8956);
 
-/* The nits a code value means: SDR white, and PQ's own ceiling. */
-const float SDR_NITS     = 203.0;
+/* PQ's own ceiling. */
 const float PQ_PEAK_NITS = 10000.0;
 
 /* ST 2084, on light in nits over 10000. */
@@ -53,6 +57,6 @@ void main()
 	/* The alpha passes through: it is the grab ring's (zero outside the
 	 * window) as much as the overlay's, and the swapchain's composite alpha
 	 * is what shows it. */
-	out_color = vec4(pq(TO_2020 * texel.rgb * (SDR_NITS / PQ_PEAK_NITS)),
+	out_color = vec4(pq(TO_2020 * texel.rgb * (pc.white_nits / PQ_PEAK_NITS)),
 					 texel.a);
 }

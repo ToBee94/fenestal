@@ -20,9 +20,7 @@
 /* The encode table's steps over [0, 1] of linear light, as core/pixels.c's
  * is: fine enough for the darkest sRGB steps. */
 #define STILL_ENC_N (1 << 14)
-/* A PQ frame's SDR white and ceiling in nits, as shaders/encode.frag
- * writes them. */
-#define PQ_SDR_NITS  203.0
+/* A PQ frame's ceiling in nits, as shaders/encode.frag writes it. */
 #define PQ_PEAK_NITS 10000.0
 #define PQ_CODES     1024
 /* How long a teardown sleeps between looks at a copy another thread is
@@ -105,6 +103,7 @@ void app_still_drawn(App *a, const FnlRect *r)
 	a->still_w     = r->w;
 	a->still_h     = r->h;
 	a->still_scale = a->draw_color.sdr_scale;
+	a->still_white = a->pq_white;
 	fnl_mutex_lock(&a->lock);
 	still_set_phase(a, STILL_DRAWN);
 	fnl_mutex_unlock(&a->lock);
@@ -209,16 +208,16 @@ static unsigned char srgb_byte(double c)
 	return (unsigned char)(e * 255.0 + 0.5);
 }
 
-/* ST 2084 taken back, as a multiple of SDR white. */
-static float pq_decode(double e)
+/* ST 2084 taken back, as a multiple of SDR white, which is at `white`
+ * nits. */
+static float pq_decode(double e, double white)
 {
 	const double m1 = 2610.0 / 16384.0, m2 = 2523.0 / 4096.0 * 128.0;
 	const double c1 = 3424.0 / 4096.0, c2 = 2413.0 / 4096.0 * 32.0;
 	const double c3 = 2392.0 / 4096.0 * 32.0;
 	const double p  = pow(e, 1.0 / m2);
 	const double n  = p > c1 ? p - c1 : 0.0;
-	return (float)(pow(n / (c2 - c3 * p), 1.0 / m1) * PQ_PEAK_NITS /
-				   PQ_SDR_NITS);
+	return (float)(pow(n / (c2 - c3 * p), 1.0 / m1) * PQ_PEAK_NITS / white);
 }
 
 static unsigned char enc_at(const unsigned char *enc, float c)
@@ -231,14 +230,14 @@ static unsigned char enc_at(const unsigned char *enc, float c)
 }
 
 static void rows_pq(unsigned char *dst, const unsigned char *px, size_t pitch,
-					int w, int h)
+					int w, int h, double white)
 {
 	unsigned char enc[STILL_ENC_N];
 	float dec[PQ_CODES];
 	for (int i = 0; i < STILL_ENC_N; i++)
 		enc[i] = srgb_byte((double)i / (STILL_ENC_N - 1));
 	for (int i = 0; i < PQ_CODES; i++)
-		dec[i] = pq_decode((double)i / (PQ_CODES - 1));
+		dec[i] = pq_decode((double)i / (PQ_CODES - 1), white);
 	for (int y = 0; y < h; y++) {
 		const unsigned char *src = px + (size_t)y * pitch;
 		for (int x = 0; x < w; x++, dst += 4) {
@@ -340,6 +339,7 @@ size_t fnl_screenshot_take(FnlApp *app, void *rgba, size_t size, int *w_px,
 	const size_t pitch       = a->still_pitch;
 	const FnlPixelFormat fmt = a->still_fmt;
 	const float scale        = a->still_scale;
+	const double white       = (double)a->still_white;
 	still_set_phase(a, STILL_TAKEN);
 	fnl_mutex_unlock(&a->lock);
 
@@ -350,7 +350,7 @@ size_t fnl_screenshot_take(FnlApp *app, void *rgba, size_t size, int *w_px,
 		rows_8bit(rgba, px, pitch, w, h, fmt == PIXELS_BGRA8);
 		break;
 	case PIXELS_RGB10:
-		rows_pq(rgba, px, pitch, w, h);
+		rows_pq(rgba, px, pitch, w, h, white);
 		break;
 	case PIXELS_RGBA16F:
 		ok = rows_half(rgba, px, pitch, w, h, scale);
