@@ -579,7 +579,7 @@ static FnlResult make_instance_locked(App *a, struct VkHost *g)
 	 * looked for first: a loader without it refuses the instance, which is
 	 * made again without it, and said. */
 	static const char *const VALIDATION[] = { "VK_LAYER_KHRONOS_validation" };
-	const char *val = getenv("FNL_VK_VALIDATION");
+	const char *val = dev_env("FNL_VK_VALIDATION");
 	if (val && val[0] == '1' && !val[1]) {
 		ci.enabledLayerCount = 1;
 		ci.ppEnabledLayerNames = VALIDATION;
@@ -589,9 +589,10 @@ static FnlResult make_instance_locked(App *a, struct VkHost *g)
 	 * past, where any other refusal is a system error. No driver is also
 	 * one whose own libraries will not load -- Mesa's link
 	 * libwayland-client and libxcb -- so the line does not say none is
-	 * installed. Said once a process: the GPU listing asks too. */
+	 * installed. Said once a process: the GPU listing asks too. `val` is
+	 * NULL in a build without the development tools, which has no line. */
 	VkResult made = vkCreateInstance(&ci, NULL, &g->instance);
-	if (made == VK_ERROR_LAYER_NOT_PRESENT && ci.enabledLayerCount) {
+	if (val && made == VK_ERROR_LAYER_NOT_PRESENT && ci.enabledLayerCount) {
 		fnl_log(FNL_LOG_WARN,
 				"FNL_VK_VALIDATION: the loader has no "
 				"VK_LAYER_KHRONOS_validation; the instance is made "

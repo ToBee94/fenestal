@@ -71,6 +71,12 @@ minor's node, since 1.2.0 was released without them.
   Windows only if DXGI reports one to Direct3D 12, which its documentation rules
   out (DESIGN *Frame pacing and the off-screen skip*). The MCP port's `state`
   has it as `hidden_reason`.
+- **A build without the development tools.** `-DFNL_DEV_TOOLS=OFF` leaves out
+  the MCP port and the variables that are for whoever develops a program:
+  `FNL_MCP`, `FNL_MCP_WARP`, `FNL_ECHO_EVENTS`, `FNL_COST_PARTS`,
+  `FNL_FREEZE_TIME`, `FNL_FRAME_TIME`, `FNL_HIDE_DECOR` and
+  `FNL_VK_VALIDATION`. The API and the exported symbols are the same; the
+  port's calls answer as for a window without one. On by default.
 - **A screenshot.** `fnl_screenshot_request()` asks for a finished frame, the
   overlay's text and shapes in it, `FNL_EVENT_SCREENSHOT` says it has been
   read back, and `fnl_screenshot_take()` copies it out as 8-bit sRGB RGBA, an

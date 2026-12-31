@@ -27,7 +27,7 @@
  * program is not something anybody means. */
 bool echo_wanted_by_env(void)
 {
-	const char *v = getenv("FNL_ECHO_EVENTS");
+	const char *v = dev_env("FNL_ECHO_EVENTS");
 	return v && v[0] && !(v[0] == '0' && !v[1]);
 }
 

@@ -79,7 +79,7 @@ struct PartsState {
 
 void parts_open(App *a)
 {
-	const char *v = getenv("FNL_COST_PARTS");
+	const char *v = dev_env("FNL_COST_PARTS");
 	if (!v || !v[0] || (v[0] == '0' && !v[1]))
 		return;
 	if (!a->frame_times) {
