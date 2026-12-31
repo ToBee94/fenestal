@@ -477,6 +477,15 @@ static void publish_output(App *a, bool force)
 	const CGFloat peak =
 		s.maximumPotentialExtendedDynamicRangeColorComponentValue;
 	app_publish_peak(a, peak > 1.0 ? (float)peak : 1.0f);
+	/* AppKit counts in SDR white and gives no nits. A headroom is HDR that
+	 * is on; none is a panel without it or an external one with HDR off in
+	 * the settings, which AppKit does not tell apart. */
+	FnlOutputHdr h;
+	app_output_hdr_unknown(&h);
+	h.capable  = peak > 1.0 ? FNL_ANSWER_YES : FNL_ANSWER_UNKNOWN;
+	h.enabled  = peak > 1.0 ? FNL_ANSWER_YES : FNL_ANSWER_NO;
+	h.headroom = peak > 1.0 ? (float)peak : 1.0f;
+	app_publish_output_hdr(a, &h);
 
 	/* The mode's own interval where the screen names one: maximumFramesPer
 	 * Second is the panel's maximum, and a fixed mode below it (a 60 Hz

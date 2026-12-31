@@ -155,6 +155,13 @@ typedef struct VkBridge {
 	 * where the display names none. NULL where the frames reach the output
 	 * some other way, and NULL means no HDR. */
 	bool (*display_hdr)(const App *a, unsigned *max_lum);
+	/* Once a frame, where the window's output is the renderer's to ask
+	 * about and no backend publishes it (fnl_output_hdr()): looked at and
+	 * published where it is another or another setting is in force, which
+	 * true says, and the surface's formats are listed again. NULL where the
+	 * backend publishes it. output_end lets go of what it was asked by. */
+	bool (*output_moved)(App *a);
+	void (*output_end)(App *a);
 	/* Whether the way the frames reach the output is no longer the one
 	 * `vsync` asks for: KMS's, where vsync off is the copy path -- the
 	 * backend's flips, which do not wait for the refresh -- and vsync on the
@@ -591,6 +598,10 @@ void vk_uploads_drain(App *a);
 void vk_images_device_gone(App *a);
 
 /* ---- frame.c ------------------------------------------------------------- */
+
+/* device.c: once a frame, the window's output looked at where that is the
+ * renderer's to do; false where the surface is to be made again for it. */
+bool vk_output_follow(App *a);
 
 bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 				uint32_t cfg_serial, bool cfg_pending);

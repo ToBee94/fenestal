@@ -69,6 +69,15 @@ minor's node, since 1.2.0 was released without them.
   (`on_gpu_lost`, `on_gpu_created`, `FNL_EVENT_COLOR`), and not where it is
   the same. On Vulkan a surface that lists 10-bit PQ and then refuses its
   swapchain is drawn in SDR, where the window failed. `examples/hdr.c`.
+- **What the output can show.** `fnl_output_hdr()` says whether the window's
+  output can show HDR and whether it is on in the system, also while the
+  window is drawn in SDR, with the peak, the full frame's brightest, black
+  and SDR white in cd/m² and the primaries where the system gives them; what
+  it does not give is said to be unknown. `FNL_EVENT_OUTPUT_HDR` says it is
+  another. Wayland is asked by color-management-v1, Windows by DXGI, KMS by
+  the EDID; macOS gives the headroom alone and X11 nothing (DESIGN *What an
+  output says of HDR*). On Windows, Vulkan is asked again for HDR when the
+  window's monitor or its HDR setting is another.
 - **Changed: X and Y on a gamepad.** On Linux a pad read by the kernel's Xbox
   driver, or its Steam one, had `FNL_PAD_WEST` and `FNL_PAD_NORTH` the wrong
   way round: those report the two by their letters and not by their places.

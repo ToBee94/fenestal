@@ -10,6 +10,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 
 #include "core/app.h"
+#include "core/renderer.h"
 
 #include "renderer/vulkan/vk_internal.h"
 
@@ -62,9 +63,31 @@ static bool presents(App *a, VkInstance inst, VkPhysicalDevice dev,
 	return ask && ask(dev, family);
 }
 
+/* What Windows says of the monitor, by way of DXGI: a Vulkan surface lists
+ * the pairs it presents and says nothing of what shows them. */
+static bool output_moved(App *a)
+{
+	OutputLook *l = &VK(a)->output;
+	void *mon     = MonitorFromWindow(win32_present_hwnd(a->backend_state),
+									  MONITOR_DEFAULTTOPRIMARY);
+	if (!output_look_stale(l, mon))
+		return false;
+	FnlOutputHdr h;
+	output_look(l, mon, &h);
+	app_publish_output_hdr(a, &h);
+	return true;
+}
+
+static void output_end(App *a)
+{
+	output_look_end(&VK(a)->output);
+}
+
 const VkBridge vk_bridge_win32 = {
 	.backend            = BACKEND_WIN32,
 	.instance_extensions = instance_extensions,
 	.create_surface      = create_surface,
 	.presents            = presents,
+	.output_moved        = output_moved,
+	.output_end          = output_end,
 };

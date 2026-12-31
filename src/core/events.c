@@ -441,6 +441,7 @@ void events_post_state(App *a, const FnlDrawState *ds, int area_w_pt,
 	const FnlOutputColor color = a->pub_color;
 	/* And the output list's generation and length, for the same reason. */
 	const uint32_t out_list_gen = a->out_list_gen;
+	const uint32_t hdr_gen      = a->hdr_gen;
 	const int out_list_n        = a->out_count;
 	fnl_mutex_unlock(&a->lock);
 
@@ -469,6 +470,7 @@ void events_post_state(App *a, const FnlDrawState *ds, int area_w_pt,
 		a->ev_last_gpu_cur = gpu_cur;
 		a->ev_last_color_space = (int)color.space;
 		a->ev_last_sdr_scale   = color.sdr_scale;
+		a->ev_last_hdr_gen     = hdr_gen;
 		return;
 	}
 
@@ -521,8 +523,10 @@ void events_post_state(App *a, const FnlDrawState *ds, int area_w_pt,
 	/* The list's own names, which the current output's name above does not
 	 * see: a monitor that came or went is not the one the window is on. */
 	const bool d_out_list = out_list_gen != a->ev_last_out_list_gen;
+	/* Any figure of it: a caller shows them, or tone-maps by them. */
+	const bool d_hdr     = hdr_gen != a->ev_last_hdr_gen;
 	if (!d_size && !d_scale && !d_window && !d_aa && !d_scene && !d_capture &&
-		!d_output && !d_out_list && !d_gpu && !d_color)
+		!d_output && !d_out_list && !d_gpu && !d_color && !d_hdr)
 		return;
 
 	FnlEvent ev;
@@ -632,6 +636,12 @@ void events_post_state(App *a, const FnlDrawState *ds, int area_w_pt,
 			a->ev_last_color_space = (int)color.space;
 			a->ev_last_sdr_scale   = color.sdr_scale;
 		}
+	}
+
+	if (d_hdr) {
+		const FnlEvent e = { .type = FNL_EVENT_OUTPUT_HDR, .time = t };
+		if (state_push(a, &e))
+			a->ev_last_hdr_gen = hdr_gen;
 	}
 
 	fnl_mutex_unlock(&a->ev_lock);

@@ -409,6 +409,22 @@ const FnlRendererVtbl *renderer_any(const App *a);
 /* The build's renderer for `api`, or NULL where the build has none. */
 const FnlRendererVtbl *renderer_of_api(FnlRenderer api);
 
+/* What Windows says of the monitor a window is on, for a renderer's Win32
+ * bridge (src/renderer/d3d12/output.c, in every Windows build): the factory
+ * it was last asked of and the monitor, an HMONITOR, both NULL before the
+ * first look. output_look() fills in `h` as fnl_output_hdr() answers, with
+ * `offered` where the output is in an advanced colour mode and its SDR white
+ * is known, and is false where no adapter lists the monitor. It is stale once
+ * the window is on another, or Windows has made its list of the displays anew,
+ * which HDR switched in the settings has it do. The render thread's. */
+typedef struct {
+	void *factory;
+	void *monitor;
+} OutputLook;
+bool output_look(OutputLook *l, void *monitor, FnlOutputHdr *h);
+bool output_look_stale(const OutputLook *l, void *monitor);
+void output_look_end(OutputLook *l);
+
 /* The render thread's while it runs, and the main thread's before it
  * starts and after the join; anywhere else a read of a field that a move
  * to another renderer writes, which renderer_any() is for. */

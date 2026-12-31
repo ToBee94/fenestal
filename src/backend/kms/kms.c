@@ -1975,6 +1975,37 @@ static unsigned output_peak(const KmsOutput *o)
 	return lum ? lum : 1000u;
 }
 
+/* What fnl_output_hdr() answers here. There is no system to have HDR on or
+ * off in: an output that can show it does as soon as a window asks. The
+ * white is the library's own, which no desktop is there to set: the 203
+ * cd/m² its PQ frames have SDR white at. */
+static void publish_light(App *a, const KmsOutput *o)
+{
+	FnlOutputHdr h;
+	app_output_hdr_unknown(&h);
+	const uint32_t hdr = fnl_atomic_load_u32(&o->hdr);
+	const bool pq      = (hdr & KMS_HDR_OK) != 0;
+	if (o->light.read)
+		h.capable = h.enabled = pq ? FNL_ANSWER_YES : FNL_ANSWER_NO;
+	if (pq) {
+		const unsigned peak = hdr & ~KMS_HDR_OK;
+		h.white_nits        = 203.0f;
+		h.frame_nits        = o->light.frame;
+		h.black_nits        = o->light.black;
+		if (peak) {
+			h.peak_nits = (float)peak;
+			h.headroom  = peak > 203u ? (float)peak / 203.0f : 1.0f;
+		}
+	} else if (o->light.read) {
+		h.headroom = 1.0f;
+	}
+	memcpy(h.red, o->light.xy[0], sizeof h.red);
+	memcpy(h.green, o->light.xy[1], sizeof h.green);
+	memcpy(h.blue, o->light.xy[2], sizeof h.blue);
+	memcpy(h.white, o->light.xy[3], sizeof h.white);
+	app_publish_output_hdr(a, &h);
+}
+
 /* The window is the mode, so its size is said whenever anything is. */
 static void publish_mode(App *a)
 {
@@ -2003,6 +2034,7 @@ static void publish_mode(App *a)
 	 * output's figure, or the renderer's 1000-nit default. */
 	app_publish_peak(a, output_shows_pq(o)
 							? (float)output_peak(o) / 203.0f : 1.0f);
+	publish_light(a, o);
 }
 
 /* ---- the keyboard -------------------------------------------------------- */
@@ -6461,12 +6493,26 @@ static int cta_blocks_end(const unsigned char *x)
 /* The HDR static metadata block of the EDID's CTA-861 extension, where it
  * has one: whether ST 2084 is among its EOTFs, and its desired-content peak
  * in cd/m² (0 where it names none). */
-static bool edid_hdr_ok(const unsigned char *e, size_t n, unsigned *max_lum)
+static bool edid_hdr_ok(const unsigned char *e, size_t n, unsigned *max_lum,
+						KmsLight *light)
 {
+	*light = (KmsLight){ .frame = -1.0f, .black = -1.0f };
+	for (int i = 0; i < 8; i++)
+		light->xy[i / 2][i % 2] = -1.0f;
 	if (n < 128 || e[0] != 0x00 || e[1] != 0xff || e[2] != 0xff ||
 		e[3] != 0xff || e[4] != 0xff || e[5] != 0xff || e[6] != 0xff ||
 		e[7] != 0x00)
 		return false;
+	light->read = true;
+	/* The base block's chromaticities, ten bits each: the high eight in a
+	 * byte of their own, the low two four to a byte before them. None is
+	 * all zero. */
+	for (int i = 0; i < 8; i++) {
+		const unsigned lo = (e[25 + i / 4] >> (6 - 2 * (i % 4))) & 3u;
+		const unsigned v  = ((unsigned)e[27 + i] << 2) | lo;
+		if (v)
+			light->xy[i / 2][i % 2] = (float)v / 1024.0f;
+	}
 	/* Every block the blob holds, not e[126]: an HDMI 2.1 sink with more
 	 * than one extension says 1 there for older sources and the rest in its
 	 * EEODB, which the kernel reads and hands over whole (edid_read()). */
@@ -6492,6 +6538,15 @@ static bool edid_hdr_ok(const unsigned char *e, size_t n, unsigned *max_lum)
 				if (len >= 4 && p[3])
 					*max_lum =
 						(unsigned)(50.0 * exp2((double)p[3] / 32.0) + 0.5);
+				/* The frame average alike, and the minimum as a part of
+				 * the peak: peak * (p[5] / 255)^2 / 100. */
+				if (len >= 5 && p[4])
+					light->frame =
+						(float)(50.0 * exp2((double)p[4] / 32.0));
+				if (len >= 6 && p[3] && p[5])
+					light->black = (float)(50.0 * exp2((double)p[3] / 32.0) *
+										   (p[5] / 255.0) * (p[5] / 255.0) /
+										   100.0);
 				return true;
 			}
 			i += 1 + len;
@@ -6803,10 +6858,10 @@ static uint64_t edid_hash(const unsigned char *e, size_t n)
  * says so, and the connector has the HDR_OUTPUT_METADATA property to say
  * what is shown in it. */
 static uint32_t output_hdr(const KmsOutput *o, const unsigned char *edid,
-						   size_t n)
+						   size_t n, KmsLight *light)
 {
 	unsigned peak = 0;
-	if (!o->prop[KMS_PROP_HDR] || !edid_hdr_ok(edid, n, &peak))
+	if (!edid_hdr_ok(edid, n, &peak, light) || !o->prop[KMS_PROP_HDR])
 		return 0;
 	return KMS_HDR_OK | peak;
 }
@@ -6821,7 +6876,7 @@ static void output_edid_probe(int fd, KmsOutput *o, uint32_t type)
 	const unsigned char *edid = read ? read : NONE;
 	o->edid_id     = edid_hash(read, n);
 	o->edid_blocks = (uint32_t)(n / 128u);
-	fnl_atomic_store_u32(&o->hdr, output_hdr(o, edid, n));
+	fnl_atomic_store_u32(&o->hdr, output_hdr(o, edid, n, &o->light));
 	output_fit_probe(o, edid, n, type,
 					 connector_prop_on(fd, o, KMS_PROP_VRR));
 	free(read);
@@ -6848,7 +6903,8 @@ static bool output_hdr_look(struct BackendHostState *hs, int s, double now)
 	if (!edid)
 		return false;
 	const uint32_t blocks = (uint32_t)(n / 128u);
-	const uint32_t says   = output_hdr(o, edid, n);
+	KmsLight light;
+	const uint32_t says   = output_hdr(o, edid, n, &light);
 	const uint64_t id     = edid_hash(edid, n);
 	free(edid);
 	if (blocks < o->edid_blocks) {
@@ -6866,6 +6922,7 @@ static bool output_hdr_look(struct BackendHostState *hs, int s, double now)
 	hs->hdr_short &= ~bit;
 	o->edid_id     = id;
 	o->edid_blocks = blocks;
+	o->light       = light;
 	if (says == was)
 		return false;
 	fnl_atomic_store_u32(&o->hdr, says);

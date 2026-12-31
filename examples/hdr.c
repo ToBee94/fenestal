@@ -6,10 +6,11 @@
  * HDR switched while the program runs: H asks for it and for SDR again, and
  * a ramp climbs from black through SDR white to the brightest the output
  * shows. On an SDR output the request is answered with SDR and the ramp ends
- * at white.
+ * at white. What the output says of itself is printed as it opens and
+ * whenever it is another.
  *
- * Shows: fnl_request_color fnl_output_color fnl_overlay_gradient
- *        fnl_overlay_rect fnl_overlay_text
+ * Shows: fnl_request_color fnl_output_color fnl_output_hdr
+ *        fnl_overlay_gradient fnl_overlay_text
  */
 
 #include <fenestal/fenestal.h>
@@ -33,6 +34,31 @@ static FnlColor grey(float light)
 	return c;
 }
 
+/* One figure, or that the system gives none. */
+static void figure(const char *what, float v)
+{
+	if (v < 0.0f)
+		printf("  %s unknown\n", what);
+	else
+		printf("  %s %.4g cd/m2\n", what, (double)v);
+}
+
+static void say_output(FnlApp *app)
+{
+	static const char *const ANSWER[] = { "unknown", "no", "yes" };
+	FnlOutputHdr h;
+	memset(&h, 0, sizeof h);
+	h.size = sizeof h;
+	if (!fnl_output_hdr(app, &h))
+		return;
+	printf("HDR: possible %s, on %s, to be had here %s\n", ANSWER[h.capable],
+		   ANSWER[h.enabled], h.offered ? "yes" : "no");
+	figure("peak", h.peak_nits);
+	figure("full frame", h.frame_nits);
+	figure("black", h.black_nits);
+	figure("SDR white", h.white_nits);
+}
+
 static void on_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 {
 	(void)ud;
@@ -49,6 +75,8 @@ static void on_overlay(void *ud, FnlApp *app, const FnlFrame *f)
 			printf("colour: %s, up to %.2f times SDR white\n",
 				   ev.color.color.space == FNL_COLOR_SRGB ? "SDR" : "HDR",
 				   (double)ev.color.color.peak);
+		else if (ev.type == FNL_EVENT_OUTPUT_HDR)
+			say_output(app);
 	}
 
 	const int m = 24, w = f->area_w_px - 2 * m, h = f->area_h_px / 3;
@@ -82,6 +110,7 @@ int main(void)
 		fprintf(stderr, "%s\n", fnl_last_error());
 		return 1;
 	}
+	say_output(app);
 	FnlCallbacks cb;
 	memset(&cb, 0, sizeof cb);
 	cb.size            = sizeof cb;

@@ -2367,6 +2367,7 @@ struct FnlApp {
 	 * space, and frames carry it either way. */
 	int ev_last_color_space;
 	float ev_last_sdr_scale;
+	uint32_t ev_last_hdr_gen;
 	int ev_last_scene_w, ev_last_scene_h;
 	FnlAntialias ev_last_aa;
 	bool ev_last_fullscreen, ev_last_maximized;
@@ -2777,6 +2778,14 @@ struct FnlApp {
 	 * by a backend that learns the display's headroom (app_publish_peak,
 	 * Cocoa's screen). The render thread latches it once a frame. */
 	FnlOutputColor pub_color;
+	/* What the output says of itself (fnl_output_hdr()), under the lock
+	 * likewise and whole each time: the backend's to publish, or a
+	 * renderer's where the system is asked through its API. `offered`
+	 * alone is the renderer's everywhere (app_publish_hdr_offered()).
+	 * Zeroed is all unknown but the figures, which app_output_hdr_unknown()
+	 * sets at the window's birth. */
+	FnlOutputHdr pub_hdr;
+	uint32_t hdr_gen; /* counts the changes, for the event's diff */
 	/* The display's own headroom above SDR white, 1.0 where none is known:
 	 * the capability, published by whoever can ask the system. pub_color's
 	 * peak is this while an HDR space is in force and 1.0 while SDR is. */
@@ -3810,6 +3819,14 @@ void app_publish_peak(App *a, float peak);
 /* The same, only where nobody who knows the display has said: a surface's
  * colour space describes no panel, and KMS's EDID does. */
 void app_publish_peak_default(App *a, float peak);
+/* What the output says of itself (fnl_output_hdr()): every field but
+ * `offered`, which stays as the renderer has it, from whoever asks the
+ * system. app_output_hdr_unknown() is where a report starts, so that what is
+ * not said stays unknown. */
+void app_output_hdr_unknown(FnlOutputHdr *h);
+void app_publish_output_hdr(App *a, const FnlOutputHdr *h);
+/* Whether an HDR space asked for now would be granted: the renderer's. */
+void app_publish_hdr_offered(App *a, bool offered);
 /* FNL_COLOR's spelling of a space -- "srgb", "linear", "pq" -- and whether it
  * asks for more than SDR. */
 const char *app_color_key(FnlColorSpace space);

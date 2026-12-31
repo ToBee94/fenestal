@@ -3455,6 +3455,10 @@ static void registry_global(void *data, struct wl_registry *r, uint32_t name,
 		if (hs->icon_manager)
 			xdg_toplevel_icon_manager_v1_add_listener(hs->icon_manager,
 													  &icon_listener, data);
+	} else if (IS(wp_color_manager_v1) && !hs->color_manager) {
+		/* Version 1, which every compositor with it has. */
+		hs->color_manager = BIND(wp_color_manager_v1, 1);
+		wl_color_manager_listen(hs);
 	} else if (IS(wp_viewporter) && !FNL_FAULT("no-viewporter")) {
 		hs->viewporter = BIND(wp_viewporter, 1);
 	} else if (IS(wp_presentation) && !fnl_atomic_load_ptr(&hs->presentation) &&
@@ -4184,6 +4188,7 @@ static void log_unbound_globals(struct BackendHostState *hs)
 		{ hs->icon_manager != NULL, "xdg-toplevel-icon" },
 		{ hs->tablet_manager != NULL, "tablet-v2" },
 		{ hs->activation != NULL, "xdg-activation" },
+		{ hs->color_manager != NULL, "color-management" },
 	};
 	char list[256] = "";
 	size_t used    = 0;
@@ -4311,6 +4316,7 @@ static FNL_MUST_USE FnlResult create_window(App *a)
 						"no proxy for the window's Wayland surface");
 	wl_surface_add_listener(p->surface, &surface_listener, a);
 	p->present = p->surface;
+	wl_output_hdr_open(a);
 
 	if (hs->viewporter)
 		p->viewport = wp_viewporter_get_viewport(hs->viewporter, p->surface);
@@ -4371,6 +4377,7 @@ static FNL_MUST_USE FnlResult create_window(App *a)
 	if (!a->configured)
 		return fnl_fail(FNL_ERR_NO_DISPLAY,
 						"the compositor never configured the window");
+	wl_output_hdr_settle(a);
 	/* Configured, not yet mapped -- the first frame's buffer maps it: ask
 	 * the compositor for the keyboard, best-effort. */
 	activation_request(a);
@@ -5123,6 +5130,7 @@ static void wl_window_close(App *a)
 
 	if (p->decoration)
 		zxdg_toplevel_decoration_v1_destroy(p->decoration);
+	wl_output_hdr_close(p);
 	/* The frames' subsurfaces before the surface they are over. */
 	present_old_drop(p);
 	if (p->present && p->present != p->surface) {
@@ -5214,6 +5222,8 @@ static void wl_host_close(App *a)
 		wp_pointer_warp_v1_destroy(hs->pointer_warp);
 	if (hs->icon_manager)
 		xdg_toplevel_icon_manager_v1_destroy(hs->icon_manager);
+	if (hs->color_manager)
+		wp_color_manager_v1_destroy(hs->color_manager);
 	if (fnl_atomic_load_ptr(&hs->presentation))
 		wp_presentation_destroy(fnl_atomic_load_ptr(&hs->presentation));
 	for (int i = 0; i < hs->presentation_retired_n; i++)

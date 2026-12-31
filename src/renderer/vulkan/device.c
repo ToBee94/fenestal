@@ -1759,15 +1759,19 @@ static bool hdr_available(App *a, const VkSurfaceFormatKHR *formats, uint32_t n,
 	return false;
 }
 
-/* Whether the colour asked for is granted as HDR on the surface as it was
- * last looked at: the backend's word where the scanout is its own, and
- * otherwise the pair the surface listed. */
-static bool hdr_granted(const App *a)
+/* Whether an HDR space would be granted on the surface as it was last looked
+ * at: the backend's word where the scanout is its own, and otherwise the
+ * pair the surface listed. */
+static bool hdr_offered(const App *a)
 {
-	if (!app_color_is_hdr(a->want_color))
-		return false;
 	return VK(a)->bridge->display_hdr ? VK(a)->bridge->display_hdr(a, NULL)
 									  : VK(a)->pq_listed && !VK(a)->pq_refused;
+}
+
+/* And whether the colour asked for is granted as one. */
+static bool hdr_granted(const App *a)
+{
+	return app_color_is_hdr(a->want_color) && hdr_offered(a);
 }
 
 /* What a PQ output is tone-mapped against: BT.2408's graphics white, 203
@@ -1787,6 +1791,7 @@ static FnlResult colour_settle(App *a)
 	if (VK(a)->hdr)
 		app_publish_peak_default(a, PQ_PEAK);
 	app_publish_color(a, got, 1.0f);
+	app_publish_hdr_offered(a, hdr_offered(a));
 	if (a->color_named && got != a->want_color)
 		return fnl_fail(FNL_ERR_UNSUPPORTED,
 						"FNL_COLOR=%s was named, and this surface presents %s",
@@ -2564,6 +2569,8 @@ static void vk_destroy_instance(App *a)
 		if (VK(a)->instance && VK(a)->bridge &&
 			VK(a)->bridge->display_end)
 			VK(a)->bridge->display_end(a);
+		if (VK(a)->bridge && VK(a)->bridge->output_end)
+			VK(a)->bridge->output_end(a);
 		if (h->users > 0)
 			h->users--;
 		last = h->users == 0;
@@ -2684,6 +2691,7 @@ static bool vk_is_lost(const App *a)
 static void vk_remake_surface(App *a)
 {
 	const VkBridge *b    = VK(a)->bridge;
+	app_publish_hdr_offered(a, hdr_offered(a));
 	const bool hdr_moved =
 		b->display_hdr && !a->color_named && hdr_granted(a) != VK(a)->hdr;
 	if ((VK(a)->present_copy && !hdr_moved) || a->surface_lost)
@@ -2697,6 +2705,42 @@ static void vk_remake_surface(App *a)
 		VK(a)->path_switch = true;
 }
 
+/* The surface asked again whether it lists the pair: a driver may list it by
+ * the monitor the window is on and by whether HDR is on there. */
+static void pq_look(App *a)
+{
+	if (VK(a)->surfaceless || VK(a)->bridge->display_hdr)
+		return;
+	uint32_t n = 0;
+	if (vkGetPhysicalDeviceSurfaceFormatsKHR(VK(a)->phys, VK(a)->vk_surface,
+											 &n, NULL) != VK_SUCCESS || !n)
+		return;
+	VkSurfaceFormatKHR *formats = xmalloc(n * sizeof *formats);
+	if (!formats)
+		return;
+	VkSurfaceFormatKHR hdr;
+	if (vk_listed(vkGetPhysicalDeviceSurfaceFormatsKHR(
+			VK(a)->phys, VK(a)->vk_surface, &n, formats)) == VK_SUCCESS)
+		VK(a)->pq_listed = hdr_available(a, formats, n, &hdr);
+	free(formats);
+	app_publish_hdr_offered(a, hdr_offered(a));
+}
+
+/* The window on another output, or HDR switched on the one it is on, where
+ * that is the renderer's to notice (VkBridge::output_moved). False where the
+ * colour asked for is answered otherwise there, and the surface is made
+ * again. */
+bool vk_output_follow(App *a)
+{
+	if (!VK(a)->bridge->output_moved || !VK(a)->bridge->output_moved(a))
+		return true;
+	pq_look(a);
+	if (a->color_named || hdr_granted(a) == VK(a)->hdr)
+		return true;
+	a->surface_lost = a->surface_remake = true;
+	return false;
+}
+
 /* The render pass, the pipelines and the caller's own are built for the
  * window's format, so another colour is a rebuild, by the loss path; where
  * the surface answers with the one it is drawn in there is none. A PQ
@@ -2704,6 +2748,7 @@ static void vk_remake_surface(App *a)
 static void vk_recolour(App *a)
 {
 	VK(a)->pq_refused = false;
+	pq_look(a);
 	if (hdr_granted(a) == VK(a)->hdr)
 		return;
 	if (VK(a)->bridge->display_hdr) {

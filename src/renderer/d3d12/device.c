@@ -675,6 +675,7 @@ static void d3d_destroy_instance(App *a)
 	if (!a->renderer_state)
 		return;
 	D3D_RELEASE(D3D(a)->factory);
+	output_look_end(&D3D(a)->output);
 	if (D3D(a)->fence_event)
 		CloseHandle(D3D(a)->fence_event);
 	free(a->renderer_state);
@@ -770,7 +771,7 @@ static void d3d_recolour(App *a)
 		if (g->hdr)
 			a->surface_lost = a->surface_remake = true;
 	} else if (!g->hdr) {
-		g->colour_of = NULL;
+		g->output.monitor = NULL;
 	}
 }
 

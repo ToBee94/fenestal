@@ -418,6 +418,8 @@ static void null_app(void)
 	(void)fnl_renderer_name(NULL);
 	fnl_output_size_pt(NULL, &a, &b);
 	(void)fnl_scale120(NULL);
+	FnlOutputHdr hdr = { .size = sizeof hdr };
+	(void)fnl_output_hdr(NULL, &hdr);
 	fnl_request_color(NULL, FNL_COLOR_SRGB);
 	fnl_request_size_pt(NULL, 100, 100);
 	(void)fnl_key_down(NULL, FNL_KEY_A);

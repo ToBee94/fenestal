@@ -403,6 +403,18 @@ void echo_event(const App *app, const FnlEvent *ev)
 			 app_color_key(ev->color.color.space),
 			 DEC(ev->color.color.sdr_scale, 3), DEC(ev->color.color.peak, 3));
 		break;
+	case FNL_EVENT_OUTPUT_HDR: {
+		static const char *const SAYS[] = { "?", "no", "yes" };
+		FnlOutputHdr h;
+		h.size = sizeof h;
+		if (fnl_output_hdr(app, &h))
+			echo(app, "output-hdr capable %s enabled %s offered %s headroom "
+				 "%s peak %s white %s",
+				 SAYS[h.capable], SAYS[h.enabled], SAYS[1 + h.offered],
+				 DEC(h.headroom, 3), DEC(h.peak_nits, 1),
+				 DEC(h.white_nits, 1));
+		break;
+	}
 	case FNL_EVENT_COMPOSE: {
 		char buf[128];
 		fnl_compose_text(app, buf, sizeof buf);

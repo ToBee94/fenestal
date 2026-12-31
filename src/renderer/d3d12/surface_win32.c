@@ -15,8 +15,6 @@
 
 #include "backend/win32/win32_state.h"
 
-#include <wchar.h>
-
 /* ---- the output's colour ---------------------------------------------------
  *
  * scRGB where the display is in an advanced colour mode and the swapchain
@@ -25,81 +23,8 @@
  * DisplayConfig, and the library's unit is SDR white -- so sdr_scale carries
  * the difference and the library's chrome keeps the brightness of every other
  * window. The peak is the output's own (DXGI_OUTPUT_DESC1::MaxLuminance).
- * Both are read here and nowhere else, before anything is built for them. */
-
-/* The three DisplayConfig entry points mingw-w64 does not declare: wingdi.h
- * has the structures, and user32 exports the calls. Fetched by name so a
- * system without them answers "no" rather than failing to load. */
-typedef LONG(WINAPI *GetBufferSizesFn)(UINT32, UINT32 *, UINT32 *);
-typedef LONG(WINAPI *QueryConfigFn)(UINT32, UINT32 *, DISPLAYCONFIG_PATH_INFO *,
-									UINT32 *, DISPLAYCONFIG_MODE_INFO *,
-									DISPLAYCONFIG_TOPOLOGY_ID *);
-typedef LONG(WINAPI *GetDeviceInfoFn)(DISPLAYCONFIG_DEVICE_INFO_HEADER *);
-
-/* The desktop's SDR white in units of scRGB's (80 nits), by the output's GDI
- * name: DISPLAYCONFIG_SDR_WHITE_LEVEL is in thousandths of 80 nits. Zero
- * where the system will not say, which is "no HDR": a dim picture is worse
- * than an SDR one. */
-static float sdr_white_scale(const WCHAR *gdi)
-{
-	const HMODULE u = GetModuleHandleW(L"user32.dll");
-	if (!u)
-		return 0.0f;
-	const GetBufferSizesFn sizes = (GetBufferSizesFn)(void (*)(void))
-		GetProcAddress(u, "GetDisplayConfigBufferSizes");
-	const QueryConfigFn query = (QueryConfigFn)(void (*)(void))
-		GetProcAddress(u, "QueryDisplayConfig");
-	const GetDeviceInfoFn info = (GetDeviceInfoFn)(void (*)(void))
-		GetProcAddress(u, "DisplayConfigGetDeviceInfo");
-	if (!sizes || !query || !info)
-		return 0.0f;
-
-	UINT32 np = 0, nm = 0;
-	if (sizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != 0 || np == 0)
-		return 0.0f;
-	DISPLAYCONFIG_PATH_INFO *paths = calloc(np, sizeof *paths);
-	DISPLAYCONFIG_MODE_INFO *modes = calloc(nm ? nm : 1, sizeof *modes);
-	float scale                    = 0.0f;
-	if (paths && modes &&
-		query(QDC_ONLY_ACTIVE_PATHS, &np, paths, &nm, modes, NULL) == 0) {
-		for (UINT32 i = 0; i < np && scale == 0.0f; i++) {
-			DISPLAYCONFIG_SOURCE_DEVICE_NAME src;
-			memset(&src, 0, sizeof src);
-			src.header.type      = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-			src.header.size      = sizeof src;
-			src.header.adapterId = paths[i].sourceInfo.adapterId;
-			src.header.id        = paths[i].sourceInfo.id;
-			if (info(&src.header) != 0 ||
-				wcscmp(src.viewGdiDeviceName, gdi) != 0)
-				continue;
-			DISPLAYCONFIG_SDR_WHITE_LEVEL wl;
-			memset(&wl, 0, sizeof wl);
-			wl.header.type      = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
-			wl.header.size      = sizeof wl;
-			wl.header.adapterId = paths[i].targetInfo.adapterId;
-			wl.header.id        = paths[i].targetInfo.id;
-			if (info(&wl.header) == 0 && wl.SDRWhiteLevel > 0)
-				scale = (float)wl.SDRWhiteLevel / 1000.0f;
-		}
-	}
-	free(paths);
-	free(modes);
-	return scale;
-}
-
-/* The output of adapter `ad` that shows monitor `mon`, held, or NULL. */
-static IDXGIOutput *output_showing(IDXGIAdapter *ad, HMONITOR mon)
-{
-	for (UINT32 i = 0;; i++) {
-		IDXGIOutput *cand = NULL;
-		if (FAILED(IDXGIAdapter_EnumOutputs(ad, i, &cand)) || !cand)
-			return NULL;
-		DXGI_OUTPUT_DESC d = { 0 };
-		if (SUCCEEDED(IDXGIOutput_GetDesc(cand, &d)) && d.Monitor == mon)
-			return cand;
-		IDXGIOutput_Release(cand);
-	}
-}
+ * Both are read here and nowhere else, before anything is built for them, by
+ * way of output.c, which the Vulkan bridge asks too. */
 
 static HMONITOR window_monitor(const App *a)
 {
@@ -109,89 +34,35 @@ static HMONITOR window_monitor(const App *a)
 
 /* Whether the window's output is in an advanced colour mode, with the figures
  * read on the way: the SDR white scale in `*scale` and the peak in `*peak`,
- * both in scRGB's units, which false leaves as they were.
- *
- * The output is looked for on the drawing adapter first and then on every
- * other: on a hybrid laptop the panel is wired to the integrated GPU, and
- * the discrete one that draws lists no output, its frames shown through the
- * other's. The colour mode and the peak are the monitor's, whichever
- * adapter lists it.
- *
- * What an adapter lists is as it stood when its factory was made, so where
- * the displays have changed since, another factory takes that one's place
- * and its adapters are asked: ours is the old one's, as the swapchain is,
- * and each keeps the factory it came from. */
+ * the one in units of 80 nits and the other in units of SDR white, which
+ * false leaves as they were. What the output says is published either way
+ * (fnl_output_hdr()). An output whose SDR white the system will not say is
+ * "no HDR": a dim picture is worse than an SDR one. */
 static bool colour_probe(App *a, float *scale, float *peak)
 {
-	struct RendererState *g = D3D(a);
-	const HMONITOR mon      = window_monitor(a);
-	g->colour_of            = mon;
-	IDXGIFactory4 *fresh    = NULL;
-	IDXGIOutput *o          = NULL;
-	if (IDXGIFactory4_IsCurrent(g->factory)) {
-		o = output_showing((IDXGIAdapter *)(void *)g->adapter, mon);
-	} else if (SUCCEEDED(CreateDXGIFactory2(0, &IID_IDXGIFactory4,
-											(void **)&fresh))) {
-		D3D_RELEASE(g->factory);
-		g->factory = fresh;
-	}
-	for (UINT32 i = 0; !o; i++) {
-		IDXGIAdapter1 *other = NULL;
-		if (FAILED(IDXGIFactory4_EnumAdapters1(g->factory, i, &other)) ||
-			!other)
-			break;
-		o = output_showing((IDXGIAdapter *)(void *)other, mon);
-		IDXGIAdapter1_Release(other);
-	}
-	if (!o)
+	FnlOutputHdr h;
+	output_look(&D3D(a)->output, window_monitor(a), &h);
+	app_publish_output_hdr(a, &h);
+	app_publish_hdr_offered(a, h.offered);
+	if (!h.offered)
 		return false;
-
-	IDXGIOutput6 *o6 = NULL;
-	DXGI_OUTPUT_DESC1 d1 = { 0 };
-	bool advanced = false;
-	if (SUCCEEDED(IDXGIOutput_QueryInterface(o, &IID_IDXGIOutput6,
-											 (void **)&o6)) &&
-		o6 && SUCCEEDED(IDXGIOutput6_GetDesc1(o6, &d1))) {
-		switch (d1.ColorSpace) {
-		case DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020:
-		case DXGI_COLOR_SPACE_RGB_STUDIO_G2084_NONE_P2020:
-		case DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P2020:
-		case DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020:
-			advanced = true;
-			break;
-		default: break;
-		}
-	}
-	D3D_RELEASE(o6);
-	if (!advanced) {
-		IDXGIOutput_Release(o);
-		return false;
-	}
-
-	DXGI_OUTPUT_DESC d0 = { 0 };
-	const float s = SUCCEEDED(IDXGIOutput_GetDesc(o, &d0))
-						? sdr_white_scale(d0.DeviceName)
-						: 0.0f;
-	if (!(s > 0.0f)) {
-		IDXGIOutput_Release(o);
-		return false;
-	}
-	IDXGIOutput_Release(o);
-	const float white = 80.0f * s;
-	*scale            = s;
-	*peak = d1.MaxLuminance > white ? d1.MaxLuminance / white : 1.0f;
+	*scale = h.white_nits / 80.0f;
+	*peak  = h.headroom > 1.0f ? h.headroom : 1.0f;
 	return true;
 }
 
+/* Looked at whatever the window asked for, since fnl_output_hdr() answers in
+ * SDR too: a call to user32 and one to DXGI a frame, until one of them says
+ * the output is another. */
 bool d3d_bridge_colour_moved(App *a)
 {
 	struct RendererState *g = D3D(a);
-	if (!app_color_is_hdr(a->want_color) || a->color_named ||
-		(window_monitor(a) == g->colour_of &&
-		 IDXGIFactory4_IsCurrent(g->factory)))
+	if (!output_look_stale(&g->output, window_monitor(a)))
 		return false;
 	float scale = 1.0f, peak = 1.0f;
 	const bool hdr = colour_probe(a, &scale, &peak);
+	if (!app_color_is_hdr(a->want_color) || a->color_named)
+		return false;
 	if (hdr != g->hdr || scale != g->sdr_scale)
 		return true;
 	g->peak = peak;
@@ -298,8 +169,12 @@ FnlResult d3d_bridge_swapchain(App *a, bool recolour, bool vsync)
 		g->peak         = 1.0f;
 
 		const bool asked = app_color_is_hdr(a->want_color);
-		if (asked)
-			g->hdr = colour_probe(a, &g->sdr_scale, &g->peak);
+		float scale = 1.0f, peak = 1.0f;
+		if (colour_probe(a, &scale, &peak) && asked) {
+			g->hdr       = true;
+			g->sdr_scale = scale;
+			g->peak      = peak;
+		}
 		if (asked && !g->hdr)
 			fnl_log(FNL_LOG_INFO,
 					"this output is not in an advanced colour mode; "
@@ -336,6 +211,7 @@ FnlResult d3d_bridge_swapchain(App *a, bool recolour, bool vsync)
 			fnl_log(FNL_LOG_WARN,
 					"the swapchain will not present in scRGB; SDR instead");
 			D3D_RELEASE(g->swapchain);
+			app_publish_hdr_offered(a, false);
 			g->hdr         = false;
 			g->back_format = D3D_BACK_FORMAT;
 			g->color_format = D3D_COLOR_FORMAT;

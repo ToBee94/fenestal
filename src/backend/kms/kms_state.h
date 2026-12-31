@@ -78,6 +78,16 @@ enum {
 /* KmsOutput::hdr's word: PQ can be shown, over the peak. */
 #define KMS_HDR_OK 0x80000000u
 
+/* What an EDID says of a panel's light: the brightest of a whole frame and
+ * the darkest, in cd/m², and the red, green, blue and white points as CIE x
+ * and y. Negative where it gives none. `read` is whether there was an EDID
+ * to ask at all. */
+typedef struct {
+	bool  read;
+	float frame, black;
+	float xy[4][2];
+} KmsLight;
+
 /* One connected output of the card, read at open: the connector, the CRTC
  * the copy path sets its modes on -- the one that lit the console, else the
  * first an encoder of it can use -- and its modes, largest first and
@@ -99,6 +109,9 @@ typedef struct {
 	 * the pump writes again: HDR is switched in the monitor's own menu, its
 	 * modes kept (output_hdr_look()). */
 	FnlAtomicU32 hdr;
+	/* The rest of what the EDID says of the panel's light, read and written
+	 * with that word but the pump's alone (output_light()). */
+	KmsLight     light;
 	/* The EDID's bytes hashed (FNV-1a), 0 where it gave none: which monitor
 	 * this is where its modes no longer say -- a link trained down offers
 	 * fewer from the same EDID (outputs_rescan()). And how many blocks it

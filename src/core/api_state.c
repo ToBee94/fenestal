@@ -1243,6 +1243,24 @@ bool fnl_output_color(const FnlApp *app, FnlOutputColor *out)
 	return true;
 }
 
+bool fnl_output_hdr(const FnlApp *app, FnlOutputHdr *out)
+{
+	App *a = (App *)app;
+	if (!a || !out || out->size < sizeof out->size)
+		return false;
+	fnl_mutex_lock(&a->lock);
+	FnlOutputHdr h = a->pub_hdr;
+	/* FNL_COLOR's space is the one there is. */
+	if (a->color_named && a->pub_color.space == FNL_COLOR_SRGB)
+		h.offered = false;
+	fnl_mutex_unlock(&a->lock);
+	/* A prefix, as fnl_frame_stats() gives one. */
+	const size_t n = out->size < sizeof h ? out->size : sizeof h;
+	h.size = n;
+	memcpy(out, &h, n);
+	return true;
+}
+
 /* The host's, and one store for all its windows: each render thread takes it
  * at the top of its turn (colour_owed()), so a window whose device goes
  * because another's went first rebuilds for the same colour. */

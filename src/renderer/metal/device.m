@@ -303,8 +303,10 @@ static float screen_peak(App *a)
  * shows an SDR screen what it can show, at the peak the frames are told. */
 bool mt_colour_moved(App *a)
 {
+	const bool offered = screen_peak(a) > 1.0f;
+	app_publish_hdr_offered(a, offered);
 	return !MT(a)->hdr && app_color_is_hdr(a->want_color) &&
-		   !a->color_named && screen_peak(a) > 1.0f;
+		   !a->color_named && offered;
 }
 
 static FnlResult choose_colour(App *a)
