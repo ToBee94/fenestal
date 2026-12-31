@@ -473,8 +473,9 @@ frame as drawn, not as composited, at a `time` where one is named), `record`
 the titlebar drives), `log` (the warnings and errors it has logged),
 `process` (the process's CPU, memory and frames) and, in a Debug tree,
 `fault`; `tools/list` says what each takes. One client at a
-time, the socket is the user's alone (a port is not), and nothing is open
-unless asked for. DESIGN *Driven from inside* has what it is and is not for.
+time, the socket is the user's alone (a port is not), and nothing is open unless
+asked for, or at all in a library built with `-DFNL_DEV_TOOLS=OFF`. DESIGN
+*Driven from inside* has what it is and is not for.
 
 ## The API reference
 

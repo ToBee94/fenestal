@@ -6,10 +6,11 @@
 # trees, the checker trees too, and -- once they have passed -- a job that
 # attaches what the build made to a GitHub Release. The weekly run, and one
 # asked for by hand, builds the checker trees as well -- clang, asan, tsan
-# and analyzer for x86-64 Linux at the baseline, asan and tsan for ARM
-# Linux, asan, analyzer and gc for win64-clang-ucrt, analyzer and gc for
-# win64-gcc-ucrt, and gc for the MSVC tree, FreeBSD and the Mac; a push to
-# a branch builds the release trees alone. They are compiled and never run.
+# and analyzer for x86-64 Linux at the baseline, and gc there without the
+# development tools (FNL_DEV_TOOLS), asan and tsan for ARM Linux, asan,
+# analyzer and gc for win64-clang-ucrt, analyzer and gc for win64-gcc-ucrt,
+# and gc for the MSVC tree, FreeBSD and the Mac; a push to a branch builds
+# the release trees alone. They are compiled and never run.
 # The run's artifacts are the commented source zip and an archive of what
 # each tree made (.github/stage.sh). A build that
 # succeeds has run verifyfont, verifykeymap, the fuzz replay, the ABI
@@ -1074,6 +1075,12 @@ jobs:
                       ./build.sh linux-x86_64-v2 $v
                       echo "::endgroup::"
                   done
+                  # And one that `all` does not build, without the
+                  # development tools: a function mcp.c has and mcp_none.c
+                  # lacks fails its link.
+                  echo "::group::linux-x86_64-v2 gc, FNL_DEV_TOOLS=OFF"
+                  ./build.sh linux-x86_64-v2 gc -DFNL_DEV_TOOLS=OFF
+                  echo "::endgroup::"
                   for v in asan tsan; do
                       echo "::group::linux-arm64 $v"
                       ./build.sh linux-arm64 $v

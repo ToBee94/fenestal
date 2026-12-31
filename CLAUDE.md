@@ -307,6 +307,13 @@ modes are `pace`, `lifecycle` and `open` -- and each demo's two, `<name>` and
   `-fhardened` where gcc has it, and otherwise each part the compiler takes
   that links without a new library. `analyzer` turns it off. The Debug
   checker trees do not get it.
+- **`-DFNL_DEV_TOOLS=OFF` after the target leaves out the MCP port and the
+  development variables**, for a program handed to its users (DESIGN
+  *Building*): `mcp_none.c` in `mcp.c`'s place, and `dev_env()` NULL.
+  `build.sh` says ON for every tree otherwise, the harness driving through
+  the port. A function of `mcp.c`'s that another file calls is in
+  `mcp_none.c` too, and a variable that only a developer needs is read with
+  `dev_env()`, never `getenv()`. CI's weekly run builds one tree so.
 - `CMAKE_BUILD_TYPE` **defaults to Release** (cache-`FORCE`d only when nothing
   was chosen, so the checker trees' `Debug` still wins) and the compiler is
   **pinned to gcc** before `project()` -- to clang on a FreeBSD host, whose

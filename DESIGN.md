@@ -200,7 +200,8 @@ variables hold its clocks, take its titlebar away or print what its user
 types. `mcp_none.c` is compiled in place of `mcp.c`: no window has a port,
 whatever `FnlInitDesc::mcp_socket` or `FNL_MCP` asks for, and
 `fnl_mcp_add_tool()` and `fnl_mcp_socket()` answer as for a window without
-one, so a program needs no `#ifdef` and the exported symbols are the same.
+one, so a program needs no `#ifdef` and the exported symbols are the same; one
+that asks by its descriptor finds a line in the log that says why it has none.
 The variables read with `dev_env()` (`core/app.h`) -- `FNL_ECHO_EVENTS`,
 `FNL_COST_PARTS`, `FNL_FREEZE_TIME`, `FNL_FRAME_TIME`, `FNL_HIDE_DECOR`,
 `FNL_VK_VALIDATION` and `FNL_X11_PRESENT_LOG` -- are never looked up, and
@@ -210,8 +211,11 @@ program's own word. The other variables stay too: they choose a backend, a
 GPU or an output, or get a user past a desktop's fault, and the testbed sets
 some for its own flags (`FNL_SCALE120`, `FNL_LATE_LATCH_MS`). `FNL_FAULT` and
 `FNL_SELFTEST` need no option, being Debug trees' alone. `fenestal-mcp` is
-built either way, since it drives other programs. The harness needs the
-option on, its default.
+built either way, since it drives other programs. The harness needs the option
+on, its default, and `build.sh` says it for every tree: one built without the
+tools has them again at its next build. CI's weekly run builds one tree without
+them, `linux-x86_64-v2`'s `gc`, whose link fails where `mcp_none.c` lacks a
+function of `mcp.c`'s that another file calls.
 
 **The library and its programs are compiled for the oldest processor the
 project runs on** (`FNL_ARCH` empty, its default) -- the testbed,
@@ -17408,7 +17412,8 @@ it, so `"0"` forbids the port, and only NULL leaves the choice to
 `FNL_MCP` (*The program opens the port* below). A process given privileges
 by its file -- setuid, setgid, a file capability -- ignores `FNL_MCP` and
 `FNL_MCP_WARP` altogether, its environment being its caller's: Linux's
-`AT_SECURE`, `issetugid()` on FreeBSD and macOS.
+`AT_SECURE`, `issetugid()` on FreeBSD and macOS. A library built with
+`-DFNL_DEV_TOOLS=OFF` has no port to open (*Building*).
 
 Every window of a program opens one, at the end of its own build: the first at
 `fenestal-<pid>.sock` and the ones after it at `fenestal-<pid>-2.sock`, `-3`,

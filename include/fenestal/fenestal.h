@@ -86,7 +86,10 @@
  * contract; FNL_VSYNC, FNL_MAX_FPS, FNL_ECHO_EVENTS, FNL_MCP, FNL_GPU_RANK,
  * FNL_GPU_DRIVER, FNL_KMS_LAYOUT, FNL_SCALE120, FNL_LATE_LATCH_MS,
  * FNL_VK_VALIDATION, FNL_NO_INPUT_METHOD and every other are test and
- * tuning fixtures that may change meaning or go in any release.
+ * tuning fixtures that may change meaning or go in any release. A library
+ * built with -DFNL_DEV_TOOLS=OFF has no MCP port, its calls answering as for
+ * a window without one, and reads none of the variables that are there for
+ * developing a program (README *Environment variables*).
  *
  * What 1.0 is not: touch, pen and gamepad input, which 1.2 adds;
  * always-on-top, opacity and attention requests; a runtime move or a
@@ -4035,7 +4038,8 @@ FNL_API size_t fnl_screenshot_take(FnlApp *app, void *rgba, size_t size,
  * local socket, so that an agent drives the window from inside the process:
  * its state, the events the program polled, keys, text, the pointer, and
  * the frame as the GPU drew it. FNL_MCP or FnlInitDesc::mcp_socket opens
- * it; README *Driving it from an agent* has how to connect.
+ * it; README *Driving it from an agent* has how to connect. A library built
+ * with -DFNL_DEV_TOOLS=OFF has none to open.
  *
  * The library's tools reach what the library knows. What only the program
  * knows -- a game's state, a level to load, a frame of its own to show --

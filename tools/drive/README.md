@@ -952,7 +952,8 @@ of a gesture, for the places with nothing to wait on.
 the echo (`src/core/echo.c`, `FNL_ECHO_EVENTS=1`) are the library's and not the
 testbed's: the echo runs inside `fnl_poll_event()` on the event being returned,
 so it is exactly a caller's view, with not a line in the program. `round
-<program>` drives another than the testbed.
+<program>` drives another than the testbed. A library built with
+`-DFNL_DEV_TOOLS=OFF` has no port and reads neither variable.
 
 Driving the native Wayland window needs three pieces, none of which needs root:
 

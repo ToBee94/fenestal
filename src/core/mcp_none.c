@@ -10,10 +10,32 @@
 
 #include "core/app.h"
 
+#include <ctype.h>
+
+/* Whether `w` is one of the words for no port (want_of() in mcp.c), which
+ * gets what it asks for. */
+static bool says_off(const char *w)
+{
+	static const char *const OFF[] = { "", "0", "false", "off", "no" };
+	for (size_t i = 0; i < sizeof OFF / sizeof OFF[0]; i++) {
+		size_t n = 0;
+		while (OFF[i][n] && tolower((unsigned char)w[n]) == OFF[i][n])
+			n++;
+		if (!OFF[i][n] && !w[n])
+			return true;
+	}
+	return false;
+}
+
+/* FNL_MCP is not looked up, so nothing is said of it. A program that asks by
+ * its descriptor is told why fnl_mcp_socket() is NULL, at INFO and not as a
+ * warning: the one handed to its users may go on asking. */
 void mcp_open(App *a, const char *asked)
 {
 	(void)a;
-	(void)asked;
+	if (asked && !says_off(asked))
+		fnl_log(FNL_LOG_INFO, "FnlInitDesc::mcp_socket: the library is built "
+							  "without the MCP port (FNL_DEV_TOOLS=OFF)");
 }
 
 void mcp_close(App *a)

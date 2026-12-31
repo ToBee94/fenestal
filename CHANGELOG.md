@@ -75,8 +75,9 @@ minor's node, since 1.2.0 was released without them.
   the MCP port and the variables that are for whoever develops a program:
   `FNL_MCP`, `FNL_MCP_WARP`, `FNL_ECHO_EVENTS`, `FNL_COST_PARTS`,
   `FNL_FREEZE_TIME`, `FNL_FRAME_TIME`, `FNL_HIDE_DECOR` and
-  `FNL_VK_VALIDATION`. The API and the exported symbols are the same; the
-  port's calls answer as for a window without one. On by default.
+  `FNL_VK_VALIDATION`. The API and the exported symbols are the same; the port's
+  calls answer as for a window without one, and the log says why where
+  `FnlInitDesc::mcp_socket` asks for one. On by default.
 - **A screenshot.** `fnl_screenshot_request()` asks for a finished frame, the
   overlay's text and shapes in it, `FNL_EVENT_SCREENSHOT` says it has been
   read back, and `fnl_screenshot_take()` copies it out as 8-bit sRGB RGBA, an

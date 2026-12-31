@@ -1324,7 +1324,9 @@ done
 # warnings as errors in every tree gcc builds and in llvm-mingw's, as the
 # clang tree has them: warning-clean under both compilers is the rule, and
 # only a failure makes it one. Said OFF where the compiler is another, so
-# no tree keeps a stale ON; the clang variant's ON comes after this.
+# no tree keeps a stale ON; the clang variant's ON comes after this. And
+# the development tools, whose port the harness drives a program through: a
+# tree built once with -DFNL_DEV_TOOLS=OFF has them again at its next build.
 case $TARGET in
 linux-*|win64-gcc-ucrt|win64-clang-ucrt) WERROR=ON ;;
 *) WERROR=OFF ;;
@@ -1333,7 +1335,8 @@ case $TARGET in
 linux-x86_64-v3|linux-x86_64-v4) ARCH=x86-64-${TARGET##*-} ;;
 *) ARCH= ;;
 esac
-set -- "-DFNL_ARCH=$ARCH" -DFNL_TUNE= -DFNL_WERROR=$WERROR "$@"
+set -- "-DFNL_ARCH=$ARCH" -DFNL_TUNE= -DFNL_WERROR=$WERROR \
+       -DFNL_DEV_TOOLS=ON "$@"
 
 # ---- the target flags ------------------------------------------------------
 # The backend and the renderer are always named, so no tree depends on

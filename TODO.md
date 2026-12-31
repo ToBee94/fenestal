@@ -193,12 +193,12 @@ sees):
   `signals` and `status`; and a benchmark's record and panel, its thread count
   read while the run's threads are there.
 
-Fixed by reading on 2026-12-31, in a review of the five pull requests that
-switch HDR while the program runs, light it by the output, let a program draw
-over the finished scene, say why a window is not on screen and call no
-titlebar doubled in fullscreen, and built in no tree here: `./build.sh all`
-first, no `analyzer` tree having finished over them, then each of these, an
-HDR panel being what the lab has not:
+Fixed by reading on 2026-12-31, in a review of the six pull requests that switch
+HDR while the program runs, light it by the output, let a program draw over the
+finished scene, say why a window is not on screen, call no titlebar doubled in
+fullscreen and leave the development tools out of a build, and built in no tree
+here: `./build.sh all` first, no `analyzer` tree having finished over them, then
+each of these, an HDR panel being what the lab has not:
 
 - **A PQ swapchain refused**, on this desk's Wayland where the surface lists
   the pair: `FNL_FAULT=vk-pq-refused`, `vk-pq-refused@2` and
@@ -245,6 +245,13 @@ HDR panel being what the lab has not:
   line there when *No Titlebar and Frame* is chosen from KWin's window menu;
   and `wayland-vulkan-bare` on fpbox, whose sway answers server-side until
   its rule floats the window: one line, at the opening.
+- **A library without its development tools** (`-DFNL_DEV_TOOLS=OFF`, DESIGN
+  *Building*), which the pull request built with gcc, clang and clang-cl and
+  ran on X11: the option given to the other trees, `analyzer`, `tsan`, both
+  mingw compilers', ARM, FreeBSD and macOS; the testbed of one run on Windows
+  with `FNL_MCP=1` and `FNL_HIDE_DECOR=1` set, which has a titlebar and no
+  port; `snippet-mcp_tools --mcp=1`, whose log says why it has none; and a
+  plain `./build.sh` of the same tree after it, which has the tools again.
 
 ## Checks that can be run here and have not been
 
