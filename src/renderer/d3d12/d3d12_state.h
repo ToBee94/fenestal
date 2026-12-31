@@ -294,7 +294,8 @@ struct RendererState {
 	uint64_t taau_present;
 	int samples; /* what FSAA multisamples at */
 
-	/* What on_record draws into, while it runs; null otherwise.
+	/* What on_record or on_record_window draws into, while it runs; null
+	 * otherwise.
 	 * fnl_d3d12_scene() reads it back. */
 	ID3D12GraphicsCommandList *scene_list_now;
 	D3D12_CPU_DESCRIPTOR_HANDLE scene_rtv_now;

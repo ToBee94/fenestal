@@ -33,6 +33,7 @@
 #include "scene.frag.msl.h"
 #include "star.vert.msl.h"
 #include "star.frag.msl.h"
+#include "interface.frag.msl.h"
 
 /* As in scene_vulkan.c: 36 lit wedges, two triangles each. */
 #define STAR_VERTICES (36 * 2 * 3)
@@ -80,6 +81,8 @@ typedef struct {
 	FnlApp *app;
 	id<MTLRenderPipelineState> pattern[FNL_TARGET_COUNT];
 	id<MTLRenderPipelineState> star[FNL_TARGET_COUNT];
+	/* --interface's, nil without it. */
+	id<MTLRenderPipelineState> panel[FNL_TARGET_COUNT];
 	id<MTLDepthStencilState>   no_depth;
 } Scene;
 static Scene g_scenes[SCENE_WINDOWS];
@@ -118,6 +121,7 @@ static void scene_clear(Scene *s)
 	for (int t = 0; t < FNL_TARGET_COUNT; t++) {
 		s->pattern[t] = nil;
 		s->star[t] = nil;
+		s->panel[t] = nil;
 	}
 	s->no_depth = nil;
 }
@@ -155,14 +159,14 @@ static id<MTLFunction> stage(id<MTLDevice> dev, const char *msl)
 	return [lib newFunctionWithName:@"main0"];
 }
 
-/* No depth test, no blending, no culling -- what scene_vulkan.c's
- * pipelines fix -- for the target `layout` describes. The depth format is
- * named although nothing tests it: the library attaches a depth, and a
- * pipeline state must say what is attached. */
+/* No depth test, no culling, blending for the interface's panel alone --
+ * what scene_vulkan.c's pipelines fix -- for the target `layout` describes.
+ * The depth format is named although nothing tests it: the library
+ * attaches a depth, and a pipeline state must say what is attached. */
 static id<MTLRenderPipelineState> make_pso(id<MTLDevice> dev,
 										   const FnlMetalSceneLayout *layout,
 										   id<MTLFunction> vs,
-										   id<MTLFunction> fs)
+										   id<MTLFunction> fs, bool blend)
 {
 	if (!vs || !fs)
 		return nil;
@@ -173,6 +177,15 @@ static id<MTLRenderPipelineState> make_pso(id<MTLDevice> dev,
 	d.rasterSampleCount = (NSUInteger)layout->samples;
 	d.colorAttachments[0].pixelFormat = (MTLPixelFormat)layout->color_format;
 	d.depthAttachmentPixelFormat = (MTLPixelFormat)layout->depth_format;
+	if (blend) {
+		/* Premultiplied, over the alpha that is there. */
+		MTLRenderPipelineColorAttachmentDescriptor *c = d.colorAttachments[0];
+		c.blendingEnabled = YES;
+		c.sourceRGBBlendFactor = MTLBlendFactorOne;
+		c.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+		c.sourceAlphaBlendFactor = MTLBlendFactorZero;
+		c.destinationAlphaBlendFactor = MTLBlendFactorOne;
+	}
 	NSError *err = nil;
 	id<MTLRenderPipelineState> p =
 		[dev newRenderPipelineStateWithDescriptor:d error:&err];
@@ -204,6 +217,8 @@ void scene_metal_on_gpu_created(void *ud, FnlApp *app)
 	id<MTLFunction> sf = stage(gpu.device, scene_frag_msl);
 	id<MTLFunction> tv = stage(gpu.device, star_vert_msl);
 	id<MTLFunction> tf = stage(gpu.device, star_frag_msl);
+	const bool panel = testbed_interface() != TESTBED_INTERFACE_OFF;
+	id<MTLFunction> pf = panel ? stage(gpu.device, interface_frag_msl) : nil;
 	MTLDepthStencilDescriptor *dd = [[MTLDepthStencilDescriptor alloc] init];
 	dd.depthCompareFunction = MTLCompareFunctionAlways;
 	dd.depthWriteEnabled = NO;
@@ -212,9 +227,11 @@ void scene_metal_on_gpu_created(void *ud, FnlApp *app)
 		FnlMetalSceneLayout layout;
 		if (!fnl_metal_scene_layout(app, (FnlSceneTarget)t, &layout))
 			continue;          /* this window cannot use that target */
-		s->pattern[t] = make_pso(gpu.device, &layout, sv, sf);
-		s->star[t] = make_pso(gpu.device, &layout, tv, tf);
-		if (!s->pattern[t] || !s->star[t]) {
+		s->pattern[t] = make_pso(gpu.device, &layout, sv, sf, false);
+		s->star[t] = make_pso(gpu.device, &layout, tv, tf, false);
+		if (panel)
+			s->panel[t] = make_pso(gpu.device, &layout, sv, pf, true);
+		if (!s->pattern[t] || !s->star[t] || (panel && !s->panel[t])) {
 			fnl_scene_failed(app, "the device would not build the scene's "
 								  "pipeline states");
 			return;
@@ -291,6 +308,36 @@ void scene_metal_on_record(void *ud, FnlApp *app, const FnlFrame *f)
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0
 				vertexCount:STAR_VERTICES];
 	}
+}
+
+/* --interface's panel over what is there, from either callback: laid out in
+ * the presentable area's pixels, so canvas is the area and size the target,
+ * the same two in on_record_window. The covering triangle of the pattern, its
+ * own fragment stage, and the pipeline of the target the frame names, which
+ * in on_record_window is FNL_TARGET_DIRECT whatever the scene was drawn
+ * into. */
+void scene_metal_interface(FnlApp *app, const FnlFrame *f)
+{
+	Scene *s = scene_slot(app);
+	FnlMetalScene sc;
+	if (!s || !fnl_metal_scene(app, &sc) || f->target < 0 ||
+		f->target >= FNL_TARGET_COUNT || !s->panel[f->target])
+		return;
+	const ScenePush pc = {
+		.size = { (float)f->scene_w_px, (float)f->scene_h_px },
+		.jitter = { f->jitter_x, f->jitter_y },
+		.canvas = { (float)f->area_w_px, (float)f->area_h_px },
+		.srgb = f->encode_srgb ? 0u : 1u,
+		.colour = { f->color.sdr_scale, f->color.peak, 0.0f, 0.0f },
+	};
+	id<MTLRenderCommandEncoder> enc = sc.encoder;
+	[enc setDepthStencilState:s->no_depth];
+	[enc setCullMode:MTLCullModeNone];
+	[enc setVertexBytes:&pc length:sizeof pc atIndex:0];
+	[enc setFragmentBytes:&pc length:sizeof pc atIndex:0];
+	[enc setRenderPipelineState:s->panel[f->target]];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0
+			vertexCount:3];
 }
 
 /* ---- the GPU memory in use ---------------------------------------------- */

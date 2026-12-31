@@ -2560,7 +2560,7 @@ set(TESTBED_SHADER_HDRS)
 # own so that all of them can sit in one directory: <shader>.h for Vulkan's
 # SPIR-V (`<var>_spv`), .dxil.h for
 # Direct3D 12's DXIL (`<var>_dxil`) and .msl.h for Metal's MSL (`<var>_msl`).
-foreach(_s scene.vert scene.frag star.vert star.frag)
+foreach(_s scene.vert scene.frag star.vert star.frag interface.frag)
     # glslang takes --vn verbatim, and `scene.vert_spv` is not an identifier.
     string(REPLACE "." "_" _var ${_s})
     set(_in ${CMAKE_CURRENT_SOURCE_DIR}/testbed/shaders/${_s})

@@ -983,6 +983,41 @@ void app_scene_record(App *a, const FnlFrame *f)
 		RENDERER(a)->pixels_record(a, f);
 }
 
+bool app_has_window_draw(const App *a)
+{
+	return a->cb.on_record_window != NULL && !a->prep_up;
+}
+
+/* The window's pass whatever the scene was drawn into: so FNL_TARGET_DIRECT's
+ * terms, the area as the scene's size and no jitter, which is the scene's
+ * samples' and would shake an interface. Marked as a device callback, whose
+ * fnl_scene_failed() and fnl_scene_prepare() it may call, and not as the
+ * scene's recording: a motion vector set here is the next frame's, this one's
+ * resolve being done. */
+void app_window_record(App *a, const FnlDrawState *ds, int w, int h)
+{
+	if (!app_has_window_draw(a))
+		return;
+	const FnlFrame f = {
+		.index       = a->presents,
+		.time        = app_frame_time(a),
+		.area_w_px   = w,
+		.area_h_px   = h,
+		.scene_w_px  = w,
+		.scene_h_px  = h,
+		.target      = FNL_TARGET_DIRECT,
+		.samples     = 1,
+		.scene_time  = ds->scene_time,
+		.color       = a->draw_color,
+		.slot        = a->record_slot,
+		.slot_count  = a->record_slots,
+		.encode_srgb = !a->linear_target,
+	};
+	const App *was = app_device_cb_enter(a);
+	a->cb.on_record_window(a->cb.ud, a, &f);
+	app_device_cb_leave(was);
+}
+
 bool app_in_scene_record(const App *a)
 {
 	return a && scene_recording == a;

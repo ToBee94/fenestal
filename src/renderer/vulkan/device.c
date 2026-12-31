@@ -2904,10 +2904,10 @@ bool fnl_vulkan_scene_layout(App *a, FnlSceneTarget t,
 
 bool fnl_vulkan_scene_cmd(App *a, VkCommandBuffer *out)
 {
-	/* Null outside on_record: a handle used a frame later would record into a
-	 * buffer that may be executing, so a stale one is refused rather than
-	 * handed back. The thread first: from another, the state read may be
-	 * one a move to another renderer is freeing. */
+	/* Null outside on_record and on_record_window: a handle used a frame
+	 * later would record into a buffer that may be executing, so a stale one
+	 * is refused rather than handed back. The thread first: from another,
+	 * the state read may be one a move to another renderer is freeing. */
 	if (!a || !out || !app_renderer_state_ours(a) ||
 		renderer_any(a) != &fnl_renderer_vulkan || !a->renderer_state ||
 		VK(a)->scene_cb == VK_NULL_HANDLE)

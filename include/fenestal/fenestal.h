@@ -113,16 +113,16 @@
  *              (fnl_image_*) are the exception: on_gpu_created and a
  *              fnl_post() run on that thread too, and an image is made,
  *              asked about or destroyed there.
- *   [render]   only from inside a device callback -- on_gpu_created or
- *              on_record, and on_overlay where the function's text names it
- *              -- on the thread that runs it, which for the first
- *              on_gpu_created is the one that called fnl_run(). Outside
- *              them it does nothing.
+ *   [render]   only from inside a device callback -- on_gpu_created,
+ *              on_record or on_record_window, and on_overlay where the
+ *              function's text names it -- on the thread that runs it, which
+ *              for the first on_gpu_created is the one that called
+ *              fnl_run(). Outside them it does nothing.
  *
  * The library owns a render thread of its own once fnl_run() is called -- one
  * per window. It is not yours to start, stop or join. What runs on it that
- * you write is on_record, on_overlay, every device callback after the first
- * on_gpu_created, and what fnl_post() was given.
+ * you write is on_record, on_record_window, on_overlay, every device callback
+ * after the first on_gpu_created, and what fnl_post() was given.
  *
  * A window's callbacks run on the thread that runs that window's frame, and
  * every callback is handed the window's app. Two windows' callbacks are two
@@ -1456,6 +1456,41 @@ FNL_STATIC_ASSERT(sizeof(FnlEvent) == 48 || sizeof(FnlEvent) == 40,
  * own titlebar, with the frame the scene was drawn for -- in the same
  * recording, so as often as on_record and on the same terms.
  *
+ * on_record_window is on_record's twin for an interface the program draws
+ * with pipelines of its own: it records into the window itself, once the
+ * scene is there -- scaled, resolved, antialiased -- and under the titlebar
+ * and everything on_overlay draws. What it draws has the window's pixels
+ * whatever the scene is rendered at, and no filter, no resolve and no jitter
+ * touches it. It is optional: left NULL, a frame is what it is without it.
+ * Since 1.3.
+ *
+ * The command buffer, list or encoder and the rectangle come from the calls
+ * on_record has them from (fnl_vulkan_scene_cmd() and
+ * fnl_vulkan_scene_rect(), fnl_d3d12_scene(), fnl_metal_scene()), the
+ * viewport and scissor are set to the presentable area, and what is recorded
+ * stays inside it. The pass is FNL_TARGET_DIRECT's and so is what a pipeline
+ * for it is built against, in on_gpu_created with the scene's and gone with
+ * them at on_gpu_lost: a pipeline a scene has for that target draws here as
+ * it is. FnlFrame::target says FNL_TARGET_DIRECT, `samples` is 1, the scene's
+ * size is the area's and the jitter 0, whatever on_record was told.
+ *
+ * What is there already is the frame: blend over it, and do not clear it.
+ * Colour is as on_record has it (FnlFrame::color, FnlFrame::encode_srgb):
+ * linear light with SDR white at color.sdr_scale, which blends in linear
+ * light, HDR's encoding coming after; but where encode_srgb is true, which
+ * is encoded values that blend as such. The window's alpha is its opacity on
+ * the desktop, so leave it at 1 -- a pipeline that blends keeps the
+ * destination's. The pass has a depth attachment, since FNL_TARGET_DIRECT's
+ * scene may want one, and what is in it here is not said: test and write
+ * none, or clear it first.
+ *
+ * It runs in the recording on_record runs in, after it, so as often and on
+ * the same terms -- where the renderer keeps its recordings, the interface
+ * moves with what makes a frame be recorded, and fnl_invalidate() asks for
+ * one -- and not while fnl_scene_prepare()'s job does, which may be building
+ * its pipelines. A program with no on_record may have it: it then draws over
+ * black. What it drew is in a screenshot as the overlay is.
+ *
  * There is never more than one thread inside one window's callbacks. Two
  * windows' callbacks are two threads, so what they share is the caller's to
  * synchronise (see the note on threads at the top). Any of them may use the
@@ -1475,6 +1510,9 @@ typedef struct {
 	void (*on_gpu_lost)(void *ud, FnlApp *app);
 	void (*on_record)(void *ud, FnlApp *app, const FnlFrame *frame);
 	void (*on_overlay)(void *ud, FnlApp *app, const FnlFrame *frame);
+	/* The program's own drawing over the finished scene, at the window's
+	 * resolution; see above. Since 1.3. */
+	void (*on_record_window)(void *ud, FnlApp *app, const FnlFrame *frame);
 } FnlCallbacks;
 
 /* The scene cannot be built on this renderer: a pipeline the driver will
@@ -1493,9 +1531,10 @@ typedef struct {
  * one or fails, or a second window open on the same device, whose scene
  * a move would take with it -- the window closes and fnl_run() (fnl_pump())
  * returns FNL_ERR_NO_DEVICE, fnl_last_error() saying why; fnl_run() then
- * ends the run, every window with it. In on_gpu_created or on_record
- * alone, on whichever thread runs it -- the main thread's on_gpu_created
- * before the render thread starts included; anywhere else it does nothing.
+ * ends the run, every window with it. In on_gpu_created, on_record or
+ * on_record_window alone, on whichever thread runs it -- the main thread's
+ * on_gpu_created before the render thread starts included; anywhere else it
+ * does nothing.
  * Since 1.2. */
 FNL_API void fnl_scene_failed(FnlApp *app, const char *why); /* [render] */
 
@@ -1506,17 +1545,17 @@ FNL_API void fnl_scene_failed(FnlApp *app, const char *why); /* [render] */
 typedef const char *(*FnlPrepareFn)(void *ud, FnlApp *app);
 
 /* Work that would hold the frame for seconds -- the driver compiling the
- * scene's pipelines the first time, with no cache yet, a table baked --
- * run on a thread of the library's while the window goes on drawing, so a
- * window that would have stood still, or not shown at all, says what it is
- * doing. From on_gpu_created, or from on_record for what a frame found
- * missing. Until `job` returns on_record is not called and the scene's
- * area is cleared, with the library's panel over it: `what` (one line,
- * copied; NULL for the library's own words), the seconds since it began
- * and a bar, filled by fnl_scene_prepare_progress() or sweeping where the
- * job does not say. on_overlay is called as ever, so input is drained and
- * the caller's own drawing goes over the cleared area -- and under the
- * panel, which stands in the window's middle.
+ * scene's pipelines the first time, with no cache yet, a table baked -- run on
+ * a thread of the library's while the window goes on drawing, so a window that
+ * would have stood still, or not shown at all, says what it is doing. From
+ * on_gpu_created, or from on_record or on_record_window for what a frame found
+ * missing. Until `job` returns neither of those two is called and the scene's
+ * area is cleared, with the library's panel over it: `what` (one line, copied;
+ * NULL for the library's own words), the seconds since it began and a bar,
+ * filled by fnl_scene_prepare_progress() or sweeping where the job does not
+ * say. on_overlay is called as ever, so input is drained and the caller's own
+ * drawing goes over the cleared area -- and under the panel, which stands in
+ * the window's middle.
  *
  * The job may create objects on the device -- shader modules, pipelines,
  * pipeline states, buffers: what Vulkan, Direct3D 12 and Metal let any
@@ -1532,7 +1571,7 @@ typedef const char *(*FnlPrepareFn)(void *ud, FnlApp *app);
  * on_gpu_lost, so the device it builds on outlives it, and the frame after
  * it returned sees everything it wrote -- on_record sharing nothing with it
  * meanwhile. One at a time: false, starting nothing, where one runs
- * already, or from anywhere but those two callbacks. Where no thread can
+ * already, or from anywhere but those callbacks. Where no thread can
  * be started the job runs here, before the return, as a call of the
  * caller's own would. Since 1.2. */
 FNL_API bool fnl_scene_prepare(FnlApp *app, FnlPrepareFn job, void *ud,

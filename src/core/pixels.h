@@ -104,7 +104,15 @@ bool pixels_gpu_live(const App *a);
  * where it would call on_record: the caller's first, then the picture. */
 bool app_has_scene(const App *a);
 void app_scene_record(App *a, const FnlFrame *f);
-/* Whether this thread is inside that call for `a`'s on_record. */
+/* The caller's on_record_window, over the finished scene in the window's own
+ * pass, for the presentable area `w` by `h`: nothing where it set none, and
+ * nothing while fnl_scene_prepare()'s job runs, which may be building what it
+ * draws with -- app_has_window_draw() says both, for what a renderer sets up
+ * around it. */
+bool app_has_window_draw(const App *a);
+void app_window_record(App *a, const FnlDrawState *ds, int w, int h);
+/* Whether this thread is inside app_scene_record()'s call of `a`'s
+ * on_record. */
 bool app_in_scene_record(const App *a);
 /* The scene's motion for the resolve of the frame recorded last, in pixels
  * of the base image: what on_record set, or the draw state's where it set

@@ -52,14 +52,28 @@ static inline FnlColor testbed_rgb(float r, float g, float b)
 void scene_vulkan_on_gpu_created(void *ud, FnlApp *app);
 void scene_vulkan_on_gpu_lost(void *ud, FnlApp *app);
 void scene_vulkan_on_record(void *ud, FnlApp *app, const FnlFrame *frame);
+void scene_vulkan_interface(FnlApp *app, const FnlFrame *frame);
 
 void scene_d3d12_on_gpu_created(void *ud, FnlApp *app);
 void scene_d3d12_on_gpu_lost(void *ud, FnlApp *app);
 void scene_d3d12_on_record(void *ud, FnlApp *app, const FnlFrame *frame);
+void scene_d3d12_interface(FnlApp *app, const FnlFrame *frame);
 
 void scene_metal_on_gpu_created(void *ud, FnlApp *app);
 void scene_metal_on_gpu_lost(void *ud, FnlApp *app);
 void scene_metal_on_record(void *ud, FnlApp *app, const FnlFrame *frame);
+void scene_metal_interface(FnlApp *app, const FnlFrame *frame);
+
+/* --interface: a panel of thin lines and small text with a pipeline of the
+ * program's own, laid out in the window's pixels: what each _interface()
+ * above draws, from on_record into the scene or from on_record_window over
+ * it. Off, no pipeline is built for it. */
+typedef enum {
+	TESTBED_INTERFACE_OFF,
+	TESTBED_INTERFACE_SCENE,
+	TESTBED_INTERFACE_WINDOW,
+} TestbedInterface;
+TestbedInterface testbed_interface(void);
 
 /* The GPU memory this process holds on the GPU drawing, in MiB, as its API
  * says it: Vulkan's memory budget, DXGI's QueryVideoMemoryInfo, Metal's

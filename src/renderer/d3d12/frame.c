@@ -359,6 +359,38 @@ static void draw_scene(App *a, const FnlDrawState *ds,
 									  : SRV_SCENE);
 }
 
+/* The program's own drawing over the scene just put there
+ * (FnlCallbacks::on_record_window), under the overlay: the presentable area
+ * at the window's pixels, whatever the scene was drawn at. In a state of the
+ * library's own, since on_record may have left anything set, and with the
+ * window's depth bound, which a pipeline state built for FNL_TARGET_DIRECT
+ * names; under an offscreen scene nothing has cleared it, and the header
+ * says so. */
+static void draw_window(App *a, const FnlDrawState *ds,
+						D3D12_CPU_DESCRIPTOR_HANDLE rtv)
+{
+	if (!app_has_window_draw(a))
+		return;
+	struct RendererState *g = D3D(a);
+	int ax, ay, aw, ah;
+	content_px(a, ds, &ax, &ay, &aw, &ah);
+	if (aw < 1 || ah < 1)
+		return;
+	const D3D12_CPU_DESCRIPTOR_HANDLE dsv = d3d_dsv(a, DSV_WINDOW);
+	d3d_own_state(a);
+	ID3D12GraphicsCommandList_OMSetRenderTargets(g->list, 1, &rtv, FALSE,
+												 &dsv);
+	set_rect(a, ax, ay, aw, ah);
+	const D3D12_RECT rect = { ax, ay, ax + aw, ay + ah };
+	g->scene_list_now     = g->list;
+	g->scene_rtv_now      = rtv;
+	g->scene_dsv_now      = dsv;
+	g->scene_rect_now     = rect;
+	app_window_record(a, ds, aw, ah);
+	g->scene_list_now = NULL;
+	g->heaps_bound    = false;
+}
+
 /* The transparent grab ring, as the four strips the window rectangle leaves
  * over, each cleared to alpha zero -- as the Vulkan renderer clears them, and
  * for its reason. Only where there is a ring, which is Wayland's, so never
@@ -409,9 +441,10 @@ static bool draw(App *a, const FnlDrawState *ds, uint32_t slot, UINT img)
 				 a->extent.h, true);
 	clear_grab_ring(a, rtv);
 	draw_scene(a, ds, rtv);
+	draw_window(a, ds, rtv);
 
 	/* The overlay over the whole image, in a state of the library's own:
-	 * on_record may have left anything set. No depth. */
+	 * the callbacks may have left anything set. No depth. */
 	d3d_own_state(a);
 	ID3D12GraphicsCommandList_OMSetRenderTargets(g->list, 1, &rtv, FALSE, NULL);
 	set_rect(a, 0, 0, a->extent.w, a->extent.h);

@@ -1958,8 +1958,8 @@ void app_scene_failed(App *a, const char *why)
 			a->renderer ? a->renderer->name : "this renderer", a->scene_why);
 }
 
-/* The caller's, from the two callbacks alone; a prepare job's reason comes
- * through app_scene_failed() at the loop's turn, outside both. */
+/* The caller's, from the three callbacks alone; a prepare job's reason comes
+ * through app_scene_failed() at the loop's turn, outside them. */
 void fnl_scene_failed(FnlApp *app, const char *why)
 {
 	App *a = (App *)app;

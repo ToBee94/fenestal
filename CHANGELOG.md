@@ -51,6 +51,14 @@ minor's node, since 1.2.0 was released without them.
   order with the pictures, rectangles and strokes around it: the pictures of
   an interface out of one atlas, at the window's own resolution whatever the
   scene's is. A part is filtered by itself, so an atlas needs no borders.
+- **The program's own drawing at the window's resolution.**
+  `FnlCallbacks::on_record_window` records into the window after the scene has
+  been scaled and antialiased and before the titlebar and the overlay, so an
+  interface drawn with pipelines of the program's own stays sharp whatever the
+  scene is rendered at. The pass is `FNL_TARGET_DIRECT`'s, and
+  `fnl_vulkan_scene_cmd()`, `fnl_d3d12_scene()` and `fnl_metal_scene()` answer
+  in it. The testbed's `--interface=window` draws a panel with it. A program
+  that leaves it NULL, or was built before it was there, draws as before.
 - **The frame clock held, for a render that does not follow the wall.**
   `FNL_FRAME_TIME=<seconds>` holds `FnlFrame::time` and the scene's clock,
   the MCP port's `capture` takes a `time`, and its new `record` steps the

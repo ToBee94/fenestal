@@ -9904,6 +9904,98 @@ rendering small and scaling in-app keeps the buffer output-sized, which is what
 keeps the surface eligible for direct scanout, and costs a fetch per screen
 pixel instead — around 33 MB of writes at 4K.
 
+### The program's own drawing over the scene
+
+The overlay is drawn at the window's resolution and has rectangles, strokes,
+the baked text and pictures. A program whose interface is more than that --
+its own pipelines, a widget framework's renderer, outlines and icons it
+rasterises itself -- had `on_record` alone, and what is drawn there is the
+scene: rendered at the scene's size and stretched, multisampled, filtered by
+MLAA, jittered and accumulated by TAAU. Lines a pixel wide come out soft.
+
+`FnlCallbacks::on_record_window` records into the window's own pass once the
+scene is in it, before the overlay. The order in every renderer is: the
+scene's passes, the window's pass begun, the scene drawn or fetched into it,
+the callback (`draw_window()`), the titlebar and the overlay, HDR's encode.
+
+**It is a callback, and draws in `FNL_TARGET_DIRECT`'s pass.** The pass was
+there already, and it is the one a scene at the window's own size records
+into, so the callback needs no layout, no getter and no target of its own:
+`fnl_vulkan_scene_layout(app, FNL_TARGET_DIRECT)` and its twins say what to
+build against, a scene's pipelines for that target serve as they are, and
+`fnl_vulkan_scene_cmd()`, `fnl_d3d12_scene()` and `fnl_metal_scene()` answer
+inside it as they do in `on_record`. Weighed and turned down:
+
+* *A fifth `FnlSceneTarget`.* Every scene that builds a pipeline for each value
+  below `FNL_TARGET_COUNT`, as the header asks it to, would build one more for
+  a pass that is the direct one again.
+* *A getter inside `on_overlay`*, handing out the command buffer at a point in
+  the overlay's order (`docs/rust.md` A.9). That could go between two
+  rectangles, which a callback under all of them cannot. But text is one draw
+  at the end wherever the call stands, a clip may be in force, every overlay
+  call after it has the library's state to put back, the end of the caller's
+  commands is nowhere to be seen, and under `FNL_TARGET_TRANSFER` the overlay
+  is logged and recorded later, so a raw command among the calls would be out
+  of order. A callback has a beginning and an end. The getter can still be
+  added if something has to be drawn between two overlay calls.
+* *An image the program renders its interface into*, composited by the
+  library: a target the size of the window and a fetch a pixel, for what a
+  draw into the window does.
+
+**When nothing is scaled** it runs all the same, over a scene drawn straight
+into the window or copied there (`FNL_TARGET_TRANSFER`), so a program has one
+place for its interface and not one for each render scale. Without the callback
+a frame records what it did: the test is one pointer, and no pass, image,
+barrier or pipeline is added for it.
+
+**Colour** is the window pass's, which is the scene's in every mode: linear
+light, SDR white at `FnlFrame::color.sdr_scale`, encoded on write by an `_SRGB`
+view, or after the pass by the PQ encode, or not at all in scRGB. So blending
+is in linear light, and an interface is not brighter under HDR than the
+overlay's text beside it. The exception is `FnlFrame::encode_srgb`, a surface
+with no `_SRGB` format, where the program encodes and blends encoded values, as
+the overlay does there.
+
+**The rectangle is the presentable area**, not the letterboxed one a pinned
+scene of another aspect is fitted to: an interface belongs to the window. The
+frame says the area as the scene's size and a jitter of 0, so that a function
+that draws from `FnlFrame` alone draws right from either callback.
+
+**No depth is promised.** The pass has a depth attachment since
+`FNL_TARGET_DIRECT` has one, and a pipeline has to name it, but under an
+offscreen scene it holds nothing: that scene's depth is another image, at
+another size. Vulkan's pass clears it, Direct3D 12 and Metal do not
+(`draw()`), since only a scene drawn straight in reads it, and a clear for the
+callback's sake would cost every program that draws an interface without.
+
+**Under Vulkan's kept recordings** the callback is in the recording and runs
+when `on_record` does. Two things kept from frame to frame had to know of it.
+The copied scene's pixels are kept under what the overlay drew over them,
+whose boxes are known (`ink_on_scene()`), and what the program drew is not, so
+with the callback nothing is kept. And the regions a present or KMS's copy
+passes on (`fnl_vulkan_scene_damage()`) are the scene's as told by `on_record`,
+over which the interface may have changed: the whole rectangle counts, unless
+the callback tells its own as well.
+
+**The device's life** is the scene's: pipelines are built in `on_gpu_created`
+and gone at `on_gpu_lost`, there is no second pair of either, and
+`fnl_scene_failed()` and `fnl_scene_prepare()` may be called from it as from
+`on_record`. While a job runs it is not called, for `on_record`'s reason: the
+job may be making its pipelines. Each window has its own callbacks, so its own
+interface, on its own render thread. A screenshot, the port's `capture` and the
+frame read back before a move are taken of the finished image, so it is in
+them.
+
+The testbed draws one panel either way: `--interface=window` from the callback,
+`--interface=scene` from `on_record` with the same pipeline
+(`testbed/shaders/interface.frag`), thin lines, rings and text of six pixels in
+the window's pixels. With the scene at 1000x720 in an area of 2000x1440 (RADV,
+Radeon RX 9070 XT, gamescope) the first is the same, sharp, without
+antialiasing and with each of the three modes, and the second is soft in all
+four. In PQ its white is 203 cd/m^2, the titlebar's. Without the callback the
+testbed drew flat out as it did before the change: 0.139 ms of CPU time a
+frame in both and 32 us of GPU time, the means of five runs of each in turn.
+
 ### The scene sized to a budget
 
 `fnl_set_scene_budget_ms()` makes the render scale the library's, held where

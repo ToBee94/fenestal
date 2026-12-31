@@ -34,6 +34,7 @@
 #include "scene.frag.dxil.h"
 #include "star.vert.dxil.h"
 #include "star.frag.dxil.h"
+#include "interface.frag.dxil.h"
 
 /* As in scene_vulkan.c: 36 lit wedges, two triangles each. */
 #define STAR_VERTICES (36 * 2 * 3)
@@ -76,6 +77,8 @@ typedef struct {
 	 * -- and the frame will never ask for it. */
 	ID3D12PipelineState *pattern[FNL_TARGET_COUNT];
 	ID3D12PipelineState *star[FNL_TARGET_COUNT];
+	/* --interface's, null without it. */
+	ID3D12PipelineState *panel[FNL_TARGET_COUNT];
 	/* The adapter DXGI found for the device, for the memory its queries
 	 * read; let go with the device. A window's own, since two windows draw on
 	 * two devices from two render threads and one shared adapter would be
@@ -164,6 +167,7 @@ static void scene_close(FnlApp *app)
 	for (int t = 0; t < FNL_TARGET_COUNT; t++) {
 		RELEASE(s->pattern[t]);
 		RELEASE(s->star[t]);
+		RELEASE(s->panel[t]);
 	}
 	RELEASE(s->root);
 	if (s->vram_adapter)
@@ -201,15 +205,16 @@ static ID3D12RootSignature *make_root(ID3D12Device *dev)
 	return r;
 }
 
-/* No depth test, no blending, no culling -- what scene_vulkan.c's
- * pipelines fix -- for the target `layout` describes. The depth format is
- * named although nothing tests it: the library binds a depth buffer, and a
- * pipeline state must say what is bound. */
+/* No depth test, no culling, blending for the interface's panel alone --
+ * what scene_vulkan.c's pipelines fix -- for the target `layout` describes.
+ * The depth format is named although nothing tests it: the library
+ * binds a depth buffer, and a pipeline state must say what is bound. */
 static ID3D12PipelineState *make_pso(ID3D12Device *dev,
 									 ID3D12RootSignature *root,
 									 const FnlD3D12SceneLayout *layout,
 									 const void *vs, size_t vs_len,
-									 const void *ps, size_t ps_len)
+									 const void *ps, size_t ps_len,
+									 bool blend)
 {
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC d = {
 		.pRootSignature = root,
@@ -229,6 +234,17 @@ static ID3D12PipelineState *make_pso(ID3D12Device *dev,
 	};
 	d.BlendState.RenderTarget[0].RenderTargetWriteMask =
 		D3D12_COLOR_WRITE_ENABLE_ALL;
+	if (blend) {
+		/* Premultiplied, over the alpha that is there. */
+		D3D12_RENDER_TARGET_BLEND_DESC *b = &d.BlendState.RenderTarget[0];
+		b->BlendEnable    = TRUE;
+		b->SrcBlend       = D3D12_BLEND_ONE;
+		b->DestBlend      = D3D12_BLEND_INV_SRC_ALPHA;
+		b->BlendOp        = D3D12_BLEND_OP_ADD;
+		b->SrcBlendAlpha  = D3D12_BLEND_ZERO;
+		b->DestBlendAlpha = D3D12_BLEND_ONE;
+		b->BlendOpAlpha   = D3D12_BLEND_OP_ADD;
+	}
 	ID3D12PipelineState *p = NULL;
 	if (FAILED(ID3D12Device_CreateGraphicsPipelineState(
 			dev, &d, &IID_ID3D12PipelineState, (void **)&p)))
@@ -263,11 +279,17 @@ void scene_d3d12_on_gpu_created(void *ud, FnlApp *app)
 			continue; /* this window cannot use that target */
 		s->pattern[t] = make_pso(gpu.device, s->root, &layout, scene_vert_dxil,
 								 sizeof scene_vert_dxil, scene_frag_dxil,
-								 sizeof scene_frag_dxil);
+								 sizeof scene_frag_dxil, false);
 		s->star[t]    = make_pso(gpu.device, s->root, &layout, star_vert_dxil,
 								 sizeof star_vert_dxil, star_frag_dxil,
-								 sizeof star_frag_dxil);
-		if (!s->pattern[t] || !s->star[t]) {
+								 sizeof star_frag_dxil, false);
+		const bool panel = testbed_interface() != TESTBED_INTERFACE_OFF;
+		if (panel)
+			s->panel[t] = make_pso(gpu.device, s->root, &layout,
+								   scene_vert_dxil, sizeof scene_vert_dxil,
+								   interface_frag_dxil,
+								   sizeof interface_frag_dxil, true);
+		if (!s->pattern[t] || !s->star[t] || (panel && !s->panel[t])) {
 			fnl_scene_failed(app, "the driver would not build the scene's "
 								  "pipeline states");
 			return;
@@ -373,6 +395,35 @@ void scene_d3d12_on_record(void *ud, FnlApp *app, const FnlFrame *f)
 	}
 }
 
+/* --interface's panel over what is there, from either callback: laid out in
+ * the presentable area's pixels, so canvas is the area and size the target,
+ * the same two in on_record_window. The covering triangle of the pattern, its
+ * own fragment stage, and the pipeline of the target the frame names, which
+ * in on_record_window is FNL_TARGET_DIRECT whatever the scene was drawn
+ * into. */
+void scene_d3d12_interface(FnlApp *app, const FnlFrame *f)
+{
+	Scene *s = scene_slot(app);
+	FnlD3D12Scene sc;
+	if (!s || !fnl_d3d12_scene(app, &sc) || f->target < 0 ||
+		f->target >= FNL_TARGET_COUNT || !s->panel[f->target])
+		return;
+	const ScenePush pc = {
+		.size = { (float)f->scene_w_px, (float)f->scene_h_px },
+		.jitter = { f->jitter_x, f->jitter_y },
+		.canvas = { (float)f->area_w_px, (float)f->area_h_px },
+		.srgb = f->encode_srgb ? 0u : 1u,
+		.colour = { f->color.sdr_scale, f->color.peak, 0.0f, 0.0f },
+	};
+	ID3D12GraphicsCommandList *l = sc.list;
+	ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, s->root);
+	ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, 0, sizeof pc / 4,
+															&pc, 0);
+	ID3D12GraphicsCommandList_IASetPrimitiveTopology(
+		l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	ID3D12GraphicsCommandList_SetPipelineState(l, s->panel[f->target]);
+	ID3D12GraphicsCommandList_DrawInstanced(l, 3, 1, 0, 0);
+}
 
 /* DXGI names the adapter and not the driver, so the name is the adapter's
  * description -- "NVIDIA GeForce GTX 1050 Ti", "Microsoft Basic Render
