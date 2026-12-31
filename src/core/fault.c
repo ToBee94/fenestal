@@ -32,6 +32,7 @@ static const char *const SITES[] = {
 	"no-present-timing",    /* create_device: no driver present stamps */
 	"no-present-fence",     /* create_device: no swapchain present fences */
 	"no-incremental-present", /* create_device: presents name no region */
+	"no-hdr-metadata",      /* create_device: PQ frames say no master */
 	"no-msaa",              /* every renderer: one sample is the best */
 	"no-screenshot",        /* every renderer: no buffer to read back */
 	"unorm-surface",        /* query_surface_info: a UNORM format chosen */

@@ -63,6 +63,9 @@ static void light_publish(App *a, const WlLight *l)
 			h.headroom = 1.0f;
 		}
 	}
+	/* The headroom is a ratio, so it is the frames' too, whose SDR white the
+	 * compositor takes from PQ's 203 cd/m² to the user's. */
+	app_publish_peak(a, h.headroom > 0.0f ? h.headroom : PEAK_ASSUMED);
 	app_publish_output_hdr(a, &h);
 }
 

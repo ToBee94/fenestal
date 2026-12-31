@@ -1989,12 +1989,14 @@ static void publish_light(App *a, const KmsOutput *o)
 		h.capable = h.enabled = pq ? FNL_ANSWER_YES : FNL_ANSWER_NO;
 	if (pq) {
 		const unsigned peak = hdr & ~KMS_HDR_OK;
-		h.white_nits        = 203.0f;
+		h.white_nits        = PQ_WHITE_NITS;
 		h.frame_nits        = o->light.frame;
 		h.black_nits        = o->light.black;
 		if (peak) {
 			h.peak_nits = (float)peak;
-			h.headroom  = peak > 203u ? (float)peak / 203.0f : 1.0f;
+			h.headroom  = (float)peak / PQ_WHITE_NITS;
+			if (h.headroom < 1.0f)
+				h.headroom = 1.0f;
 		}
 	} else if (o->light.read) {
 		h.headroom = 1.0f;
@@ -2033,7 +2035,8 @@ static void publish_mode(App *a)
 	 * window's open -- a move to an HDR output would otherwise keep the old
 	 * output's figure, or the renderer's 1000-nit default. */
 	app_publish_peak(a, output_shows_pq(o)
-							? (float)output_peak(o) / 203.0f : 1.0f);
+							? (float)output_peak(o) / PQ_WHITE_NITS
+							: 1.0f);
 	publish_light(a, o);
 }
 

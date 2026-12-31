@@ -631,6 +631,9 @@ static void record_encode_pass(App *a, VkCommandBuffer cb, uint32_t img)
 	vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
 							VK(a)->blit_layout, 0, 1, &VK(a)->encode_set[img],
 							0, NULL);
+	const EncodePush push = { .white_nits = a->pq_white };
+	vkCmdPushConstants(cb, VK(a)->blit_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+					   sizeof push, &push);
 	vkCmdDraw(cb, 3, 1, 0, 0);
 	vkCmdEndRenderPass(cb);
 }
@@ -2261,6 +2264,7 @@ bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 
 	if (!vk_output_follow(a))
 		return false;
+	vk_hdr_metadata(a, false);
 
 	/* The half of the offscreen target this frame's antialiasing wants, built
 	 * the first time a frame wants it. Here because this is the first point

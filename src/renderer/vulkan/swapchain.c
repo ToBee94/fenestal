@@ -517,6 +517,53 @@ static bool timing_start(App *a, VkSwapchainKHR sc, char *why, size_t n)
 #endif
 }
 
+static VkXYColorEXT xy_or(const float v[2], float x, float y)
+{
+	return v[0] >= 0.0f ? (VkXYColorEXT){ v[0], v[1] }
+						: (VkXYColorEXT){ x, y };
+}
+
+/* A PQ swapchain that says nothing is taken to go to PQ's own 10000 nits, and
+ * whoever shows it makes room for that by darkening what is there. The frames
+ * go to the peak they are told (FnlOutputColor::peak) with SDR white at
+ * App::pq_white, so that is the master they are said to be for, with the
+ * output's own black and primaries where it gives them. In the units of the
+ * frame, as the values are: where a compositor moves PQ's white to the user's,
+ * it moves these with it. What a frame holds at its brightest is not known
+ * without reading it back, and is said to be not given (0). */
+void vk_hdr_metadata(App *a, bool fresh)
+{
+	if (!VK(a)->hdr || !VK(a)->set_hdr_metadata || !VK(a)->swapchain)
+		return;
+	fnl_mutex_lock(&a->lock);
+	const FnlOutputHdr h = a->pub_hdr;
+	const float peak     = a->pub_color.peak;
+	fnl_mutex_unlock(&a->lock);
+	const bool gamut = h.red[0] >= 0.0f && h.green[0] >= 0.0f &&
+					   h.blue[0] >= 0.0f && h.white[0] >= 0.0f;
+	const float none[2] = { -1.0f, -1.0f };
+	/* Else BT.2020's and D65, the encoding's. */
+	const VkHdrMetadataEXT m = {
+		.sType = VK_STRUCTURE_TYPE_HDR_METADATA_EXT,
+		.displayPrimaryRed   = xy_or(gamut ? h.red : none, 0.708f, 0.292f),
+		.displayPrimaryGreen = xy_or(gamut ? h.green : none, 0.170f, 0.797f),
+		.displayPrimaryBlue  = xy_or(gamut ? h.blue : none, 0.131f, 0.046f),
+		.whitePoint          = xy_or(gamut ? h.white : none, 0.3127f, 0.3290f),
+		.maxLuminance        = peak * a->pq_white,
+		.minLuminance        = h.black_nits > 0.0f && h.white_nits > 0.0f
+								   ? h.black_nits * a->pq_white / h.white_nits
+								   : 0.0f,
+	};
+	const VkHdrMetadataEXT *was = &VK(a)->hdr_said;
+	if (!fresh && m.maxLuminance == was->maxLuminance &&
+		m.minLuminance == was->minLuminance &&
+		!memcmp(&m.displayPrimaryRed, &was->displayPrimaryRed,
+				4 * sizeof(VkXYColorEXT)))
+		return;
+	VK(a)->set_hdr_metadata(VK(a)->device, 1, &VK(a)->swapchain, &m);
+	VK(a)->hdr_said = m;
+}
+
 /* The swapchain itself, on the surface: everything create_swapchain()
  * decided handed in. `scale` chains one-to-one presentation from the
  * image's top-left, so an image larger than the window stays valid. */
@@ -616,6 +663,7 @@ static FnlResult swapchain_make(App *a, const VkSurfaceCapabilitiesKHR *caps,
 	}
 	VK_TRY(cr);
 	VK(a)->swapchain = sc;
+	vk_hdr_metadata(a, true);
 	/* Its presents are numbered from 1 again (App::present_chain). */
 	a->present_chain++;
 	VK(a)->timing_owed = 0;

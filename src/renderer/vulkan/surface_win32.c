@@ -64,7 +64,11 @@ static bool presents(App *a, VkInstance inst, VkPhysicalDevice dev,
 }
 
 /* What Windows says of the monitor, by way of DXGI: a Vulkan surface lists
- * the pairs it presents and says nothing of what shows them. */
+ * the pairs it presents and says nothing of what shows them. The desktop
+ * shows PQ's nits as they stand, beside SDR windows at the user's white, so
+ * the frames' SDR white is put there; and a monitor with HDR off is given
+ * SDR, as Direct3D 12 gives it (d3d_bridge_swapchain()), whether or not the
+ * driver lists the pair for it. */
 static bool output_moved(App *a)
 {
 	OutputLook *l = &VK(a)->output;
@@ -74,6 +78,13 @@ static bool output_moved(App *a)
 		return false;
 	FnlOutputHdr h;
 	output_look(l, mon, &h);
+	VK(a)->output_sdr = h.enabled != FNL_ANSWER_UNKNOWN && !h.offered;
+	const float white = h.white_nits > 0.0f ? h.white_nits : PQ_WHITE_NITS;
+	if (white != a->pq_white) {
+		a->pq_white = white;
+		a->record_gen++;
+	}
+	app_publish_peak(a, h.headroom > 0.0f ? h.headroom : PEAK_ASSUMED);
 	app_publish_output_hdr(a, &h);
 	return true;
 }

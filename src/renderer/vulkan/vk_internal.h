@@ -316,6 +316,14 @@ typedef struct {
  * why it is enough). */
 #define TAAU_DEPTH_FORMAT VK_FORMAT_R16_SFLOAT
 
+/* The encode pass's: where SDR white is in the swapchain's nits. */
+typedef struct {
+	float white_nits;
+} EncodePush;
+
+_Static_assert(sizeof(EncodePush) == 4,
+			   "EncodePush must match shaders/encode.frag");
+
 /* Push constants for the overlay pipelines: what a frame's primitives share,
  * everything per primitive being an instance attribute. Each must match its
  * GLSL block byte for byte (std430); a mismatch is garbled geometry at run
@@ -602,6 +610,10 @@ void vk_images_device_gone(App *a);
 /* device.c: once a frame, the window's output looked at where that is the
  * renderer's to do; false where the surface is to be made again for it. */
 bool vk_output_follow(App *a);
+
+/* swapchain.c: tell the swapchain what a PQ window's frames are mastered for,
+ * where that is another than it was told, or it is `fresh`. */
+void vk_hdr_metadata(App *a, bool fresh);
 
 bool draw_frame(App *a, uint32_t frame, const FnlDrawState *ds,
 				uint32_t cfg_serial, bool cfg_pending);
