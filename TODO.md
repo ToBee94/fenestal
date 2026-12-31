@@ -193,11 +193,11 @@ sees):
   `signals` and `status`; and a benchmark's record and panel, its thread count
   read while the run's threads are there.
 
-Fixed by reading on 2026-12-31, in a review of the three pull requests that
-switch HDR while the program runs, light it by the output and let a program
-draw over the finished scene, and built in no tree here: `./build.sh all`
-first, no `analyzer` tree having finished over them, then each of these, an HDR
-panel being what the lab has not:
+Fixed by reading on 2026-12-31, in a review of the four pull requests that
+switch HDR while the program runs, light it by the output, let a program draw
+over the finished scene and say why a window is not on screen, and built in no
+tree here: `./build.sh all` first, no `analyzer` tree having finished over
+them, then each of these, an HDR panel being what the lab has not:
 
 - **A PQ swapchain refused**, on this desk's Wayland where the surface lists
   the pair: `FNL_FAULT=vk-pq-refused`, `vk-pq-refused@2` and
@@ -227,6 +227,15 @@ panel being what the lab has not:
   the scene's clock stopped. The second run's own first frame at once, in a
   `gc` tree under the validation layer; and on KMS's copy path under lavapipe,
   an `on_record_window` in the first run alone, nothing of its drawing left.
+- **Why the window is not on screen** (`fnl_hidden_reason()`, DESIGN *Frame
+  pacing and the off-screen skip*, whose table is what each should say):
+  the pull request had it right under KWin, on a bare Xvfb and under Wine, by
+  a program of its own. Owed, by `snippet-events`, which prints every change:
+  this desk's X11, minimized and with the desktop shown, and its Wayland; both
+  renderers on Windows, minimized, and on Direct3D 12 the session locked, for
+  whether DXGI says occluded at all; the Mac on both, minimized, covered, on
+  another Space, locked and hidden by Command-H; KMS with its one connector
+  forced off; and FreeBSD's X11.
 
 ## Checks that can be run here and have not been
 

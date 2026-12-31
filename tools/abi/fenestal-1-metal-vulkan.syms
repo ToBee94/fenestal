@@ -83,9 +83,9 @@ fnl_begin_resize
 fnl_is_fullscreen
 fnl_is_active
 fnl_is_shown
-fnl_hidden_reason
 fnl_is_maximized
 fnl_is_pointer_captured
+fnl_hidden_reason
 fnl_max_samples
 fnl_offscreen_supported
 fnl_scene_targets

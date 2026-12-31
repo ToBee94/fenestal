@@ -6612,8 +6612,8 @@ MoltenVK's layer is Metal's: the bridge reads it there (`VkBridge::occluded`),
 as Metal's does. On Wayland that costs
 nothing. On Win32 under Vulkan a *covered* window goes on rendering while a
 *minimized* one is parked by the backend half: a stated limitation rather than
-a silent one. Direct3D 12 does report it, and the loop parks on that (*A
-window nobody can see*).
+a silent one. Direct3D 12's present can report it, and the loop parks where it
+does (*A window nobody can see*).
 
 **`fnl_hidden_reason()` says which of the two halves it was**, and only where
 the system does. It is one word the render thread publishes a turn, the one
@@ -6624,14 +6624,24 @@ the system does. It is one word the render thread publishes a turn, the one
 |---|---|---|---|
 | Wayland | not told | not told | every window the compositor stops inviting |
 | X11 | `_NET_WM_STATE_HIDDEN`, the window not shaded | not told, and the window is drawn on: it counts as shown | unmapped without that state; shaded and hidden |
-| Windows, Direct3D 12 | `IsIconic` | `DXGI_STATUS_OCCLUDED` | hidden by `ShowWindow` |
+| Windows, Direct3D 12 | `IsIconic` | `DXGI_STATUS_OCCLUDED`, if it comes | hidden by `ShowWindow` |
 | Windows, Vulkan | `IsIconic` | not told, and drawn on | hidden by `ShowWindow` |
 | macOS | `isMiniaturized` | `NSWindowOcclusionStateVisible` clear | hidden with the application (Command-H), or not ordered in |
 | KMS | there is none | there is none | the output's monitor is gone |
 
-DXGI's word is not the desktop's: on schenker's Windows 11 it did not call a
-window behind a maximised one occluded (*Win32*), so such a window is drawn on
-and shown there too.
+DXGI's word is not the desktop's, and is not to be counted on. Microsoft's page
+on the status says that a flip-model swapchain is not given it, and Direct3D 12
+has no other kind; on schenker's Windows 11 a window behind a maximised one was
+not called occluded (*Win32*). Such a window is drawn on and shown there too.
+The status is read all the same: it costs a comparison a present, and other
+programs look for it on Direct3D 12 in a locked session (Dear ImGui's example
+does), which has not been tried here.
+
+EWMH's hidden is a little wider than a minimize, too: a window that would not be
+seen were its desktop the active one, a minimized one being the example. A
+shaded window, which KWin calls hidden, is told apart by its own state. One put
+away to show the desktop, which mutter calls hidden, has no state of its own and
+reads as minimized.
 
 Four signals were looked at and are not used:
 
